@@ -410,3 +410,33 @@
 .video-chosen li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; font-size: 13px; }
 .video-chosen li .btn-canvas-action { grid-row: span 2; }
 .scene-picker-item video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: #000; }
+
+/* F5 · Ajustes automáticos: proposta revisável (o que muda, checagens, aplicar/descartar). */
+.scene-assist-hint { margin: 0; font-size: 11px; color: var(--muted); }
+.scene-assist-actions { display: grid; gap: 6px; }
+.scene-assist-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.scene-assist-row .scene-field { flex: 0 0 84px; }
+.scene-assist-actions > .btn-canvas-action { justify-content: flex-start; }
+.scene-assist-proposal {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.scene-assist-title { margin: 0; font-size: 12px; font-weight: 700; color: var(--text); }
+.scene-assist-sub { margin: 0; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.scene-assist-note { margin: 0; font-size: 11px; color: var(--text-2); }
+.scene-assist-changes,
+.scene-assist-checks { margin: 0; padding-left: 16px; display: grid; gap: 2px; font-size: 11px; color: var(--text-2); max-height: 180px; overflow-y: auto; }
+.scene-assist-checks.error { color: var(--danger); }
+.scene-assist-checks.warning { color: var(--warn); }
+.scene-assist-preview {
+  display: flex;
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.scene-assist-preview > div { height: 220px; max-width: 100%; }
+.scene-assist-preview svg { display: block; width: 100%; height: 100%; }
