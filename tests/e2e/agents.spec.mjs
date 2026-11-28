@@ -74,7 +74,7 @@ test("Agentes: missão agendada é criada, pausada, retomada e arquivada", async
   await missions.getByLabel("Nome").fill(name);
   await missions.locator('select[name="agent"]').selectOption("operations_review");
   await missions.getByLabel("Frequência").selectOption("weekly");
-  await missions.getByLabel("Dia").selectOption("1");
+  await missions.locator('select[name="weekday"]').selectOption("1");
   await missions.getByLabel("Horário (Brasília)").fill("08:00");
   await missions.getByLabel("Objetivo").fill("Resumo semanal da fila e do financeiro (E2E)");
   await missions.getByRole("button", { name: "Criar missão" }).click();
