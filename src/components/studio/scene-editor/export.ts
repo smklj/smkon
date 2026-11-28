@@ -27,6 +27,32 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** Imagens da biblioteca como data URL (SVG desenhado em canvas não carrega URL externa). */
+export async function inlineImageAssets(ids: readonly string[]): Promise<Record<string, string>> {
+  const urls = await fetchSignedUrls([...ids]);
+  const inlined: Record<string, string> = {};
+  for (const id of ids) {
+    if (!urls[id]) throw new Error("Uma imagem do design não está mais disponível na biblioteca.");
+    const res = await fetch(urls[id]);
+    if (!res.ok) throw new Error("Não foi possível baixar uma imagem do design.");
+    inlined[id] = await blobToDataUrl(await res.blob());
+  }
+  return inlined;
+}
+
+/** SVG → imagem pronta para desenhar no canvas. */
+export async function svgToImage(svg: string): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /**
  * Página do design em PNG/JPG, no tamanho do documento.
  * Um SVG desenhado no canvas não carrega URLs externas: as imagens entram como data URL
@@ -35,14 +61,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 export async function exportScenePage(doc: SceneDocument, pageIndex: number, type: ExportType): Promise<Blob> {
   const page = doc.pages[pageIndex];
   const ids = [...new Set(page.layers.filter((layer) => layer.type === "image" && !layer.hidden).map((layer) => (layer as { assetId: string }).assetId))];
-  const urls = await fetchSignedUrls(ids);
-  const inlined: Record<string, string> = {};
-  for (const id of ids) {
-    if (!urls[id]) throw new Error("Uma imagem do design não está mais disponível na biblioteca.");
-    const res = await fetch(urls[id]);
-    if (!res.ok) throw new Error("Não foi possível baixar uma imagem do design.");
-    inlined[id] = await blobToDataUrl(await res.blob());
-  }
+  const inlined = await inlineImageAssets(ids);
 
   const svg = renderPageSvg(doc, { pageIndex, idPrefix: "exp", resolveAsset: (id) => inlined[id] });
   const objectUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));

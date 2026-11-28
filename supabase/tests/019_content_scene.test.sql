@@ -76,7 +76,7 @@ select tests.ok((select status = 'approved' and approved_version = 3 from public
 -- 6. Forma mínima e tamanho garantidos pelo banco
 select tests.throws(format('update public.content_items set scene = ''[]''::jsonb where id = %L', :'item'), 'content_items_scene_shape', '6a cena precisa ser objeto');
 select tests.throws(format('update public.content_items set scene = ''{"schema": 2, "kind": "image", "pages": [{}]}''::jsonb where id = %L', :'item'), 'content_items_scene_shape', '6b versão de schema desconhecida');
-select tests.throws(format('update public.content_items set scene = ''{"schema": 1, "kind": "video", "pages": [{}]}''::jsonb where id = %L', :'item'), 'content_items_scene_shape', '6c vídeo ainda não é aceito');
+select tests.throws(format('update public.content_items set scene = ''{"schema": 1, "kind": "video", "pages": [{}]}''::jsonb where id = %L', :'item'), 'content_items_scene_shape', '6c vídeo sem linha do tempo recusado');
 select tests.throws(format('update public.content_items set scene = ''{"schema": 1, "kind": "image", "pages": []}''::jsonb where id = %L', :'item'), 'content_items_scene_shape', '6d ao menos uma página');
 select tests.throws(
   format('update public.content_items set scene = jsonb_build_object(''schema'', 1, ''kind'', ''image'', ''pages'', jsonb_build_array(jsonb_build_object(''id'', repeat(''x'', 300000)))) where id = %L', :'item'),

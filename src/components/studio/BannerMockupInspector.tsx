@@ -24,6 +24,8 @@ import { PostCarouselStudio } from "./PostCarouselStudio";
 import { SceneSaveControl, type SavedScene, type ScenePiece } from "./SceneSaveControl";
 import { SceneEditor } from "./scene-editor/SceneEditor";
 import { OfferStudio } from "./OfferStudio";
+import { VideoEditor } from "./video-editor/VideoEditor";
+import { VideoStudio } from "./video-editor/VideoStudio";
 import type { SmartPostPackage } from "@/lib/content/smart-post-generator";
 import type { SceneDocument } from "@/lib/scene/types";
 import { bannerConfigFromScene, bannerConfigToScene } from "@/lib/scene/templates/smkon-banner";
@@ -40,7 +42,7 @@ import {
   type MascotExpression,
 } from "@/lib/media/brand-system";
 
-type StudioViewTab = "smkon-brand" | "post-carousel" | "product-offer" | "mockup-3d" | "banner-promo" | "infoproduct-factory";
+type StudioViewTab = "smkon-brand" | "post-carousel" | "product-offer" | "video" | "mockup-3d" | "banner-promo" | "infoproduct-factory";
 
 interface BannerMockupInspectorProps {
   draftTitle?: string;
@@ -72,10 +74,12 @@ export function BannerMockupInspector({
 }: BannerMockupInspectorProps = {}) {
   const [activeTab, setActiveTab] = useState<StudioViewTab>("smkon-brand");
   /** Documento aberto no editor de camadas (F2); a chave remonta o editor a cada abertura. */
-  const [editor, setEditor] = useState<{ doc: SceneDocument; label: string; key: number } | null>(null);
+  const [editor, setEditor] = useState<{ doc: SceneDocument; label: string; unsaved: boolean; key: number } | null>(null);
   /** Design salvo editado à mão: não volta para nenhum formulário, só para o editor. */
   const [layeredScene, setLayeredScene] = useState<SceneDocument | null>(null);
-  const openEditor = (doc: SceneDocument, label: string) => setEditor((current) => ({ doc, label, key: (current?.key ?? 0) + 1 }));
+  // unsaved: o documento veio de um modelo e ainda não está salvo na peça (abre como alteração pendente).
+  const openEditor = (doc: SceneDocument, label: string, unsaved = false) =>
+    setEditor((current) => ({ doc, label, unsaved, key: (current?.key ?? 0) + 1 }));
 
   // Estado Banner Oficial SMKON (Design System & IA)
   const [smartBannerConfig, setSmartBannerConfig] = useState<SmartBannerConfig>(() =>
@@ -215,6 +219,14 @@ export function BannerMockupInspector({
           </button>
           <button
             type="button"
+            className={activeTab === "video" ? "active" : ""}
+            aria-pressed={activeTab === "video"}
+            onClick={() => setActiveTab("video")}
+          >
+            Vídeo
+          </button>
+          <button
+            type="button"
             className={activeTab === "mockup-3d" ? "active" : ""}
             aria-pressed={activeTab === "mockup-3d"}
             onClick={() => setActiveTab("mockup-3d")}
@@ -243,20 +255,47 @@ export function BannerMockupInspector({
       {layeredScene && !editor && (
         <div className="scene-layered-note" role="status">
           <p>
-            {layeredScene.template?.id === "smkon-oferta" && !layeredScene.template.detached
-              ? "Esta peça tem uma oferta montada a partir do produto. Abra no editor para ajustar, trocar o formato ou atualizar os dados."
-              : "Esta peça tem um design editado em camadas. Ele não volta para o formulário do template: continue no editor."}
+            {layeredScene.kind === "video"
+              ? "Esta peça tem um vídeo montado no editor. Abra para ajustar clipes, legenda e textos, ou exportar o MP4."
+              : layeredScene.template?.id === "smkon-oferta" && !layeredScene.template.detached
+                ? "Esta peça tem uma oferta montada a partir do produto. Abra no editor para ajustar, trocar o formato ou atualizar os dados."
+                : "Esta peça tem um design editado em camadas. Ele não volta para o formulário do template: continue no editor."}
           </p>
-          <button type="button" className="btn-canvas-action primary" onClick={() => openEditor(layeredScene, layeredScene.template?.id === "smkon-oferta" ? "oferta" : layeredScene.pages.length > 1 ? "carrossel" : "capa")}>
-            Abrir no editor de camadas
+          <button
+            type="button"
+            className="btn-canvas-action primary"
+            onClick={() =>
+              openEditor(
+                layeredScene,
+                layeredScene.kind === "video" ? "video" : layeredScene.template?.id === "smkon-oferta" ? "oferta" : layeredScene.pages.length > 1 ? "carrossel" : "capa",
+              )
+            }
+          >
+            {layeredScene.kind === "video" ? "Abrir no editor de vídeo" : "Abrir no editor de camadas"}
           </button>
         </div>
       )}
 
-      {editor && (
+      {editor && editor.doc.kind === "video" && (
+        <VideoEditor
+          key={editor.key}
+          initialScene={editor.doc}
+          unsaved={editor.unsaved}
+          piece={piece}
+          role={role}
+          onSaved={(saved) => {
+            if (saved.scene) setLayeredScene(saved.scene);
+            onSceneSaved?.(saved);
+          }}
+          onClose={() => setEditor(null)}
+        />
+      )}
+
+      {editor && editor.doc.kind !== "video" && (
         <SceneEditor
           key={editor.key}
           initialScene={editor.doc}
+          unsaved={editor.unsaved}
           label={editor.label}
           piece={piece}
           role={role}
@@ -537,7 +576,7 @@ export function BannerMockupInspector({
           initialPost={loadedPost?.post ?? null}
           piece={piece}
           onSceneSaved={onSceneSaved}
-          onEditLayers={(doc) => openEditor(doc, doc.pages.length > 1 ? "carrossel" : "post")}
+          onEditLayers={(doc) => openEditor(doc, doc.pages.length > 1 ? "carrossel" : "post", true)}
         />
       )}
 
@@ -546,10 +585,13 @@ export function BannerMockupInspector({
         <OfferStudio
           piece={piece}
           onSceneSaved={onSceneSaved}
-          onEditLayers={(doc) => openEditor(doc, "oferta")}
+          onEditLayers={(doc) => openEditor(doc, "oferta", true)}
           onBatchCreated={onBatchCreated}
         />
       )}
+
+      {/* Vídeo (F4): editor próprio, clipes da biblioteca, legenda por palavra, MP4 no navegador */}
+      {!editor && activeTab === "video" && <VideoStudio onEdit={(doc) => openEditor(doc, "video", true)} />}
 
       {/* ABA 3: Mockup 3D (Photoshop REA) */}
       {activeTab === "mockup-3d" && (

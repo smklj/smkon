@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, runId, snap, test } from "./fixtures.mjs";
 
 test("Content Studio: rascunho, aprovação da versão exata e exclusão bloqueada após aprovação", async ({ page }) => {
@@ -245,4 +246,84 @@ test("Content Studio: oferta gerada em lote a partir do produto, com preço veri
   await page.getByLabel("Status do produto").selectOption("archived");
   await page.getByRole("button", { name: "Alterar status" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Status atualizado." })).toBeVisible();
+});
+
+test("Content Studio: vídeo montado de clipes da biblioteca, legenda por palavra, MP4 exportado e salvo na peça", async ({ page }) => {
+  test.setTimeout(240_000);
+  const fileName = `e2e-clipe-${runId}.mp4`;
+  const title = `E2E Vídeo ${runId}`;
+
+  // Vídeo real (VP9/Opus em MP4, 2 s), com licença própria.
+  await page.goto("/midia");
+  await page.getByLabel("Arquivo de mídia").setInputFiles({
+    name: fileName,
+    mimeType: "video/mp4",
+    buffer: await readFile(new URL("./assets/clip-vp9.mp4", import.meta.url)),
+  });
+  await page.getByRole("button", { name: "Enviar arquivo" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Arquivo enviado" })).toBeVisible();
+  const row = page.getByRole("listitem").filter({ has: page.getByText(fileName, { exact: true }) });
+  await row.getByText("Registrar licença").click();
+  const form = row.getByRole("form", { name: `Licença de ${fileName}` });
+  await form.getByLabel("Tipo de licença").selectOption("own_production");
+  await form.getByLabel("Quem concede").fill("Equipe SMKON E2E");
+  await form.getByRole("button", { name: "Salvar licença" }).click();
+  await expect(row.getByText("Licenciada", { exact: true })).toBeVisible();
+
+  // Peça e vídeo montado com o mesmo clipe duas vezes.
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Novo conteúdo" }).click();
+  await page.getByLabel("Título interno *").fill(title);
+  await page.getByLabel("Legenda").fill("Legenda do vídeo E2E");
+  await page.getByRole("button", { name: "Salvar rascunho" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Rascunho salvo" })).toBeVisible();
+  await page.getByRole("group", { name: "Tipo de peça visual" }).getByRole("button", { name: "Vídeo", exact: true }).click();
+  const studio = page.locator(".video-studio");
+  for (let i = 0; i < 2; i += 1) {
+    await studio.getByRole("button", { name: "+ Vídeo" }).click();
+    await studio.getByRole("dialog", { name: "Vídeos da biblioteca" }).getByRole("button", { name: new RegExp(fileName) }).click();
+  }
+  await expect(studio.getByRole("list", { name: "Vídeos escolhidos" }).getByRole("listitem")).toHaveCount(2);
+  await studio.getByLabel("Roteiro para a legenda (opcional)").fill("Olha esse achado verificado");
+  await studio.getByRole("button", { name: "Montar vídeo" }).click();
+
+  const editor = page.getByRole("region", { name: "Editor de vídeo" });
+  await expect(editor.getByTestId("video-time")).toContainText("/ 00:04,0");
+  await expect(editor.locator(".video-clip")).toHaveCount(2);
+  await expect(editor.getByRole("button", { name: "Palavra Olha" })).toBeVisible();
+
+  // Cortar no cursor e desfazer.
+  await editor.getByLabel("Posição no vídeo").fill("1");
+  await editor.getByRole("button", { name: "Cortar no cursor" }).click();
+  await expect(editor.locator(".video-clip")).toHaveCount(3);
+  await editor.getByRole("button", { name: "Desfazer" }).click();
+  await expect(editor.locator(".video-clip")).toHaveCount(2);
+
+  // Tocar a prévia avança o tempo.
+  await editor.getByRole("button", { name: "Tocar" }).click();
+  await expect(editor.getByTestId("video-time")).not.toContainText("00:01,0 /", { timeout: 5000 });
+  await editor.getByRole("button", { name: "Pausar" }).click();
+
+  // Exportar MP4 no navegador.
+  const download = page.waitForEvent("download", { timeout: 120_000 });
+  await editor.getByRole("button", { name: "Exportar MP4" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("smkon-video-9x16.mp4");
+  const bytes = await readFile(await file.path());
+  expect(bytes.subarray(4, 8).toString("latin1")).toBe("ftyp");
+  expect(bytes.length).toBeGreaterThan(10_000);
+  await expect(editor.locator(".scene-save-ok")).toContainText("MP4 gerado");
+  await snap(page, "25-studio-video-editor");
+
+  await editor.getByRole("button", { name: "Salvar na peça" }).click();
+  await expect(editor.locator(".scene-save-ok")).toContainText(/Vídeo salvo na peça \(versão 2\)/);
+
+  // Reabrir: o vídeo volta para o editor de vídeo.
+  await page.reload();
+  await page.locator(".studio-draft", { hasText: title }).first().click();
+  await page.getByRole("status").filter({ hasText: "vídeo montado no editor" }).getByRole("button", { name: "Abrir no editor de vídeo" }).click();
+  await expect(page.getByRole("region", { name: "Editor de vídeo" }).getByTestId("video-time")).toContainText("/ 00:04,0");
+  await page.getByRole("button", { name: "Fechar editor" }).click();
+  await page.getByRole("button", { name: "Arquivar" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Conteúdo arquivado." })).toBeVisible();
 });

@@ -9,6 +9,7 @@ import { isUuid } from "@/lib/validation/fields";
 import { findActiveMedia } from "@/lib/media/repository";
 import { assertLocksRespected, canEditBrand } from "@/lib/scene/locks";
 import { sceneAssetIds } from "@/lib/scene/geometry";
+import { clipAssetIds } from "@/lib/scene/video";
 import { assertBindingsMatch, bindingRefs } from "@/lib/scene/bindings";
 import { getBindingData } from "@/lib/products/repository";
 
@@ -63,12 +64,19 @@ export async function PUT(request: Request) {
     if (!current) return jsonError(404, "content_not_found", "Conteúdo não encontrado.");
     assertLocksRespected(current.scene, input.scene, { allowBrand: canEditBrand(workspace.role) });
 
-    // Imagens do design: só mídia não arquivada do próprio workspace (licença é conferida na fila).
-    const assetIds = sceneAssetIds(input.scene);
+    // Imagens e clipes do design: só mídia não arquivada do próprio workspace, do tipo certo
+    // (licença é conferida na fila).
+    const imageIds = sceneAssetIds(input.scene);
+    const videoIds = clipAssetIds(input.scene);
+    const assetIds = [...new Set([...imageIds, ...videoIds])];
     if (assetIds.length > 0) {
       const found = await findActiveMedia(supabase, workspace.organizationId, assetIds);
       if (found.length !== assetIds.length) {
         throw new ValidationError("O design usa mídia que não está na biblioteca deste workspace ou foi arquivada.");
+      }
+      const kindOf = new Map(found.map((asset) => [asset.id, asset.kind]));
+      if (imageIds.some((id) => kindOf.get(id) !== "image") || videoIds.some((id) => kindOf.get(id) !== "video")) {
+        throw new ValidationError("Camada de imagem só aceita imagem, e clipe só aceita vídeo da biblioteca.");
       }
     }
 

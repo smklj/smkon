@@ -59,7 +59,7 @@ update public.content_items set scene = jsonb_build_object('schema', 1, 'kind', 
   'pages', jsonb_build_array(jsonb_build_object('id', 'p1', 'layers', jsonb_build_array(
     jsonb_build_object('id', 'foto', 'type', 'image', 'assetId', :'img_ok', 'x', 0, 'y', 0, 'width', 500, 'height', 500)))))
 where id = :'item';
-select tests.ok((select (c ->> 'ok')::boolean and c ->> 'detail' like '1 imagem(ns)%' from scene_check), '2a imagem licenciada passa');
+select tests.ok((select (c ->> 'ok')::boolean and c ->> 'detail' like '1 mídia(s)%' from scene_check), '2a imagem licenciada passa');
 
 -- 3. Sem licença, arquivada e de outro workspace: erro com o motivo de cada uma
 update public.content_items set scene = jsonb_build_object('schema', 1, 'kind', 'carousel', 'width', 1080, 'height', 1080,

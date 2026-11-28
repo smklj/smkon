@@ -19,6 +19,10 @@ export type RenderOptions = {
   idPrefix?: string;
   /** Editor: envolve cada camada em <g data-layer="id"> para seleção e medida (não usar na exportação). */
   annotate?: boolean;
+  /** Vídeo: instante em segundos; camadas fora da janela de tempo ficam de fora. */
+  time?: number;
+  /** SVG interno desenhado por cima das camadas (legenda do vídeo). Nunca texto do usuário sem escapar. */
+  overlay?: string;
 };
 
 const FONT_CLASS: Record<FontRole, string> = {
@@ -114,8 +118,10 @@ export function renderPageSvg(doc: SceneDocument, options: RenderOptions = {}): 
   const idPrefix = (options.idPrefix ?? "s").replace(/[^a-zA-Z0-9_-]/g, "") || "s";
   const defs: string[] = [];
   const body: string[] = [];
+  const t = options.time;
   for (const layer of page.layers) {
     if (layer.hidden) continue;
+    if (t !== undefined && layer.time && (t < layer.time.start || t >= layer.time.end)) continue;
     let markup = "";
     switch (layer.type) {
       case "text":
@@ -139,6 +145,7 @@ export function renderPageSvg(doc: SceneDocument, options: RenderOptions = {}): 
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${doc.width} ${doc.height}" width="${doc.width}" height="${doc.height}">` +
       (uniqueDefs.length ? `<defs>${uniqueDefs.join("")}</defs>` : "") +
       body.join("\n") +
+      (options.overlay ?? "") +
       `</svg>`,
   );
 }

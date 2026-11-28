@@ -6,13 +6,13 @@
  * mesmo renderizador (render.ts). O JSON entra no content_hash da peça, então
  * qualquer edição cria versão nova e exige nova aprovação.
  *
- * v1 cobre imagem (1 página) e carrossel (N páginas). Vídeo entra na F4 com
- * trilhas; o validador recusa `kind: "video"` até lá.
+ * v1 cobre imagem (1 página), carrossel (N páginas) e vídeo (F4: 1 página de
+ * sobreposições + linha do tempo com clipes da biblioteca e legendas por palavra).
  */
 
 export const SCENE_SCHEMA = 1 as const;
 
-export type SceneKind = "image" | "carousel";
+export type SceneKind = "image" | "carousel" | "video";
 
 /** "brand": só owner/admin altera. "position": conteúdo editável, posição e tamanho fixos. */
 export type LayerLock = "brand" | "position";
@@ -22,9 +22,13 @@ export type FontRole = "display" | "badge" | "body";
 
 export type TextAnchor = "start" | "middle" | "end";
 
+/** Janela em que a camada aparece num vídeo, em segundos (só em documentos de vídeo). */
+export type TimeWindow = { start: number; end: number };
+
 type LayerBase = {
   /** [a-z0-9-], único na página. Também prefixa os ids de gradientes do elemento. */
   id: string;
+  time?: TimeWindow;
   name?: string;
   x: number;
   y: number;
@@ -120,6 +124,41 @@ export type SceneTemplateRef = {
   detached?: boolean;
 };
 
+/**
+ * Clipe da trilha principal: trecho [in, in + duration) de um vídeo da biblioteca,
+ * tocando de `start` a `start + duration` na linha do tempo. Clipes não se sobrepõem.
+ */
+export type VideoClip = {
+  id: string;
+  assetId: string;
+  start: number;
+  in: number;
+  duration: number;
+  fit?: "cover" | "contain";
+  /** 0 a 1; padrão 1. */
+  volume?: number;
+};
+
+export type CaptionStyle = "hormozi" | "viral_neon" | "cyber_pink" | "clean_white";
+
+export type CaptionWord = { text: string; start: number; end: number };
+
+/** Legenda palavra a palavra, desenhada por cima do vídeo (bloco de até 4 palavras). */
+export type CaptionTrack = {
+  style: CaptionStyle;
+  /** Linha de base do bloco, em pixels do documento. */
+  y: number;
+  size: number;
+  words: CaptionWord[];
+};
+
+export type VideoTimeline = {
+  /** Segundos; os clipes e as janelas das camadas cabem nela. */
+  duration: number;
+  clips: VideoClip[];
+  captions?: CaptionTrack;
+};
+
 export type SceneDocument = {
   schema: typeof SCENE_SCHEMA;
   kind: SceneKind;
@@ -127,4 +166,6 @@ export type SceneDocument = {
   height: number;
   template?: SceneTemplateRef;
   pages: ScenePage[];
+  /** Obrigatório em `kind: "video"`, proibido nos demais. */
+  video?: VideoTimeline;
 };
