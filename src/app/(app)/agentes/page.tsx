@@ -178,7 +178,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
                           {isAgentKind(mission.agent) ? AGENT_LABEL[mission.agent] : mission.agent} · {describeSchedule(mission)} · até {mission.max_steps} passos
                         </p>
                         <p className="row-meta">
-                          {mission.enabled && mission.next_run_at ? `Próxima: ${dateTime.format(new Date(mission.next_run_at))}` : "Pausada"}
+                          {mission.enabled && mission.next_run_at ? `Próxima: ${dateTime.format(new Date(mission.next_run_at))}` : "Sem próxima execução"}
                           {mission.last_enqueued_at ? ` · última na fila: ${dateTime.format(new Date(mission.last_enqueued_at))}` : ""}
                           {mission.last_run_id ? <> · <Link href={`/agentes/${mission.last_run_id}`}>ver execução</Link></> : null}
                         </p>
