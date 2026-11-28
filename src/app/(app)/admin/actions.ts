@@ -62,7 +62,7 @@ export async function removeMemberAction(_prev: MemberState, formData: FormData)
   }
   log("info", "members.remove", { organization_id: workspace.organizationId, target: userId });
   // Quem removeu a si mesmo perdeu o acesso a este workspace: recarrega no próximo ativo.
-  if (userId === actorId) redirect("/");
+  if (userId === actorId) redirect("/painel");
   revalidatePath("/", "layout");
   return { ok: "Membro removido do workspace.", at: Date.now() };
 }
