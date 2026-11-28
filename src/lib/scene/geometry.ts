@@ -180,5 +180,15 @@ export function reflowScene(doc: SceneDocument, width: number, height: number): 
     height,
     ...(doc.template ? { template: { ...doc.template, detached: true } } : {}),
     pages: doc.pages.map((page) => ({ ...page, layers: page.layers.map((layer) => scaleLayer(layer, s, ox, oy)) })),
+    ...(doc.video
+      ? {
+          video: {
+            ...doc.video,
+            ...(doc.video.captions
+              ? { captions: { ...doc.video.captions, y: round1(doc.video.captions.y * s + oy), size: Math.max(12, round1(doc.video.captions.size * s)) } }
+              : {}),
+          },
+        }
+      : {}),
   });
 }

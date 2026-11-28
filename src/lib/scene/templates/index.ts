@@ -10,11 +10,15 @@ import type { SceneDocument } from "../types.ts";
 import { bannerConfigFromScene, bannerConfigToScene } from "./smkon-banner.ts";
 import { offerFromScene, offerToScene } from "./smkon-oferta.ts";
 import { postPackageFromScene, postPackageToScene } from "./smkon-post.ts";
+import { rebuildReelsOverlay } from "./smkon-reels.ts";
 
 export type ReformatResult = { doc: SceneDocument; via: "template" | "reflow" };
 
 export function reformatScene(doc: SceneDocument, format: SceneFormat): ReformatResult {
   // Oferta: o template tem as três proporções e os textos ligados vêm do próprio documento.
+  // Vídeo da marca: o template refaz a camada de cima; clipes e legenda continuam.
+  const reels = rebuildReelsOverlay(doc, { aspectRatio: format });
+  if (reels) return { doc: reels, via: "template" };
   const offer = offerFromScene(doc);
   if (offer) return { doc: offerToScene({ ...offer.params, aspectRatio: format }, offer.texts), via: "template" };
   const banner = bannerConfigFromScene(doc);

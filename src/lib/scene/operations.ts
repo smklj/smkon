@@ -9,7 +9,9 @@
  */
 import { ValidationError } from "../http/errors.ts";
 import { parseSceneDocument, parseSceneLayer } from "./schema.ts";
-import type { FieldBinding, LayerLock, SceneDocument, SceneLayer, ScenePage } from "./types.ts";
+import type { CaptionTrack, FieldBinding, LayerLock, SceneDocument, SceneLayer, ScenePage, VideoClip, VideoTimeline } from "./types.ts";
+
+export type ClipPatch = Partial<Pick<VideoClip, "start" | "in" | "duration" | "fit" | "volume">>;
 
 /** Campos que uma atualização pode trocar (id e type nunca mudam). */
 export type LayerPatch = { [key: string]: unknown };
@@ -24,7 +26,14 @@ export type SceneOperation =
   | { op: "layer.rebind"; pageId: string; layerId: string; bind: FieldBinding; text: string }
   | { op: "page.add"; page: ScenePage; index?: number }
   | { op: "page.remove"; pageId: string }
-  | { op: "page.move"; pageId: string; toIndex: number };
+  | { op: "page.move"; pageId: string; toIndex: number }
+  /** Vídeo (F4): linha do tempo. */
+  | { op: "video.clip.add"; clip: VideoClip }
+  | { op: "video.clip.update"; clipId: string; patch: ClipPatch }
+  | { op: "video.clip.remove"; clipId: string }
+  /** Troca a trilha inteira (cortar com a tesoura, juntar os clipes). */
+  | { op: "video.clips.set"; clips: VideoClip[] }
+  | { op: "video.update"; patch: { duration?: number; captions?: CaptionTrack | null } };
 
 export type OperationOptions = {
   /** Permite mexer em camadas travadas como marca (owner/admin). */
@@ -56,6 +65,13 @@ function findLayerIndex(page: ScenePage, layerId: string): number {
   if (index < 0) throw new SceneOperationError(`Camada "${layerId}" não existe.`);
   return index;
 }
+
+function timelineOf(doc: SceneDocument): VideoTimeline {
+  if (!doc.video) throw new SceneOperationError("Esta peça não é um vídeo.");
+  return doc.video;
+}
+
+const CLIP_PATCH_KEYS = new Set(["start", "in", "duration", "fit", "volume"]);
 
 function assertEditable(layer: SceneLayer, options: OperationOptions, action: string): void {
   if (layer.locked === "brand" && !options.allowBrand) {
@@ -153,6 +169,41 @@ export function applyOperation(doc: SceneDocument, operation: SceneOperation, op
       page.layers[index] = parseSceneLayer({ ...current, bind: clone(operation.bind), text: operation.text }, `camada ${current.id}`);
       break;
     }
+    case "video.clip.add": {
+      const timeline = timelineOf(next);
+      if (timeline.clips.some((clip) => clip.id === operation.clip.id)) throw new SceneOperationError(`Clipe "${operation.clip.id}" já existe.`);
+      timeline.clips.push(clone(operation.clip));
+      break;
+    }
+    case "video.clip.update": {
+      const timeline = timelineOf(next);
+      const clip = timeline.clips.find((item) => item.id === operation.clipId);
+      if (!clip) throw new SceneOperationError(`Clipe "${operation.clipId}" não existe.`);
+      for (const [key, value] of Object.entries(operation.patch)) {
+        if (!CLIP_PATCH_KEYS.has(key)) throw new SceneOperationError(`"${key}" não pode ser alterado no clipe.`);
+        if (value === undefined) delete (clip as Record<string, unknown>)[key];
+        else (clip as Record<string, unknown>)[key] = value;
+      }
+      break;
+    }
+    case "video.clip.remove": {
+      const timeline = timelineOf(next);
+      const index = timeline.clips.findIndex((item) => item.id === operation.clipId);
+      if (index < 0) throw new SceneOperationError(`Clipe "${operation.clipId}" não existe.`);
+      timeline.clips.splice(index, 1);
+      break;
+    }
+    case "video.clips.set": {
+      timelineOf(next).clips = clone(operation.clips);
+      break;
+    }
+    case "video.update": {
+      const timeline = timelineOf(next);
+      if (operation.patch.duration !== undefined) timeline.duration = operation.patch.duration;
+      if (operation.patch.captions === null) delete timeline.captions;
+      else if (operation.patch.captions !== undefined) timeline.captions = clone(operation.patch.captions);
+      break;
+    }
     case "page.add": {
       next.pages.splice(clampIndex(operation.index, next.pages.length), 0, clone(operation.page));
       break;
@@ -177,7 +228,7 @@ export function applyOperation(doc: SceneDocument, operation: SceneOperation, op
   }
 
   // Editado à mão: as camadas passam a ser a verdade, não os parâmetros do template.
-  if (next.template) next.template.detached = true;
+  if (next.template && !operation.op.startsWith("video.")) next.template.detached = true;
   return parseSceneDocument(next);
 }
 

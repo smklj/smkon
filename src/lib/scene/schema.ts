@@ -13,6 +13,12 @@ import {
   SCENE_SCHEMA,
   type BindField,
   type FieldBinding,
+  type CaptionStyle,
+  type CaptionTrack,
+  type CaptionWord,
+  type TimeWindow,
+  type VideoClip,
+  type VideoTimeline,
   type BrandLayer,
   type BrandPropValue,
   type FitText,
@@ -40,13 +46,19 @@ export const SCENE_LIMITS = {
   maxCoordinate: 10_000,
   maxBrandProps: 24,
   maxJsonDepth: 6,
+  /** Vídeo (F4). */
+  maxVideoSeconds: 180,
+  maxClips: 40,
+  maxCaptionWords: 1500,
+  maxCaptionWordLength: 40,
 } as const;
 
 export const SCENE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const PROP_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9]{0,31}$/;
 const TEMPLATE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const KINDS: readonly SceneKind[] = ["image", "carousel"];
+const KINDS: readonly SceneKind[] = ["image", "carousel", "video"];
+const CAPTION_STYLES: readonly CaptionStyle[] = ["hormozi", "viral_neon", "cyber_pink", "clean_white"];
 const FONTS = ["display", "badge", "body"] as const;
 const ANCHORS = ["start", "middle", "end"] as const;
 const LOCKS = ["brand", "position"] as const;
@@ -113,7 +125,7 @@ function sceneId(value: unknown, path: string): string {
 const C = SCENE_LIMITS.maxCoordinate;
 
 function layerBase(raw: Raw, path: string) {
-  const base: Pick<SceneLayer, "id" | "x" | "y" | "name" | "rotation" | "opacity" | "locked" | "hidden"> = {
+  const base: Pick<SceneLayer, "id" | "x" | "y" | "name" | "rotation" | "opacity" | "locked" | "hidden" | "time"> = {
     id: sceneId(raw.id, `${path}.id`),
     x: number(raw.x, `${path}.x`, -C, C),
     y: number(raw.y, `${path}.y`, -C, C),
@@ -128,10 +140,26 @@ function layerBase(raw: Raw, path: string) {
     if (typeof raw.hidden !== "boolean") fail(`${path}.hidden`, "esperado true ou false.");
     base.hidden = raw.hidden;
   }
+  if (raw.time !== undefined) base.time = timeWindow(raw.time, `${path}.time`);
   return base;
 }
 
-const BASE_KEYS = ["id", "type", "name", "x", "y", "rotation", "opacity", "locked", "hidden"] as const;
+const BASE_KEYS = ["id", "type", "name", "x", "y", "rotation", "opacity", "locked", "hidden", "time"] as const;
+
+/** Segundos com até 3 casas (milissegundo), para o JSON não carregar ruído de ponto flutuante. */
+function seconds(value: unknown, path: string, min: number, max: number): number {
+  const n = number(value, path, min, max);
+  return Math.round(n * 1000) / 1000;
+}
+
+function timeWindow(value: unknown, path: string): TimeWindow {
+  const raw = object(value, path);
+  onlyKeys(raw, ["start", "end"], path);
+  const start = seconds(raw.start, `${path}.start`, 0, SCENE_LIMITS.maxVideoSeconds);
+  const end = seconds(raw.end, `${path}.end`, 0, SCENE_LIMITS.maxVideoSeconds);
+  if (end <= start) fail(path, "o fim deve ser depois do início.");
+  return { start, end };
+}
 
 const BIND_FIELDS: readonly BindField[] = ["product.name", "price.value", "price.source", "rating.value"];
 
@@ -313,15 +341,85 @@ function template(value: unknown, path: string): SceneTemplateRef {
   return ref;
 }
 
+function clip(value: unknown, path: string, duration: number): VideoClip {
+  const raw = object(value, path);
+  onlyKeys(raw, ["id", "assetId", "start", "in", "duration", "fit", "volume"], path);
+  if (!isUuid(raw.assetId)) fail(`${path}.assetId`, "vídeo da biblioteca inválido.");
+  const result: VideoClip = {
+    id: sceneId(raw.id, `${path}.id`),
+    assetId: raw.assetId,
+    start: seconds(raw.start, `${path}.start`, 0, SCENE_LIMITS.maxVideoSeconds),
+    in: seconds(raw.in, `${path}.in`, 0, 24 * 60 * 60),
+    duration: seconds(raw.duration, `${path}.duration`, 0.1, SCENE_LIMITS.maxVideoSeconds),
+  };
+  if (result.start + result.duration > duration + 0.0005) fail(path, "o clipe passa do fim do vídeo.");
+  if (raw.fit !== undefined) result.fit = oneOf(raw.fit, `${path}.fit`, ["cover", "contain"] as const);
+  const volume = optionalNumber(raw.volume, `${path}.volume`, 0, 1);
+  if (volume !== undefined) result.volume = volume;
+  return result;
+}
+
+function captions(value: unknown, path: string, duration: number): CaptionTrack {
+  const raw = object(value, path);
+  onlyKeys(raw, ["style", "y", "size", "words"], path);
+  if (!Array.isArray(raw.words) || raw.words.length === 0) fail(`${path}.words`, "ao menos uma palavra.");
+  if (raw.words.length > SCENE_LIMITS.maxCaptionWords) fail(`${path}.words`, `no máximo ${SCENE_LIMITS.maxCaptionWords} palavras.`);
+  let previousEnd = 0;
+  const words = raw.words.map((item, index): CaptionWord => {
+    const wordPath = `${path}.words[${index}]`;
+    const word = object(item, wordPath);
+    onlyKeys(word, ["text", "start", "end"], wordPath);
+    const textValue = text(word.text, `${wordPath}.text`, SCENE_LIMITS.maxCaptionWordLength).trim();
+    if (!textValue || /\s/.test(textValue)) fail(`${wordPath}.text`, "uma palavra, sem espaços.");
+    const start = seconds(word.start, `${wordPath}.start`, 0, duration);
+    const end = seconds(word.end, `${wordPath}.end`, 0, duration);
+    if (end <= start) fail(wordPath, "o fim deve ser depois do início.");
+    if (start + 0.0005 < previousEnd) fail(wordPath, "palavras fora de ordem ou sobrepostas.");
+    previousEnd = end;
+    return { text: textValue, start, end };
+  });
+  return {
+    style: oneOf(raw.style, `${path}.style`, CAPTION_STYLES),
+    y: number(raw.y, `${path}.y`, 0, SCENE_LIMITS.maxSide),
+    size: number(raw.size, `${path}.size`, 12, 200),
+    words,
+  };
+}
+
+function videoTimeline(value: unknown, path: string): VideoTimeline {
+  const raw = object(value, path);
+  onlyKeys(raw, ["duration", "clips", "captions"], path);
+  const duration = seconds(raw.duration, `${path}.duration`, 1, SCENE_LIMITS.maxVideoSeconds);
+  if (!Array.isArray(raw.clips)) fail(`${path}.clips`, "esperada uma lista.");
+  if (raw.clips.length > SCENE_LIMITS.maxClips) fail(`${path}.clips`, `no máximo ${SCENE_LIMITS.maxClips} clipes.`);
+  const clips = raw.clips.map((item, index) => clip(item, `${path}.clips[${index}]`, duration));
+  const ids = new Set<string>();
+  const ordered = [...clips].sort((a, b) => a.start - b.start);
+  for (let i = 0; i < ordered.length; i += 1) {
+    if (ids.has(ordered[i].id)) fail(`${path}.clips`, `id de clipe repetido "${ordered[i].id}".`);
+    ids.add(ordered[i].id);
+    const next = ordered[i + 1];
+    if (next && ordered[i].start + ordered[i].duration > next.start + 0.0005) {
+      fail(`${path}.clips`, `"${ordered[i].id}" e "${next.id}" se sobrepõem na linha do tempo.`);
+    }
+  }
+  const timeline: VideoTimeline = { duration, clips: ordered };
+  if (raw.captions !== undefined) timeline.captions = captions(raw.captions, `${path}.captions`, duration);
+  return timeline;
+}
+
 /** Valida e normaliza um documento de cena v1. */
 export function parseSceneDocument(value: unknown): SceneDocument {
   const raw = object(value, "documento");
-  onlyKeys(raw, ["schema", "kind", "width", "height", "template", "pages"], "documento");
+  onlyKeys(raw, ["schema", "kind", "width", "height", "template", "pages", "video"], "documento");
   if (raw.schema !== SCENE_SCHEMA) fail("documento.schema", `versão suportada: ${SCENE_SCHEMA}.`);
   const kind = oneOf(raw.kind, "documento.kind", KINDS);
   if (!Array.isArray(raw.pages) || raw.pages.length === 0) fail("documento.pages", "ao menos uma página.");
   if (raw.pages.length > SCENE_LIMITS.maxPages) fail("documento.pages", `no máximo ${SCENE_LIMITS.maxPages} páginas.`);
   if (kind === "image" && raw.pages.length !== 1) fail("documento.pages", "imagem tem exatamente uma página.");
+  if (kind === "video" && raw.pages.length !== 1) fail("documento.pages", "vídeo tem uma página de sobreposições.");
+  if (kind === "video" && raw.video === undefined) fail("documento.video", "vídeo precisa da linha do tempo.");
+  if (kind !== "video" && raw.video !== undefined) fail("documento.video", "só documentos de vídeo têm linha do tempo.");
 
   const doc: SceneDocument = {
     schema: SCENE_SCHEMA,
@@ -336,6 +434,16 @@ export function parseSceneDocument(value: unknown): SceneDocument {
     pageIds.add(item.id);
   }
   if (raw.template !== undefined) doc.template = template(raw.template, "documento.template");
+  if (kind === "video") {
+    doc.video = videoTimeline(raw.video, "documento.video");
+    for (const layer of doc.pages[0].layers) {
+      if (layer.time && layer.time.end > doc.video.duration + 0.0005) {
+        fail(`documento.pages[0].layers`, `"${layer.id}" aparece depois do fim do vídeo.`);
+      }
+    }
+  } else if (doc.pages.some((item) => item.layers.some((layer) => layer.time))) {
+    fail("documento.pages", "janela de tempo só existe em vídeo.");
+  }
 
   if (utf8Bytes(JSON.stringify(doc)) > SCENE_LIMITS.maxBytes) fail("documento", "maior que 256 KB.");
   return doc;

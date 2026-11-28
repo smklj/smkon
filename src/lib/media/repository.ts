@@ -102,16 +102,16 @@ export async function findActiveMedia(
   supabase: SupabaseClient,
   organizationId: string,
   ids: readonly string[],
-): Promise<Array<Pick<MediaRow, "id" | "storage_path" | "original_name">>> {
+): Promise<Array<Pick<MediaRow, "id" | "storage_path" | "original_name" | "kind">>> {
   if (ids.length === 0) return [];
   const { data, error } = await supabase
     .from("media_assets")
-    .select("id,storage_path,original_name")
+    .select("id,storage_path,original_name,kind")
     .eq("organization_id", organizationId)
     .is("archived_at", null)
     .in("id", [...ids]);
   if (error) throw error;
-  return (data ?? []) as Array<Pick<MediaRow, "id" | "storage_path" | "original_name">>;
+  return (data ?? []) as Array<Pick<MediaRow, "id" | "storage_path" | "original_name" | "kind">>;
 }
 
 /** URLs assinadas (10 min) das mídias do workspace pedidas; ids desconhecidos não voltam. */
