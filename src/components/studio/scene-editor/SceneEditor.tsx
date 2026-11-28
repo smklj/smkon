@@ -29,6 +29,8 @@ import { useSceneEditor } from "./useSceneEditor";
 
 type Props = {
   initialScene: SceneDocument;
+  /** O documento ainda não está salvo na peça (veio de um modelo): começa como alteração pendente. */
+  unsaved?: boolean;
   piece: ScenePiece | null;
   /** Papel no workspace (null = ainda não carregado). */
   role: string | null;
@@ -57,13 +59,13 @@ function isTypingTarget(target: EventTarget | null): boolean {
  * operação do documento de cena (desfazer/refazer, travas); o servidor confere as travas
  * de novo ao salvar.
  */
-export function SceneEditor({ initialScene, piece, role, label, onSaved, onClose }: Props) {
+export function SceneEditor({ initialScene, unsaved = false, piece, role, label, onSaved, onClose }: Props) {
   const editor = useSceneEditor(initialScene);
   const { doc, page, pageIndex, selected, selectedId, setSelectedId, run } = editor;
   const canBrand = canEditBrand(role);
   const canWrite = role === null || canBrand;
 
-  const [savedDoc, setSavedDoc] = useState<SceneDocument>(initialScene);
+  const [savedDoc, setSavedDoc] = useState<SceneDocument | null>(unsaved ? null : initialScene);
   const dirty = doc !== savedDoc;
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [licenses, setLicenses] = useState<Record<string, LicenseStatus>>({});

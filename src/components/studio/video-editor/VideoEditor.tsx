@@ -17,6 +17,8 @@ import { VideoPreview } from "./VideoPreview";
 
 type Props = {
   initialScene: SceneDocument;
+  /** O documento ainda não está salvo na peça (veio de um modelo): começa como alteração pendente. */
+  unsaved?: boolean;
   piece: ScenePiece | null;
   role: string | null;
   onSaved: (saved: SavedScene) => void;
@@ -53,13 +55,13 @@ function probeDuration(url: string): Promise<number> {
  * da biblioteca (cortar, aparar, reordenar, remover), legenda por palavra, textos do
  * template, formatos e exportação MP4 no navegador. Toda mudança é um passo do histórico.
  */
-export function VideoEditor({ initialScene, piece, role, onSaved, onClose }: Props) {
+export function VideoEditor({ initialScene, unsaved = false, piece, role, onSaved, onClose }: Props) {
   const editor = useSceneEditor(initialScene);
   const { doc, run } = editor;
   const timeline = doc.video!;
   const canWrite = role === null || role === "owner" || role === "admin";
 
-  const [savedDoc, setSavedDoc] = useState(initialScene);
+  const [savedDoc, setSavedDoc] = useState<SceneDocument | null>(unsaved ? null : initialScene);
   const dirty = doc !== savedDoc;
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);

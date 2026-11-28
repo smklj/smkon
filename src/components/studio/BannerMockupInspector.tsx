@@ -74,10 +74,12 @@ export function BannerMockupInspector({
 }: BannerMockupInspectorProps = {}) {
   const [activeTab, setActiveTab] = useState<StudioViewTab>("smkon-brand");
   /** Documento aberto no editor de camadas (F2); a chave remonta o editor a cada abertura. */
-  const [editor, setEditor] = useState<{ doc: SceneDocument; label: string; key: number } | null>(null);
+  const [editor, setEditor] = useState<{ doc: SceneDocument; label: string; unsaved: boolean; key: number } | null>(null);
   /** Design salvo editado à mão: não volta para nenhum formulário, só para o editor. */
   const [layeredScene, setLayeredScene] = useState<SceneDocument | null>(null);
-  const openEditor = (doc: SceneDocument, label: string) => setEditor((current) => ({ doc, label, key: (current?.key ?? 0) + 1 }));
+  // unsaved: o documento veio de um modelo e ainda não está salvo na peça (abre como alteração pendente).
+  const openEditor = (doc: SceneDocument, label: string, unsaved = false) =>
+    setEditor((current) => ({ doc, label, unsaved, key: (current?.key ?? 0) + 1 }));
 
   // Estado Banner Oficial SMKON (Design System & IA)
   const [smartBannerConfig, setSmartBannerConfig] = useState<SmartBannerConfig>(() =>
@@ -278,6 +280,7 @@ export function BannerMockupInspector({
         <VideoEditor
           key={editor.key}
           initialScene={editor.doc}
+          unsaved={editor.unsaved}
           piece={piece}
           role={role}
           onSaved={(saved) => {
@@ -292,6 +295,7 @@ export function BannerMockupInspector({
         <SceneEditor
           key={editor.key}
           initialScene={editor.doc}
+          unsaved={editor.unsaved}
           label={editor.label}
           piece={piece}
           role={role}
@@ -572,7 +576,7 @@ export function BannerMockupInspector({
           initialPost={loadedPost?.post ?? null}
           piece={piece}
           onSceneSaved={onSceneSaved}
-          onEditLayers={(doc) => openEditor(doc, doc.pages.length > 1 ? "carrossel" : "post")}
+          onEditLayers={(doc) => openEditor(doc, doc.pages.length > 1 ? "carrossel" : "post", true)}
         />
       )}
 
@@ -581,13 +585,13 @@ export function BannerMockupInspector({
         <OfferStudio
           piece={piece}
           onSceneSaved={onSceneSaved}
-          onEditLayers={(doc) => openEditor(doc, "oferta")}
+          onEditLayers={(doc) => openEditor(doc, "oferta", true)}
           onBatchCreated={onBatchCreated}
         />
       )}
 
       {/* Vídeo (F4): editor próprio, clipes da biblioteca, legenda por palavra, MP4 no navegador */}
-      {!editor && activeTab === "video" && <VideoStudio onEdit={(doc) => openEditor(doc, "video")} />}
+      {!editor && activeTab === "video" && <VideoStudio onEdit={(doc) => openEditor(doc, "video", true)} />}
 
       {/* ABA 3: Mockup 3D (Photoshop REA) */}
       {activeTab === "mockup-3d" && (
