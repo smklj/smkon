@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const code = params.get("code");
   const tokenHash = params.get("token_hash");
   const type = params.get("type") as EmailOtpType | null;
-  const next = safeNextPath(params.get("next"), "/");
+  const next = safeNextPath(params.get("next"), "/painel");
   const failed = NextResponse.redirect(new URL("/login?error=callback-failed", request.url));
 
   const supabase = await createClient();
