@@ -8,7 +8,7 @@ export default function ModuleNotFound() {
         <h1 className="state-title">Não encontramos este item.</h1>
         <p className="page-description">Ele pode ter sido arquivado ou pertencer a outro workspace.</p>
         <div className="state-actions">
-          <Link className="button button-primary" href="/">Visão geral</Link>
+          <Link className="button button-primary" href="/painel">Visão geral</Link>
           <Link className="button button-secondary" href="/produtos">Produtos</Link>
         </div>
       </section>
