@@ -24,7 +24,7 @@ test("staging isolado, login da conta QA e bootstrap do workspace", async ({ pag
   await page.getByRole("button", { name: "Entrar" }).click();
 
   await expect(page.getByRole("heading", { name: "Operação SMKON" })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/");
+  expect(new URL(page.url()).pathname).toBe("/painel");
   await snap(page, "00-overview");
 
   await mkdir(path.dirname(AUTH_FILE), { recursive: true });

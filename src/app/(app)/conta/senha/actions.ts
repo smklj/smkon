@@ -19,5 +19,5 @@ export async function updatePassword(_prev: PasswordState, formData: FormData): 
     log("error", "account.updatePassword", { code: error.code ?? "unknown" });
     return { error: "Não foi possível definir a senha. Tente novamente." };
   }
-  redirect(safeNextPath(formData.get("next"), "/?senha=ok"));
+  redirect(safeNextPath(formData.get("next"), "/painel?senha=ok"));
 }

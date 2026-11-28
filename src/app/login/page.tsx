@@ -20,7 +20,7 @@ const errorMessages: Record<string, string> = {
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
   const error = params.error ? errorMessages[params.error] : undefined;
-  const next = safeNextPath(params.next, "/");
+  const next = safeNextPath(params.next, "/painel");
   const invited = next.startsWith("/convite");
 
   return (

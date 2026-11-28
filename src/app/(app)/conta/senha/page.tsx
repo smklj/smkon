@@ -13,7 +13,7 @@ export default async function PasswordPage({ searchParams }: Props) {
     <div className="page page-narrow">
       <PageHeader eyebrow="Conta" title="Definir senha" description="Crie a senha que você vai usar para entrar no SMKON." />
       <section className="panel">
-        <PasswordForm next={safeNextPath(next, "/")} />
+        <PasswordForm next={safeNextPath(next, "/painel")} />
       </section>
     </div>
   );

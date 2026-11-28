@@ -33,7 +33,7 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
 
       <header className="app-mobilebar">
-        <Link href="/" className="app-logo" aria-label="SMKON — visão geral">
+        <Link href="/painel" className="app-logo" aria-label="SMKON — visão geral">
           <Logo variant="horizontal" />
         </Link>
         <button
@@ -49,7 +49,7 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
       </header>
 
       <aside id="app-sidebar" className={menuOpen ? "app-sidebar open" : "app-sidebar"}>
-        <Link href="/" className="app-logo app-logo-desktop" aria-label="SMKON — visão geral">
+        <Link href="/painel" className="app-logo app-logo-desktop" aria-label="SMKON — visão geral">
           <Logo variant="horizontal" />
         </Link>
 

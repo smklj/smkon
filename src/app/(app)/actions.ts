@@ -49,5 +49,5 @@ export async function switchWorkspace(_prev: SwitchWorkspaceState, formData: For
   }
   log("info", "tenancy.switch", { organization_id: organizationId });
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect("/painel");
 }

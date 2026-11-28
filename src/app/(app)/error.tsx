@@ -19,7 +19,7 @@ export default function ModuleError({ error, reset }: { error: Error & { digest?
         {error.digest ? <p className="muted">Código para suporte: {error.digest}</p> : null}
         <div className="state-actions">
           <button type="button" className="button button-primary" onClick={reset}>Tentar de novo</button>
-          <Link className="button button-secondary" href="/">Visão geral</Link>
+          <Link className="button button-secondary" href="/painel">Visão geral</Link>
         </div>
       </section>
     </div>

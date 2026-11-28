@@ -1,7 +1,7 @@
 import { addBypass, appOrigin, bypassHeaders, expect, snap, test } from "./fixtures.mjs";
 
 const MODULES = [
-  { path: "/", heading: "Operação SMKON", name: "01-overview" },
+  { path: "/painel", heading: "Operação SMKON", name: "01-overview" },
   { path: "/produtos", heading: "Inteligência de produtos", name: "02-produtos" },
   { path: "/studio", heading: "Content Studio", name: "03-studio" },
   { path: "/agentes", heading: "Agentes de IA", name: "04-agentes" },
