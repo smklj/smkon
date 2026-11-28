@@ -31,9 +31,15 @@ Missões não publicam nada. Elas só criam execuções, e nenhum agente tem fer
 | `npm run typecheck` · `lint` · `build` | sem erros; `/agentes` no build |
 | E2E | teste novo em `agents.spec.mjs` (criar, pausar, retomar, arquivar). É pulado enquanto a migration não estiver no banco do Preview |
 
+## Staging (28/11/2026, autorizado pelo Owner)
+
+- Migration aplicada no staging (`xoyasrizivadxnpmzzno`). As 5 funções conferem por MD5 com um banco montado a partir do Git; RLS ligada com 1 política de leitura; `anon` sem acesso; `authenticated` não executa `agent_enqueue_due_missions` nem insere direto.
+- E2E no preview contra o staging: 42/42, incluindo o teste das missões.
+- Duas missões de teste ficaram pausadas no workspace QA, criadas pelas tentativas que falharam antes da correção do teste.
+
 ## Pendências do Owner 🔐
 
-1. **Aplicar a migration** `20261124100000_agent_missions.sql` no staging e depois na produção.
+1. **Aplicar a migration** `20261124100000_agent_missions.sql` na produção.
 2. **Worker mais frequente (S23).** Hoje o cron da Vercel roda uma vez por dia (`17 11 * * *`, limite do plano Hobby). Com isso, uma missão das 08h só entra na fila às 08:17 e só uma missão por workspace avança por dia. Duas saídas:
    - **Vercel Pro:** trocar o cron em `vercel.json` para `*/15 * * * *`. É o caminho mais simples.
    - **Supabase `pg_cron` + `pg_net` (sem custo extra):** as duas extensões estão disponíveis, mas não instaladas. O agendamento abaixo chama o mesmo endpoint com o `CRON_SECRET` guardado no Vault. Ele **não** está nas migrations porque cria segredo e chamada de rede no banco remoto.
