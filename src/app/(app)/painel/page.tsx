@@ -5,6 +5,7 @@ import { StateBar } from "@/components/charts/StateBar";
 import { CountUp } from "@/components/ui/CountUp";
 import { Icon } from "@/components/ui/Icon";
 import { Badge, PageHeader, SectionHeading } from "@/components/ui/PageHeader";
+import { formatBriefingCost, loadAgentBriefing, type AgentBriefing } from "@/lib/agents/briefing";
 import { formatMoney } from "@/lib/finance/commissions";
 import { NAV_ITEMS, STATUS_LABEL } from "@/lib/navigation";
 import { onboardingSteps, type OnboardingStep } from "@/lib/overview/onboarding";
@@ -29,7 +30,7 @@ export const metadata: Metadata = { title: "Visão geral" };
 type Overview =
   | { state: "no-workspace" }
   | { state: "error" }
-  | { state: "ok"; data: WorkspaceOverview; complete: boolean };
+  | { state: "ok"; data: WorkspaceOverview; complete: boolean; briefing: AgentBriefing | null };
 
 async function loadOverview(): Promise<Overview> {
   try {
@@ -40,9 +41,16 @@ async function loadOverview(): Promise<Overview> {
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return { state: "no-workspace" };
 
-    const result = await loadWorkspaceOverview(supabase, workspace.organizationId);
+    const [result, briefing] = await Promise.all([
+      loadWorkspaceOverview(supabase, workspace.organizationId),
+      // O briefing é complementar: uma falha nele não derruba a Visão geral.
+      loadAgentBriefing(supabase, workspace.organizationId).catch((error) => {
+        log("warn", "page.overview.briefing", errorFields(error));
+        return null;
+      }),
+    ]);
     if (!result.complete) log("warn", "page.overview.partial", { reason: "workspace_overview_missing" });
-    return { state: "ok", data: result.overview, complete: result.complete };
+    return { state: "ok", data: result.overview, complete: result.complete, briefing };
   } catch (error) {
     log("error", "page.overview", errorFields(error));
     return { state: "error" };
@@ -111,6 +119,46 @@ function FinanceDomain({
 
 function EmptyDomain({ text }: { text: string }) {
   return <p className="row-meta domain-empty">{text}</p>;
+}
+
+/** S25 — o que os agentes fizeram nas últimas 24 h e o que espera uma pessoa. */
+function AgentBriefingPanel({ briefing }: { briefing: AgentBriefing }) {
+  const { runs, drafts, missions } = briefing;
+  return (
+    <section className="panel" aria-labelledby="briefing-titulo">
+      <SectionHeading
+        id="briefing-titulo"
+        title="Briefing dos agentes"
+        aside={<Link className="link" href="/agentes">Agentes</Link>}
+      />
+      <p className="briefing-headline">{briefing.headline}</p>
+      <div className="metrics" aria-label="Agentes nas últimas 24 horas">
+        <Metric label="Execuções · 24 h" value={runs.total} hint={runs.fromMissions ? `${runs.fromMissions} por missões` : undefined} />
+        <Metric label="Rascunhos de agentes" value={drafts ? drafts.created : "—"} hint={drafts ? `${drafts.awaiting} aguardando você` : "indisponível"} />
+        <Metric label="Custo do modelo · 24 h" value={formatBriefingCost(briefing.costUsd)} />
+        <Metric
+          label="Missões ativas"
+          value={missions ? missions.active : "—"}
+          hint={missions?.next ? `próxima: ${missions.next.name}, ${formatDateTime(missions.next.at)}` : missions ? "nenhuma agendada" : "indisponível"}
+        />
+      </div>
+      {briefing.attention.length > 0 ? (
+        <>
+          <h3 className="subheading">Precisa de você</h3>
+          <ul className="rows">
+            {briefing.attention.map((item) => (
+              <li key={item} className="row">
+                <span className="row-icon"><Icon name="clock" size={16} /></span>
+                <div className="row-main"><p className="row-title">{item}</p></div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="row-meta">Nada dos agentes esperando você agora.</p>
+      )}
+    </section>
+  );
 }
 
 /** Some quando todos os passos estiverem feitos. */
@@ -207,6 +255,8 @@ export default async function OverviewPage() {
           hint={complete && data && data.connections.attention > 0 ? `${data.connections.attention} precisam de atenção` : undefined}
         />
       </section>
+
+      {overview.state === "ok" && overview.briefing ? <AgentBriefingPanel briefing={overview.briefing} /> : null}
 
       <div className="split">
         <section className="panel" aria-labelledby="fila-titulo">

@@ -205,3 +205,6 @@
 .first-step-body .row-meta { margin: 2px 0 0; }
 @media (prefers-reduced-motion: reduce) { .first-steps-progress > span { transition: none; } }
 @media (max-width: 640px) { .first-step { grid-template-columns: 22px 1fr; } .first-step > .button { grid-column: 2; justify-self: start; } }
+
+/* S25 — briefing dos agentes na Visão geral */
+.briefing-headline { margin: 0 0 16px; font-size: 15px; line-height: 1.5; color: var(--text); max-width: 72ch; }
