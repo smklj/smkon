@@ -187,7 +187,6 @@ export async function POST(request: NextRequest) {
 
       const { data: insertedOrder, error: insertError } = await supabase
         .from("store_orders")
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .insert({
           organization_id: organizationId,
           order_code: generatedCode,

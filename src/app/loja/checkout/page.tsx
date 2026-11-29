@@ -50,7 +50,7 @@ export default function CheckoutPage() {
 
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card">("pix");
   const [shippingQuotes, setShippingQuotes] = useState<ShippingOption[]>([]);
-  const [_calculatingShipping, setCalculatingShipping] = useState(false);
+  const [, setCalculatingShipping] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
