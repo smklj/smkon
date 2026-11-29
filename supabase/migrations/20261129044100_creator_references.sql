@@ -48,12 +48,19 @@ create table public.creator_references (
     when 'youtube' then url ~ '^https://(www\.youtube\.com|youtu\.be)/'
     when 'shopee' then url ~ '^https://(([a-z0-9-]+\.)*shopee\.com\.br|shp\.ee)/'
     when 'mercado_livre' then url ~ '^https://(([a-z0-9-]+\.)*mercadolivre\.com\.br|mercadolivre\.com)/'
-    else false end)
+    else false end),
+  -- Link do autor só em domínio oficial (o mesmo que o app aceita do oEmbed ou monta do @ do link).
+  constraint creator_references_author_url_official check (author_url is null
+    or author_url ~ '^https://((www|m)\.)?(tiktok\.com|youtube\.com|instagram\.com)/')
 );
 
 -- Um link ativo por workspace (arquivado pode ser salvo de novo).
 create unique index creator_references_org_url_active_uidx
   on public.creator_references (organization_id, url) where archived_at is null;
+-- O mesmo vídeo colado em formatos diferentes (ex.: youtu.be e /shorts/) tem o mesmo id.
+create unique index creator_references_org_external_active_uidx
+  on public.creator_references (organization_id, platform, external_id)
+  where archived_at is null and external_id is not null;
 create index creator_references_org_created_idx on public.creator_references (organization_id, created_at desc, id desc);
 create index creator_references_product_idx on public.creator_references (product_id, organization_id) where product_id is not null;
 create index creator_references_created_by_idx on public.creator_references (created_by);

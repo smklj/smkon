@@ -28,6 +28,8 @@ function hostIs(host: string, domain: string): boolean {
 }
 
 function platformOf(host: string): ReferencePlatform | null {
+  // Mesmo alfabeto da constraint do banco (sem "_" e sem caracteres fora de [a-z0-9.-]).
+  if (!/^[a-z0-9.-]+$/.test(host)) return null;
   if (["tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"].includes(host)) return "tiktok";
   if (host === "instagram.com" || host === "www.instagram.com") return "instagram";
   if (["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"].includes(host)) return "youtube";
@@ -44,6 +46,13 @@ function invalid(message: string): never {
 
 /** Aceita o link como colado (com ou sem https://) e devolve a forma canônica. */
 export function parseReferenceUrl(input: string): ParsedReferenceUrl {
+  const parsed = canonicalize(input);
+  // A forma canônica pode crescer (acentos viram %XX): o limite do banco vale para ela.
+  if (parsed.url.length > MAX_URL) invalid("Link longo demais.");
+  return parsed;
+}
+
+function canonicalize(input: string): ParsedReferenceUrl {
   const raw = input.trim();
   if (!raw) invalid("Cole o link do vídeo ou do anúncio.");
   if (raw.length > MAX_URL || /\s/.test(raw)) invalid("Link inválido.");

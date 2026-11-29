@@ -87,6 +87,15 @@ select tests.ok(
   '2h links de Shopee, Mercado Livre e Instagram entram como referência manual'
 );
 
+select tests.throws(
+  format('insert into public.creator_references (organization_id, url, platform, external_id) values (%L, ''https://www.tiktok.com/t/ZTabc123/'', ''tiktok'', ''7300000000000000001'')', :'org_a'),
+  '23505', '2i o mesmo vídeo em outro formato de link (mesmo id) não duplica'
+);
+select tests.throws(
+  format('insert into public.creator_references (organization_id, url, platform, author_url) values (%L, ''https://www.youtube.com/shorts/abcdefghij6'', ''youtube'', ''https://evil.example/@x'')', :'org_a'),
+  'creator_references_author_url_official', '2j link do autor só em domínio oficial'
+);
+
 -- 3. Edição: só notas e produto; URL e metadados ficam fixos
 update public.creator_references set notes = 'Usar a mesma estrutura', product_id = null where id = :'ref_a';
 select tests.ok(

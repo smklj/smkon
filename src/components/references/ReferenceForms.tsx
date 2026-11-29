@@ -89,12 +89,17 @@ export function ReferenceEditForm({
   notes: string | null;
 }) {
   const [state, action, pending] = useActionState<ReferenceState, FormData>(updateReferenceAction, null);
+  // Produto ligado fora da lista (arquivado ou além dos 100 primeiros) continua como opção,
+  // senão salvar só as notas desligaria o produto sem aviso.
+  const options = productId && !products.some((product) => product.id === productId)
+    ? [{ id: productId, name: "Produto ligado atual (fora da lista)" }, ...products]
+    : products;
   return (
     <details className="stack-top">
       <summary className="link">Editar notas</summary>
       <form action={action} className="form-grid stack-top" aria-label={`Notas de ${label}`}>
         <input type="hidden" name="reference_id" value={referenceId} />
-        <ProductSelect products={products} defaultValue={productId} />
+        <ProductSelect products={options} defaultValue={productId} />
         <NotesFields hookText={hookText} structureNotes={structureNotes} notes={notes} />
         {state?.error ? <p className="feedback feedback-error field-wide" role="alert">{state.error}</p> : null}
         {state?.ok ? <p className="feedback feedback-ok field-wide" role="status">{state.ok}</p> : null}

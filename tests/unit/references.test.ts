@@ -347,7 +347,7 @@ test("buildReferenceRow: sem oEmbed nem autor digitado, usa o @ que já está no
 });
 
 test("parseOEmbedPayload: resposta do TikTok só com o player (sem título nem autor) vira null", () => {
-  // Formato real observado em 29/11/2026: version, type, html, provider_name, embed_product_id.
+  // Formato real observado em 28/11/2026: version, type, html, provider_name, embed_product_id.
   assert.equal(
     parseOEmbedPayload(
       { version: "1.0", type: "video", html: "<iframe></iframe>", provider_url: "https://www.tiktok.com", provider_name: "TikTok", embed_product_id: "6718335390845095173", embed_type: "video" },
@@ -355,4 +355,9 @@ test("parseOEmbedPayload: resposta do TikTok só com o player (sem título nem a
     ),
     null,
   );
+});
+
+test("host com underscore e link canônico longo demais são recusados no app (como no banco)", () => {
+  assert.throws(() => parseReferenceUrl("https://a_b.shopee.com.br/x"), /Plataforma não aceita/);
+  assert.throws(() => parseReferenceUrl(`https://shopee.com.br/${"ç".repeat(1000)}`), /Link longo demais/);
 });

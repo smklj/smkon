@@ -60,9 +60,11 @@ async function load(cursor: string | null): Promise<Data> {
   }
 }
 
+const DATE_BR = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" });
+
+/** Data no fuso do workspace (o banco devolve timestamptz em UTC). */
 function formatDate(value: string): string {
-  const [year, month, day] = value.slice(0, 10).split("-");
-  return `${day}/${month}/${year}`;
+  return DATE_BR.format(new Date(value));
 }
 
 function referenceLabel(reference: ReferenceRow): string {

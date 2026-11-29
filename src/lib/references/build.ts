@@ -27,7 +27,7 @@ export type NewReferenceRow = {
 
 /**
  * Autor: oEmbed → digitado → @ que já está no próprio link (TikTok e Instagram).
- * O oEmbed do TikTok pode devolver só o player, sem título nem autor (visto em 29/11/2026).
+ * O oEmbed do TikTok pode devolver só o player, sem título nem autor (visto em 28/11/2026).
  */
 export function buildReferenceRow(input: ReferenceCreateInput, metadata: OEmbedMetadata | null, now: Date): NewReferenceRow {
   const title = metadata?.title ?? input.manualTitle;
