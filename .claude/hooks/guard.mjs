@@ -2,9 +2,9 @@
 /**
  * Hook PreToolUse do Claude Code: faz valer, na prática, as regras de autorização do SMKON.
  *
- * - deny: o que nunca é feito por agente (push/merge na main, force push, ler .env com segredos).
- * - ask:  o que exige autorização explícita do owner (migration remota, SQL que altera dados,
- *         deploy de produção). Em sessão sem pessoa (agendada), "ask" fica parado: é o esperado.
+ * - deny: o que nunca é feito por agente (push direto na main, force push, ler .env com segredos).
+ * - ask:  o que exige autorização explícita do owner (merge de PR, migration remota, SQL que
+ *         altera dados, deploy de produção). Em sessão sem pessoa (agendada), "ask" fica parado: é o esperado.
  *
  * Entrada (stdin): JSON do Claude Code { tool_name, tool_input }.
  * Saída: JSON com hookSpecificOutput.permissionDecision, ou nada (segue o fluxo normal).
@@ -28,14 +28,14 @@ const BASH_RULES = [
     reason: "Force push reescreve histórico: proibido. Use um commit novo.",
   },
   {
-    decision: "deny",
+    decision: "ask",
     pattern: /\bgh\s+pr\s+merge\b/,
-    reason: "Merge de PR exige autorização explícita do owner.",
+    reason: "Merge de PR exige autorização explícita do owner nesta conversa.",
   },
   {
-    decision: "deny",
+    decision: "ask",
     pattern: /\bgh\s+api\b[^\n]*\/pulls\/\d+\/merge\b/,
-    reason: "Merge de PR exige autorização explícita do owner.",
+    reason: "Merge de PR exige autorização explícita do owner nesta conversa.",
   },
   {
     decision: "deny",
