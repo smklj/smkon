@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { sceneAssetIds, sceneFormatOf, SCENE_FORMATS, isSceneFormat } from "@/lib/scene/geometry";
+import { createDurationProbe, loadVideoDuration } from "@/lib/scene/media-probe";
 import { reformatScene } from "@/lib/scene/templates";
 import { rebuildReelsOverlay, reelsTexts } from "@/lib/scene/templates/smkon-reels";
 import type { CaptionStyle, CaptionTrack, SceneDocument, VideoClip } from "@/lib/scene/types";
@@ -40,15 +41,7 @@ export function formatTime(t: number): string {
 }
 
 /** Duração de um vídeo pela URL (metadados), para limitar cortes ao tamanho do arquivo. */
-function probeDuration(url: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const video = document.createElement("video");
-    video.preload = "metadata";
-    video.onloadedmetadata = () => resolve(Number.isFinite(video.duration) ? video.duration : 0);
-    video.onerror = () => reject(new Error("Não foi possível ler o vídeo escolhido."));
-    video.src = url;
-  });
-}
+const probeDuration = createDurationProbe(loadVideoDuration);
 
 /**
  * Editor de vídeo próprio (F4): prévia desenhada do documento, linha do tempo com clipes

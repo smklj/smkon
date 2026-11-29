@@ -34,9 +34,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 /** Dia (meia-noite UTC daquele dia) no fuso de Brasília. */
-function brtDay(time: number): number {
+export function brtDay(time: number): number {
   const day = new Date(time - BRT_OFFSET_MS).toISOString().slice(0, 10);
   return Date.parse(`${day}T00:00:00Z`);
+}
+
+/**
+ * Último dia (no fuso de Brasília, meia-noite UTC daquele dia) em que um preço visto em
+ * `observedAt` ainda vale para publicar. NaN se a data for inválida.
+ */
+export function priceEvidenceLastDay(observedAt: string): number {
+  const observed = Date.parse(observedAt);
+  return Number.isNaN(observed) ? Number.NaN : brtDay(observed) + PRICE_EVIDENCE_MAX_AGE_DAYS * DAY_MS;
 }
 
 function messageOf(error: unknown): string {
@@ -76,9 +85,8 @@ export function verifyScene(before: SceneDocument, after: SceneDocument, context
       if (layer.bind.field !== "price.value" || !layer.bind.evidenceId || seen.has(layer.bind.evidenceId)) continue;
       seen.add(layer.bind.evidenceId);
       const evidence = context.bindingData.evidence[layer.bind.evidenceId];
-      const observed = evidence ? Date.parse(evidence.observedAt) : Number.NaN;
-      if (Number.isNaN(observed)) continue; // já reprovado em "bindings"
-      const lastDay = brtDay(observed) + PRICE_EVIDENCE_MAX_AGE_DAYS * DAY_MS;
+      const lastDay = evidence ? priceEvidenceLastDay(evidence.observedAt) : Number.NaN;
+      if (Number.isNaN(lastDay)) continue; // já reprovado em "bindings"
       const lastDayLabel = formatDateBr(new Date(lastDay + 12 * 60 * 60 * 1000).toISOString());
       if (today > lastDay) {
         checks.push({
