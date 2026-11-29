@@ -100,3 +100,32 @@ export function isMissingReferencesTable(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code;
   return code === "PGRST205" || code === "42P01";
 }
+
+/** Quantas referências o roteiro automático (R2) lê, das mais recentes. */
+export const SCRIPT_REFERENCES_LIMIT = 200;
+
+/**
+ * Padrões de gancho das referências ativas (só etiquetas e produto ligado), das mais
+ * recentes. Sem a tabela neste ambiente (migration R1 pendente), devolve lista vazia.
+ */
+export async function listReferenceHookTags(
+  supabase: SupabaseClient,
+  organizationId: string,
+  limit = SCRIPT_REFERENCES_LIMIT,
+): Promise<{ productId: string | null; tags: string[] }[]> {
+  const { data, error } = await supabase
+    .from("creator_references")
+    .select("product_id,hook_tags")
+    .eq("organization_id", organizationId)
+    .is("archived_at", null)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (isMissingReferencesTable(error)) return [];
+    throw error;
+  }
+  return (data ?? []).map((row) => ({
+    productId: (row.product_id as string | null) ?? null,
+    tags: Array.isArray(row.hook_tags) ? (row.hook_tags as unknown[]).filter((tag): tag is string => typeof tag === "string") : [],
+  }));
+}
