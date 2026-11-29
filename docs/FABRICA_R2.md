@@ -19,7 +19,7 @@ Tudo continua editável. Gancho, chamada ou roteiro trocados pela pessoa substit
 | Nunca usados | **Urgência** (escassez sem prova) e **antes e depois** (a mídia própria precisaria provar). Aparecem nas observações quando as referências usam. |
 | Meio | Por prioridade: preço, nome do produto, até 3 benefícios, avaliação (≥ 4), sinal de demanda, reembolso. Ritmo de 2,5 palavras/s, mínimo 1,5 s por trecho. O que não cabe sai, com o motivo; o nome do produto encurta antes de sair. |
 | Chamada (últimos 3 s) | "LINK NA BIO". |
-| Benefícios e prova | Só de **evidência verificada** do produto (texto da afirmação revisada, kind `other`, `rating`, `demand_signal`, `refund_policy`). Afirmação com link, com preço ou com mais de 110 caracteres não vira fala. Pendente ou rejeitada não entra. |
+| Benefícios e prova | Só de **evidência verificada** do produto (texto da afirmação revisada, kind `other`, `rating`, `demand_signal`, `refund_policy`). Afirmação com link, com preço (moeda, "N reais" ou valor com centavos, como 49,90) ou com mais de 110 caracteres não vira fala. Avaliação e sinal de demanda vistos há mais de 90 dias do dia da publicação não são ditos. Pendente ou rejeitada não entra. |
 | Preço | A evidência de preço **verificada** mais recente, se vista até **7 dias** antes do dia da publicação (mesma regra da fila `scene_evidence`). Fora disso, o vídeo sai sem preço e diz por quê. |
 | Preço na tela, nunca na fala | O preço não entra na fala nem na legenda do vídeo. Aparece em camadas `price` e `price-source` ligadas à mesma evidência (`bind`), na janela do trecho "Olha o preço.". O servidor confere ao salvar (preço forjado devolve 400) e a fila confere os 7 dias ao agendar. Roteiro editado com preço digitado é recusado. |
 | Legenda do post | Gancho falado, nome, preço com fonte e data (só se o preço está no vídeo), benefícios, "Link na bio." e, para produto de **afiliado**, "Link de afiliado: posso receber comissão pelas compras." |
@@ -27,7 +27,7 @@ Tudo continua editável. Gancho, chamada ou roteiro trocados pela pessoa substit
 ## Template `smkon-reels` (compatível com vídeos já salvos)
 - Parâmetro opcional `price: { productId, evidenceId, start, end }`. Sem ele, nada muda.
 - Refazer a camada de cima (corte, formato, troca de texto) mantém o preço e seus vínculos. A janela fica entre o gancho e a chamada; se o vídeo encolher e não sobrar 1 s ali, o preço passa a cobrir o vídeo todo: **preço ligado nunca some por causa de um corte**.
-- "Atualizar dados do produto" (F5) troca preço e fonte juntos pela evidência verificada mais recente.
+- "Atualizar dados do produto" (F5) troca preço e fonte juntos pela evidência verificada mais recente. O vínculo das camadas é a fonte da verdade: depois de atualizar, cortar ou trocar texto mantém a evidência nova (o template acompanha).
 
 ## Arquivos
 - `src/lib/factory/script.ts` (planejador puro: `planReelsScript`, `timeScript`, `scriptCaptions`, `scriptToReelsScene`), `src/lib/factory/schema.ts` (pedido da rota), `src/lib/factory/service.ts` (busca dados)
@@ -43,6 +43,10 @@ Tudo continua editável. Gancho, chamada ou roteiro trocados pela pessoa substit
 - Urgência e antes e depois fora do roteiro automático.
 - Sem migration: o roteiro não é gravado à parte; vive no documento da peça (gancho, chamada, legenda e vínculos) e a legenda do post é sugerida para copiar.
 - Avaliação abaixo de 4 não é citada.
+
+## Revisão independente (subagente revisor-smkon)
+Sem bloqueio de merge. Corrigido nesta branch: depois do F5, refazer a camada de cima voltava o vínculo para a evidência antiga (salvar daria 400); preço escrito sem moeda ("49,90", "BRL 49.90") passava para a fala; prova antiga era dita como atual (agora 90 dias); com clipes trocados depois de gerar, o painel mostrava o roteiro da duração antiga (agora recalcula e atualiza os campos não editados); aviso de até quando vale o preço da legenda copiada; tempo extra de "lista" só quando lista é o primeiro padrão.
+Aceitos por ora: trocar produto, padrão ou data descarta edições feitas depois de gerar; apagar as camadas de preço pela API deixa o template sem refazer a camada de cima (o editor já trata como editado à mão); a legenda do post (com o aviso de afiliado) depende de copiar.
 
 ## Limites conhecidos
 - Preço exige vídeo de ao menos 7,5 s (3 s de gancho + 1,5 s + 3 s de chamada).

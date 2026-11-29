@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { assertScriptScene, scriptToReelsScene, USABLE_PATTERNS, type ReelsScript, type ScriptPattern, type TimedScript } from "@/lib/factory/script";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { assertScriptScene, scriptToReelsScene, timeScript, USABLE_PATTERNS, type ReelsScript, type ScriptPattern, type TimedScript } from "@/lib/factory/script";
 import { HOOK_TAG_LABEL } from "@/lib/references/types";
 import { formatDateBr, type BindingData } from "@/lib/scene/bindings";
 import { SCENE_FORMATS, type SceneFormat } from "@/lib/scene/geometry";
@@ -92,8 +92,26 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
     setChosen((current) => [...current, { ...media, duration }]);
   }
 
-  const sources = chosen.map((item) => ({ assetId: item.id, duration: item.duration }));
+  const sources = useMemo(() => chosen.map((item) => ({ assetId: item.id, duration: item.duration })), [chosen]);
   const total = chosen.reduce((sum, item) => sum + item.duration, 0);
+
+  /** Roteiro cronometrado na duração atual dos clipes (muda quando a lista de vídeos muda). */
+  const live = useMemo(
+    () => (generated ? timeScript(generated.script, chosen.length ? reelsDuration(sources) : generated.timed.duration) : null),
+    [generated, sources, chosen.length],
+  );
+  /** Últimos textos preenchidos pelo roteiro: o que a pessoa não mexeu acompanha a duração nova. */
+  const autoFilled = useRef<{ hook: string; cta: string; narration: string } | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    const previous = autoFilled.current;
+    if (previous) {
+      setHook((current) => (current === previous.hook ? live.hook : current));
+      setCta((current) => (current === previous.cta ? live.cta : current));
+      setScript((current) => (current === previous.narration ? live.narration : current));
+    }
+    autoFilled.current = { hook: live.hook, cta: live.cta, narration: live.narration };
+  }, [live]);
 
   async function generate() {
     if (!productId) return;
@@ -106,6 +124,7 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ productId, duration: chosen.length ? reelsDuration(sources) : 30, publishOn, ...(pattern ? { pattern } : {}) }),
       })) as Generated;
+      autoFilled.current = null;
       setGenerated(body);
       setHook(body.timed.hook);
       setCta(body.timed.cta);
@@ -119,6 +138,7 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
 
   function discardScript() {
     setGenerated(null);
+    autoFilled.current = null;
     setBuiltNotes(null);
     setHook(REELS_DEFAULTS.hook);
     setCta(REELS_DEFAULTS.cta);
@@ -137,9 +157,9 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
         const { doc, timed } = scriptToReelsScene(generated.script, sources, {
           aspectRatio: format,
           captionStyle: style,
-          ...(hook.trim() !== generated.timed.hook ? { hook: hook.trim() } : {}),
-          ...(cta.trim() !== generated.timed.cta ? { cta: cta.trim() } : {}),
-          ...(script.trim() !== generated.timed.narration ? { narration: script } : {}),
+          ...(live && hook.trim() !== live.hook ? { hook: hook.trim() } : {}),
+          ...(live && cta.trim() !== live.cta ? { cta: cta.trim() } : {}),
+          ...(live && script.trim() !== live.narration ? { narration: script } : {}),
         });
         assertScriptScene(doc, generated.bindingData);
         setBuiltNotes(timed.notes);
@@ -153,9 +173,9 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
   }
 
   async function copyCaption() {
-    if (!generated) return;
+    if (!live) return;
     try {
-      await navigator.clipboard.writeText(generated.timed.caption);
+      await navigator.clipboard.writeText(live.caption);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -164,7 +184,7 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
   }
 
   const price = generated?.script.price ?? null;
-  const notes = builtNotes ?? generated?.timed.notes ?? [];
+  const notes = builtNotes ?? live?.notes ?? [];
 
   return (
     <div className="offer-studio video-studio">
@@ -225,16 +245,16 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
           )}
         </div>
         {!chosen.length && <p className="scene-save-hint">Sem vídeos escolhidos, o roteiro é feito para 30 s e se ajusta à duração real ao montar.</p>}
-        {generated && (
+        {generated && live && (
           <div className="factory-script" data-testid="factory-script">
             <p className="scene-save-hint">{generated.script.patternReason}</p>
-            <p className={price && generated.timed.priceWindow ? "factory-price" : "factory-price missing"}>
-              {price && generated.timed.priceWindow
+            <p className={price && live.priceWindow ? "factory-price" : "factory-price missing"}>
+              {price && live.priceWindow
                 ? `${price.price} · ${price.priceSource} · vale para publicar até ${formatDateBr(`${price.validUntil}T12:00:00Z`)}`
                 : "Sem preço neste vídeo (veja o motivo abaixo)."}
             </p>
             <ol className="factory-beats" aria-label="Trechos do roteiro">
-              {generated.timed.beats.map((beat, index) => (
+              {live.beats.map((beat, index) => (
                 <li key={`${beat.role}-${index}`}>
                   <span className="factory-beat-time">{beat.start.toFixed(1).replace(".", ",")}–{beat.end.toFixed(1).replace(".", ",")} s</span> {beat.text}
                 </li>
@@ -242,8 +262,14 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
             </ol>
             <label className="scene-field scene-field-wide">
               <span>Legenda sugerida do post</span>
-              <textarea rows={5} readOnly value={generated.timed.caption} />
+              <textarea rows={5} readOnly value={live.caption} />
             </label>
+            {price && live.priceWindow && (
+              <p className="scene-save-hint">
+                O preço desta legenda vale para publicar até {formatDateBr(`${price.validUntil}T12:00:00Z`)}. Depois disso, gere de novo com
+                uma evidência nova.
+              </p>
+            )}
             <button type="button" className="btn-canvas-action" onClick={copyCaption}>
               {copied ? "Copiada" : "Copiar legenda"}
             </button>

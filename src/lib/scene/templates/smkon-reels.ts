@@ -249,12 +249,20 @@ function requirePriceTexts(texts: ReelsPriceTexts | undefined): ReelsPriceTexts 
   return texts;
 }
 
-/** Textos atuais das camadas ligadas do preço (para refazer a camada de cima sem buscar dados). */
-function priceTextsOf(doc: SceneDocument): ReelsPriceTexts | undefined {
-  const find = (id: string) => (doc.pages[0]?.layers.find((layer) => layer.id === id && layer.type === "text") as TextLayer | undefined)?.text;
+/**
+ * Textos e vínculo atuais das camadas do preço (para refazer a camada de cima sem buscar
+ * dados). O vínculo das camadas é a fonte da verdade: "Atualizar dados do produto" (F5)
+ * troca a evidência nelas, e o template acompanha. Preço e fonte precisam apontar para a
+ * mesma evidência; senão, undefined (trata como editado à mão).
+ */
+function priceStateOf(doc: SceneDocument): { texts: ReelsPriceTexts; productId: string; evidenceId: string } | undefined {
+  const find = (id: string) => doc.pages[0]?.layers.find((layer) => layer.id === id && layer.type === "text") as TextLayer | undefined;
   const price = find("price");
-  const priceSource = find("price-source");
-  return price && priceSource ? { price, priceSource } : undefined;
+  const source = find("price-source");
+  if (!price?.text || !source?.text || price.bind?.field !== "price.value" || source.bind?.field !== "price.source") return undefined;
+  const { productId, evidenceId } = price.bind;
+  if (!evidenceId || source.bind.productId !== productId || source.bind.evidenceId !== evidenceId) return undefined;
+  return { texts: { price: price.text, priceSource: source.text }, productId, evidenceId };
 }
 
 export type ReelsExtras = {
@@ -336,8 +344,10 @@ export function rebuildReelsOverlay(doc: SceneDocument, change: Partial<ReelsPar
         size: Math.max(12, Math.round(doc.video.captions.size * Math.min(sx, sy))),
       }
     : undefined;
-  const priceTexts = params.price ? priceTextsOf(doc) : undefined;
-  if (params.price && !priceTexts) return null;
+  const priceState = params.price ? priceStateOf(doc) : undefined;
+  if (params.price && !priceState) return null;
+  if (params.price && priceState) params.price = { ...params.price, productId: priceState.productId, evidenceId: priceState.evidenceId };
+  const priceTexts = priceState?.texts;
   return parseSceneDocument({
     ...doc,
     width,

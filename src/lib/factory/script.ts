@@ -51,6 +51,19 @@ export const MIN_RATING_TO_MENTION = 4;
 /** Prova social pelo gancho: avaliação a partir disso. */
 export const MIN_RATING_FOR_PROOF_HOOK = 4.5;
 export const SCRIPT_CTA = REELS_DEFAULTS.cta;
+/** Prova (avaliação, demanda) vista há mais que isso não é dita como atual. */
+export const MAX_PROOF_AGE_DAYS = 90;
+
+/**
+ * Preço escrito em texto livre: moeda + número, "N reais" ou valor com centavos
+ * (49,90 · 1.299,00 · 49.90). Fala e roteiro nunca levam preço: ele vai para a tela, ligado.
+ */
+const PRICE_IN_TEXT = [UNBOUND_PRICE_PATTERN, /\b(BRL|USD|EUR)\s?\d/i, /\b\d+([.,]\d+)?\s?reais\b/i, /\b\d{1,3}(\.\d{3})*,\d{2}\b/, /\b\d+\.\d{2}\b/];
+
+export function hasPriceText(text: string): boolean {
+  return PRICE_IN_TEXT.some((pattern) => pattern.test(text));
+}
+
 export const AFFILIATE_DISCLOSURE = "Link de afiliado: posso receber comissão pelas compras.";
 const CAPTION_MAX = 2200;
 
@@ -229,7 +242,7 @@ export function claimToSpeech(claim: string): { text: string } | { skip: string 
   const text = claim.replace(/\s+/g, " ").trim().replace(/[.;:!]+$/, "");
   if (!text) return { skip: "afirmação vazia" };
   if (/https?:\/\/|www\./i.test(text)) return { skip: "afirmação com link" };
-  if (UNBOUND_PRICE_PATTERN.test(text) || /\b\d+[.,]?\d*\s?reais\b/i.test(text)) {
+  if (hasPriceText(text)) {
     return { skip: "afirmação com preço (preço só aparece ligado à evidência, na tela)" };
   }
   if (text.length > MAX_CLAIM_CHARS) return { skip: `afirmação com mais de ${MAX_CLAIM_CHARS} caracteres (cortar mudaria o sentido)` };
@@ -380,7 +393,14 @@ export function planReelsScript(input: ScriptInput): ReelsScript {
 
   // Prova: avaliação verificada boa, sinal de demanda e política de reembolso.
   let rating: number | null = null;
-  const ratingEvidence = verified.find((item) => item.kind === "rating" && item.value !== null);
+  // Prova antiga não é dita como atual.
+  const fresh = (item: ScriptEvidence, label: string): boolean => {
+    const observed = Date.parse(item.observedAt);
+    if (!Number.isNaN(observed) && publishDay - brtDay(observed) <= MAX_PROOF_AGE_DAYS * DAY_MS) return true;
+    notes.push(`${label} vista em ${formatDateBr(item.observedAt)} ficou de fora: mais de ${MAX_PROOF_AGE_DAYS} dias para publicar.`);
+    return false;
+  };
+  const ratingEvidence = verified.find((item) => item.kind === "rating" && item.value !== null && fresh(item, "Avaliação"));
   if (ratingEvidence && ratingEvidence.value !== null) {
     if (ratingEvidence.value >= MIN_RATING_TO_MENTION) {
       rating = ratingEvidence.value;
@@ -390,7 +410,7 @@ export function planReelsScript(input: ScriptInput): ReelsScript {
       notes.push(`Avaliação verificada de ${formatDecimal(ratingEvidence.value)}: abaixo de ${MIN_RATING_TO_MENTION}, não é citada.`);
     }
   }
-  const demandEvidence = verified.find((item) => item.kind === "demand_signal");
+  const demandEvidence = verified.find((item) => item.kind === "demand_signal" && fresh(item, "Sinal de demanda"));
   let demand = false;
   if (demandEvidence) {
     const speech = claimToSpeech(demandEvidence.claim);
@@ -448,7 +468,7 @@ export function timeScript(script: ReelsScript, durationSeconds: number): TimedS
   const room = ctaStart - hookEnd;
   const notes = [...script.notes];
 
-  const lista = script.patterns.includes("lista");
+  const lista = script.patterns[0] === "lista";
   const sized = (beat: BeatDraft) => naturalSeconds(beat.text) + (lista && beat.role === "benefit" ? 1 / WORDS_PER_SECOND : 0);
   const kept: BeatDraft[] = [];
   let used = 0;
@@ -561,7 +581,7 @@ export function scriptToReelsScene(script: ReelsScript, sources: readonly Source
   if (sources.length === 0) throw new ValidationError("Escolha ao menos um vídeo da biblioteca.");
   const timed = timeScript(script, reelsDuration(sources));
   const narration = options.narration?.trim();
-  if (narration && (UNBOUND_PRICE_PATTERN.test(narration) || /\b\d+[.,]?\d*\s?reais\b/i.test(narration))) {
+  if (narration && hasPriceText(narration)) {
     throw new ValidationError("Não escreva preço no roteiro: o preço aparece na tela ligado à evidência, com fonte e data.");
   }
   const params: ReelsParams = {

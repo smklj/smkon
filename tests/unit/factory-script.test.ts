@@ -361,3 +361,39 @@ test("priceWindow: entre gancho e chamada; sem espaço, o vídeo todo", () => {
   assert.deepEqual(priceWindow({ start: 8, end: 11 }, 7.5), { start: 3, end: 4.5 });
   assert.deepEqual(priceWindow({ start: 8, end: 11 }, 6.5), { start: 0, end: 6.5 });
 });
+
+test("revisão: atualizar dados (F5) e depois cortar mantém o vínculo com a evidência nova", () => {
+  const script = planReelsScript(input());
+  const data = scriptBindingData(product(), fullEvidence());
+  const { doc } = scriptToReelsScene(script, [{ assetId: CLIP, duration: 12 }, { assetId: CLIP, duration: 8 }]);
+  const NEW = "bbbbbbbb-0000-4000-8000-000000000009";
+  const fresher = { ...data, evidence: { ...data.evidence, [NEW]: { ...data.evidence[PRICE], id: NEW, value: 79.9, observedAt: "2026-11-29T12:00:00Z" } } };
+  const refreshed = refreshBindings(doc, fresher, { [PRODUCT]: { price: NEW } }).doc;
+  const cut = withClips(refreshed, [{ ...refreshed.video!.clips[0], duration: 12 }, { ...refreshed.video!.clips[1], start: 12, duration: 3 }]);
+  const renamed = rebuildReelsOverlay(cut, { cta: "CUPOM NA BIO" })!;
+  for (const version of [cut, renamed]) {
+    const price = version.pages[0].layers.find((layer) => layer.id === "price") as TextLayer;
+    assert.equal(price.text, "R$ 79,90");
+    assert.equal(price.bind?.evidenceId, NEW);
+    assert.equal((version.template!.params as { price: { evidenceId: string } }).price.evidenceId, NEW);
+    assertBindingsMatch(version, fresher);
+  }
+});
+
+test("revisão: preço escrito sem moeda também fica fora da fala; prova antiga não é dita", () => {
+  for (const text of ["Sai por 49,90 no Pix", "BRL 49.90", "Custa 1.299,00", "Por 19.90 hoje", "Só 50 reais"]) assert.ok("skip" in claimToSpeech(text), text);
+  assert.ok("text" in claimToSpeech("Copo de 250 ml e 2 velocidades"));
+  assert.throws(() => scriptToReelsScene(planReelsScript(input()), [{ assetId: CLIP, duration: 20 }], { narration: "Custa só 49,90 hoje" }), /Não escreva preço/);
+  const script = planReelsScript(
+    input({
+      evidence: [
+        ev(RATING, "rating", "Nota 4,8", 4.8, "2026-07-01T15:00:00Z"),
+        ev(DEMAND, "demand_signal", "Mais vendido da loja", null, "2026-06-01T15:00:00Z"),
+      ],
+    }),
+  );
+  assert.equal(script.rating, null);
+  assert.equal(script.demand, false);
+  assert.ok(script.notes.some((note) => note.startsWith("Avaliação vista em 01/07/2026") && note.includes("90 dias")));
+  assert.ok(!script.beats.some((beat) => beat.role === "proof"));
+});
