@@ -46,7 +46,7 @@ Aceitos por ora: `/vendor/*` fica fora do Proxy (sem CSP com nonce nas respostas
 - Unitários: `tests/unit/factory-captions.test.ts` (18 casos) e `tests/unit/media-probe.test.ts` (5). Suíte completa verde.
 - **Whisper real no Chromium headless** (harness fora do repo, mesmos módulos): discurso de JFK (11 s, VP9/Opus) transcrito com tempo por palavra em ~6 s (Tiny, WASM); com um corte no meio da linha do tempo, as palavras saem no tempo do vídeo cortado; clipe com volume 0 → "sem áudio" → legenda do roteiro; tom de 2 s sem fala → o Whisper "ouviu" "E aí!" fora do vídeo e a limpeza descartou → legenda do roteiro.
 - **Build de produção com a CSP do app** (`next build` + `next start`, página temporária removida antes do commit): worker do Turbopack, WASM de `/vendor/ort` e modelo do Hugging Face funcionando; transcrição completa.
-- E2E `tests/e2e/captions.spec.mjs`: sobe o vídeo de fala, monta, roda a legenda automática (Inglês, Tiny), confere palavras e tempos salvos na peça. Roda no CI (staging).
+- E2E `tests/e2e/captions.spec.mjs`: sobe o vídeo de fala, monta, roda a legenda automática (Inglês, Tiny), confere palavras e tempos salvos na peça. CI do PR #134: Playwright · Staging 45 passed, 1 skipped (o da R1, à espera da migration).
 
 ## Decisões tomadas sem o owner
 - Transcrever o **áudio mixado da linha do tempo**, não cada arquivo: a legenda já sai no tempo do vídeo montado, com cortes, e só do que se ouve.
