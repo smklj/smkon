@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { sceneAssetIds, sceneFormatOf, SCENE_FORMATS, isSceneFormat } from "@/lib/scene/geometry";
+import { WHISPER_LANGUAGES, WHISPER_MODELS, isWhisperLanguage, isWhisperModel, type WhisperLanguage, type WhisperModel } from "@/lib/factory/whisper-models";
 import { createDurationProbe, loadVideoDuration } from "@/lib/scene/media-probe";
 import { reformatScene } from "@/lib/scene/templates";
 import { rebuildReelsOverlay, reelsTexts } from "@/lib/scene/templates/smkon-reels";
@@ -13,6 +14,7 @@ import { downloadBlob, fetchSignedUrls, inlineImageAssets } from "../scene-edito
 import { NumberField, SelectField, TextField } from "../scene-editor/fields";
 import { MediaPicker, type PickedMedia } from "../scene-editor/MediaPicker";
 import { useSceneEditor } from "../scene-editor/useSceneEditor";
+import { runAutoCaptions, WhisperClient, type AutoCaptionsProgress } from "./auto-captions";
 import { exportVideo, type VideoExportProgress } from "./export-video";
 import { VideoPreview } from "./VideoPreview";
 
@@ -70,6 +72,16 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [asrModel, setAsrModel] = useState<WhisperModel>("base");
+  const [asrLanguage, setAsrLanguage] = useState<WhisperLanguage>("portuguese");
+  const [alignScript, setAlignScript] = useState(true);
+  const [captioning, setCaptioning] = useState<AutoCaptionsProgress | null>(null);
+  const [captionAbort, setCaptionAbort] = useState<AbortController | null>(null);
+  const [captionNotes, setCaptionNotes] = useState<string[]>([]);
+  const whisper = useRef<WhisperClient | null>(null);
+
+  // O worker do Whisper (e o modelo carregado nele) vive enquanto o editor está aberto.
+  useEffect(() => () => whisper.current?.dispose(), []);
 
   const clipKey = clipAssetIds(doc).join(",");
   const imageKey = sceneAssetIds(doc).join(",");
@@ -191,6 +203,64 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
     });
     setSelectedWord(null);
     setNotice(`${words.length} palavras distribuídas pelo vídeo. Ajuste o tempo de cada uma na linha do tempo.`);
+  }
+
+  /**
+   * Legenda automática grátis (Fábrica R3): Whisper no navegador sobre o áudio do vídeo
+   * montado. Sem fala, fica a legenda atual ou a do roteiro. Vira um passo do histórico.
+   */
+  async function autoCaptions() {
+    if (captioning) return;
+    const controller = new AbortController();
+    setCaptionAbort(controller);
+    setCaptioning({ stage: "áudio", ratio: 0 });
+    setCaptionNotes([]);
+    editor.setError(null);
+    whisper.current ??= new WhisperClient();
+    try {
+      const result = await runAutoCaptions(doc, {
+        model: asrModel,
+        language: asrLanguage,
+        script,
+        alignScript,
+        client: whisper.current,
+        onProgress: setCaptioning,
+        signal: controller.signal,
+      });
+      setCaptionNotes(result.notes);
+      if (result.words.length === 0) return editor.setError(result.notes.at(-1) ?? "Sem legenda possível.");
+      if (result.source !== "current") {
+        setCaptions({
+          style: captions?.style ?? "hormozi",
+          y: captions?.y ?? Math.round(doc.height * 0.8),
+          size: captions?.size ?? Math.round(doc.width * 0.067),
+          words: result.words,
+        });
+        setSelectedWord(null);
+      }
+      setNotice(
+        result.source === "transcription"
+          ? `Legenda automática: ${result.words.length} palavras transcritas no seu navegador. Confira e ajuste palavra por palavra.`
+          : result.source === "script"
+            ? "Sem fala no vídeo: a legenda saiu do roteiro."
+            : "Sem fala no vídeo: a legenda atual foi mantida.",
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") setNotice("Legenda automática cancelada.");
+      else editor.setError(err instanceof Error ? `Legenda automática: ${err.message}` : "Não foi possível gerar a legenda automática.");
+    } finally {
+      setCaptioning(null);
+      setCaptionAbort(null);
+    }
+  }
+
+  function captioningLabel(progress: AutoCaptionsProgress): string {
+    if (progress.stage === "áudio") return `Lendo o áudio… ${Math.round(progress.ratio * 100)}%`;
+    if (progress.stage === "modelo") {
+      const mb = (bytes: number) => Math.round(bytes / 1_000_000);
+      return progress.total > 0 ? `Baixando o modelo (só na primeira vez)… ${mb(progress.loaded)} de ${mb(progress.total)} MB` : "Baixando o modelo…";
+    }
+    return "Transcrevendo no seu navegador…";
   }
 
   function updateWord(patch: { text?: string; start?: number; end?: number }) {
@@ -422,6 +492,54 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
             <div className="offer-actions">
               <button type="button" className="btn-canvas-action" onClick={captionsFromText}>Gerar legenda do roteiro</button>
               {captions && <button type="button" className="btn-canvas-action" onClick={() => setCaptions(null)}>Remover legenda</button>}
+            </div>
+            <div className="scene-subpanel" role="group" aria-label="Legenda automática">
+              <p className="scene-save-hint">
+                Legenda automática grátis: o Whisper roda no seu navegador sobre o áudio do vídeo montado (o áudio não sai do computador). O modelo
+                é baixado uma vez. Sem fala no vídeo, fica a legenda do roteiro.
+              </p>
+              <div className="scene-fields">
+                <SelectField
+                  label="Idioma da fala"
+                  value={asrLanguage}
+                  options={WHISPER_LANGUAGES}
+                  disabled={captioning !== null}
+                  onCommit={(value) => isWhisperLanguage(value) && setAsrLanguage(value)}
+                />
+                <SelectField
+                  label="Modelo"
+                  value={asrModel}
+                  options={(Object.keys(WHISPER_MODELS) as WhisperModel[]).map((key) => ({ value: key, label: WHISPER_MODELS[key].label }))}
+                  disabled={captioning !== null}
+                  onCommit={(value) => isWhisperModel(value) && setAsrModel(value)}
+                />
+              </div>
+              <label className="scene-check">
+                <input type="checkbox" checked={alignScript} disabled={captioning !== null} onChange={(event) => setAlignScript(event.target.checked)} />
+                <span>Usar a grafia do roteiro nas palavras que baterem</span>
+              </label>
+              <div className="offer-actions">
+                <button type="button" className="btn-canvas-action primary" onClick={autoCaptions} disabled={captioning !== null || timeline.clips.length === 0}>
+                  {captioning ? "Gerando legenda…" : "Legenda automática"}
+                </button>
+                {captioning && captionAbort && (
+                  <button type="button" className="btn-canvas-action" onClick={() => captionAbort.abort()}>
+                    Cancelar
+                  </button>
+                )}
+              </div>
+              {captioning && (
+                <p className="scene-save-hint" role="status" data-testid="auto-captions-progress">
+                  {captioningLabel(captioning)}
+                </p>
+              )}
+              {captionNotes.length > 0 && (
+                <ul className="factory-notes" aria-label="Observações da legenda automática">
+                  {captionNotes.map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
+              )}
             </div>
             {captions && (
               <div className="scene-fields">

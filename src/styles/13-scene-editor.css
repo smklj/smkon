@@ -448,3 +448,21 @@
 .factory-beats { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
 .factory-beat-time { font-variant-numeric: tabular-nums; color: var(--muted); }
 .factory-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px; color: var(--warn); }
+
+/* ---------- Fábrica R3: legenda automática ---------- */
+.scene-subpanel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.scene-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.scene-check input { width: 16px; height: 16px; accent-color: var(--info); }

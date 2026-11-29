@@ -16,3 +16,6 @@ coverage/
 /test-results/
 /playwright-report/
 /playwright/.auth/
+
+# Runtime ONNX copiado de node_modules no build (scripts/copy-ort-wasm.mjs)
+/public/vendor/ort/
