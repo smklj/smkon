@@ -105,6 +105,10 @@ const DB_BUSINESS_ERRORS: Record<string, { status: number; message: string }> = 
   coupon_min_order_not_met: { status: 400, message: "O subtotal do pedido não atinge o valor mínimo deste cupom." },
   shipping_address_required: { status: 400, message: "Informe o endereço completo para entrega dos itens físicos." },
   order_not_found: { status: 404, message: "Pedido não encontrado." },
+  reference_not_found: { status: 404, message: "Referência não encontrada." },
+  reference_archived: { status: 409, message: "Esta referência foi arquivada e não muda mais." },
+  reference_immutable: { status: 409, message: "O link e os dados lidos da plataforma não mudam. Arquive e salve de novo." },
+  reference_limit_reached: { status: 429, message: "Limite de referências atingido (60 por hora ou 2000 ativas). Tente mais tarde ou arquive as antigas." },
 };
 
 /** Mensagem segura para um código de negócio conhecido (para Server Actions). */
