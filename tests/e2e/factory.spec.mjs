@@ -69,8 +69,10 @@ test("Fábrica R2: roteiro automático do produto, preço ligado com fonte e dat
   const panel = studio.getByRole("region", { name: "Roteiro automático" });
   await panel.getByRole("searchbox", { name: "Buscar produto" }).fill(name);
   await panel.getByRole("button", { name: "Buscar", exact: true }).click();
-  await expect(panel.getByLabel("Produto", { exact: true }).locator("option", { hasText: name })).toHaveCount(1);
-  await panel.getByLabel("Produto", { exact: true }).selectOption({ label: name });
+  // <option> de um <select> fechado não é "renderizado": confere pelo texto do próprio select.
+  const productSelect = panel.getByRole("combobox", { name: "Produto", exact: true });
+  await expect(productSelect).toContainText(name);
+  await productSelect.selectOption({ label: name });
   await panel.getByRole("button", { name: "Gerar roteiro" }).click();
   const result = panel.getByTestId("factory-script");
   await expect(result).toContainText(/R\$ 59,90 · Preço em loja\.example\.com em \d{2}\/\d{2}\/\d{4} · vale para publicar até \d{2}\/\d{2}\/\d{4}/);
