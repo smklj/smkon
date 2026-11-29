@@ -112,6 +112,27 @@ test("Content Studio: editor de camadas move, edita texto, respeita a trava da m
   await page.keyboard.press("Control+z");
   await expect(xField).toHaveValue(String(x0));
 
+  // F5 · Ajustes automáticos: título encostado na borda → proposta revisável → aplicar → desfazer.
+  await xField.fill("0");
+  await xField.press("Enter");
+  await expect(xField).toHaveValue("0");
+  const assist = editor.getByRole("region", { name: "Ajustes automáticos" });
+  await assist.getByRole("button", { name: "Trazer para a área segura" }).click();
+  const proposal = assist.getByTestId("scene-assist-proposal");
+  await expect(proposal).toContainText("O que muda");
+  await expect(proposal).toContainText("posição");
+  await expect(xField).toHaveValue("0"); // nada muda antes de aplicar
+  await proposal.getByRole("button", { name: "Aplicar" }).click();
+  await expect(editor.locator(".scene-save-ok")).toContainText("Trazer para a área segura");
+  await headline.click();
+  expect(Number(await xField.inputValue())).toBeGreaterThan(0);
+  await page.keyboard.press("Control+z"); // aplicar é um passo de desfazer
+  await headline.click();
+  await expect(xField).toHaveValue("0");
+  await xField.fill(String(x0));
+  await xField.press("Enter");
+  await expect(xField).toHaveValue(String(x0));
+
   // Camada da marca: travada até alguém com permissão destravar; Delete é recusado.
   await layers.getByRole("button", { name: /^Selecionar Logo SMKON/ }).click();
   await expect(props).toContainText("Camada da marca, travada");
@@ -230,6 +251,21 @@ test("Content Studio: oferta gerada em lote a partir do produto, com preço veri
   }, title);
   expect(forged.status).toBe(400);
   expect(forged.body.error).toContain('deve mostrar "R$ 149,90"');
+
+  // F5 · Ajustes automáticos: os dados já são os mais recentes; o Verifier mostra até quando o preço vale.
+  const assist = editor.getByRole("region", { name: "Ajustes automáticos" });
+  await assist.getByRole("button", { name: "Atualizar dados do produto" }).click();
+  const proposal = assist.getByTestId("scene-assist-proposal");
+  await expect(proposal).toContainText("já estão atualizados");
+  await expect(proposal.getByRole("button", { name: "Aplicar" })).toBeDisabled();
+  // Adaptar formato pelo painel: o template da marca refaz a peça, e o diff mostra o tamanho novo.
+  await assist.getByLabel("Proporção do ajuste").selectOption("4:5");
+  await assist.getByRole("button", { name: "Adaptar formato" }).click();
+  await expect(proposal).toContainText("template da marca");
+  await expect(proposal).toContainText("Tamanho da peça");
+  await expect(proposal).toContainText("O preço vale para publicações até");
+  await proposal.getByRole("button", { name: "Descartar" }).click();
+  await expect(proposal).toHaveCount(0);
 
   // Trocar o formato usa o template e mantém os vínculos; salvar passa na conferência.
   await editor.getByLabel("Formato").selectOption("9:16");

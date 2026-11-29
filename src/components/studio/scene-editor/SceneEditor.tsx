@@ -22,6 +22,7 @@ import { bindingRefs, refreshBindings, type BindingData, type LatestEvidence } f
 import type { SceneDocument, SceneLayer } from "@/lib/scene/types";
 import type { SavedScene, ScenePiece } from "../SceneSaveControl";
 import { downloadBlob, exportScenePage, fetchSignedUrls, type ExportType } from "./export";
+import { AssistPanel } from "./AssistPanel";
 import { LayersPanel } from "./LayersPanel";
 import { MediaPicker, type PickedMedia } from "./MediaPicker";
 import { PropertiesPanel } from "./PropertiesPanel";
@@ -203,17 +204,34 @@ export function SceneEditor({ initialScene, unsaved = false, piece, role, label,
 
   const bound = bindingRefs(doc);
 
+  /** Produtos e evidências ligados ao design, com a evidência verificada mais recente de cada produto. */
+  async function loadProductData(): Promise<{ data: BindingData; latest: LatestEvidence }> {
+    const query = `ids=${bound.productIds.join(",")}${bound.evidenceIds.length ? `&evidence=${bound.evidenceIds.join(",")}` : ""}`;
+    const res = await fetch(`/api/products/bindings?${query}`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || "Não foi possível carregar os dados dos produtos.");
+    return { data: { products: body.products ?? {}, evidence: body.evidence ?? {} }, latest: (body.latest ?? {}) as LatestEvidence };
+  }
+
+  /** Caixa de cada camada da página aberta, medida no SVG desenhado (para a área segura). */
+  function measureBoxes(): Record<string, Box> {
+    const out: Record<string, Box> = {};
+    hostRef.current?.querySelectorAll<SVGGraphicsElement>("[data-layer]").forEach((element) => {
+      const id = element.getAttribute("data-layer");
+      if (!id) return;
+      const bbox = element.getBBox();
+      out[`${page.id}/${id}`] = { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height };
+    });
+    return out;
+  }
+
   /** Puxa a evidência verificada mais recente de cada produto ligado e recalcula os textos. */
   async function refreshProductData() {
     setRefreshing(true);
     setNotice(null);
     try {
-      const query = `ids=${bound.productIds.join(",")}${bound.evidenceIds.length ? `&evidence=${bound.evidenceIds.join(",")}` : ""}`;
-      const res = await fetch(`/api/products/bindings?${query}`);
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Não foi possível carregar os dados dos produtos.");
-      const data: BindingData = { products: body.products ?? {}, evidence: body.evidence ?? {} };
-      const result = refreshBindings(doc, data, (body.latest ?? {}) as LatestEvidence);
+      const { data, latest } = await loadProductData();
+      const result = refreshBindings(doc, data, latest);
       if (result.changed === 0) {
         setNotice("Os dados do produto já estão atualizados.");
         return;
@@ -532,6 +550,19 @@ export function SceneEditor({ initialScene, unsaved = false, piece, role, label,
 
         <div className="scene-side">
           {pickerOpen && <MediaPicker onPick={pickMedia} onClose={() => setPickerOpen(false)} />}
+          <AssistPanel
+            doc={doc}
+            pageIndex={pageIndex}
+            canBrand={canBrand}
+            hasBindings={bound.productIds.length > 0}
+            measureBoxes={measureBoxes}
+            loadProductData={loadProductData}
+            resolveAsset={(id) => urls[id]}
+            onApply={(next, summary) => {
+              editor.replaceDoc(next);
+              setNotice(summary);
+            }}
+          />
           <PropertiesPanel page={page} layer={selected} run={run} licenses={licenses} />
           <LayersPanel page={page} selectedId={selectedId} onSelect={select} run={run} canBrand={canBrand} />
         </div>
