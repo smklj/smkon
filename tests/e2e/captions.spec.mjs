@@ -23,6 +23,8 @@ test("Fábrica R3: legenda automática transcreve a fala do vídeo palavra a pal
   const license = row.getByRole("form", { name: `Licença de ${fileName}` });
   await license.getByLabel("Tipo de licença").selectOption("public_domain");
   await license.getByLabel("Quem concede").fill("Domínio público (governo dos EUA, 1961)");
+  // Domínio público exige comprovação: o arquivo de origem do áudio, publicado no Hugging Face.
+  await license.getByLabel("Link da comprovação (https)").fill("https://huggingface.co/datasets/Xenova/transformers.js-docs/blob/main/jfk.wav");
   await license.getByRole("button", { name: "Salvar licença" }).click();
   await expect(row.getByText("Licenciada", { exact: true })).toBeVisible();
 

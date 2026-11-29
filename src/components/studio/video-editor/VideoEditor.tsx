@@ -82,7 +82,9 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
   const whisper = useRef<WhisperClient | null>(null);
   /** Documento mais recente, para a legenda automática (assíncrona) não aplicar sobre uma linha do tempo velha. */
   const latestDoc = useRef(doc);
-  latestDoc.current = doc;
+  useEffect(() => {
+    latestDoc.current = doc;
+  }, [doc]);
   const captionRunning = useRef(false);
 
   // O worker do Whisper (e o modelo carregado nele) vive enquanto o editor está aberto.
