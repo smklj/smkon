@@ -67,7 +67,7 @@ test("Fábrica R2: roteiro automático do produto, preço ligado com fonte e dat
 
   // Roteiro automático.
   const panel = studio.getByRole("region", { name: "Roteiro automático" });
-  await panel.getByLabel("Buscar produto").fill(name);
+  await panel.getByRole("searchbox", { name: "Buscar produto" }).fill(name);
   await panel.getByRole("button", { name: "Buscar", exact: true }).click();
   await expect(panel.getByLabel("Produto", { exact: true }).locator("option", { hasText: name })).toHaveCount(1);
   await panel.getByLabel("Produto", { exact: true }).selectOption({ label: name });

@@ -7,6 +7,7 @@ import { formatDateBr, type BindingData } from "@/lib/scene/bindings";
 import { SCENE_FORMATS, type SceneFormat } from "@/lib/scene/geometry";
 import { REELS_DEFAULTS, reelsDuration, reelsToScene } from "@/lib/scene/templates/smkon-reels";
 import type { CaptionStyle, SceneDocument } from "@/lib/scene/types";
+import { createDurationProbe, loadVideoDuration } from "@/lib/scene/media-probe";
 import { CAPTION_THEMES } from "@/lib/scene/video";
 import { MediaPicker, type PickedMedia } from "../scene-editor/MediaPicker";
 
@@ -26,15 +27,8 @@ async function fetchJson(url: string, init?: RequestInit) {
   return body;
 }
 
-function probe(url: string): Promise<number> {
-  return new Promise((resolve) => {
-    const video = document.createElement("video");
-    video.preload = "metadata";
-    video.onloadedmetadata = () => resolve(Number.isFinite(video.duration) ? video.duration : 0);
-    video.onerror = () => resolve(0);
-    video.src = url;
-  });
-}
+/** Duração pelos metadados, com cache por URL e novas tentativas (o mesmo clipe várias vezes lê uma vez só). */
+const probe = createDurationProbe(loadVideoDuration);
 
 /**
  * Novo vídeo da marca (F4): escolhe os vídeos da biblioteca na ordem, o gancho, a
@@ -86,7 +80,7 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
 
   async function pick(media: PickedMedia) {
     setPickerOpen(false);
-    const duration = await probe(media.url);
+    const duration = await probe(media.url).catch(() => 0);
     if (!duration) return setError(`Não foi possível ler "${media.name}". Confira se o arquivo é um vídeo válido.`);
     setError(null);
     setChosen((current) => [...current, { ...media, duration }]);
