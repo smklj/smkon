@@ -7,6 +7,12 @@
  * guardada por URL, leituras simultâneas da mesma URL viram uma só, e um erro passageiro
  * ganha novas tentativas antes de desistir. A parte que toca o navegador fica em
  * `loadVideoDuration`; o resto é puro e testado em `tests/unit/media-probe.test.ts`.
+ *
+ * Causa raiz achada depois (trace do E2E da R2): o seletor de mídia abre um <video> de
+ * prévia para cada vídeo da biblioteca (no staging, ~100 por abertura, ~1000 leituras em 5
+ * aberturas). Com o navegador ocupado com essas leituras, o <video> escondido da medição
+ * falhava. A medição agora lê os metadados com Mediabunny (fetch com Range, sem elemento
+ * de mídia) e só cai no <video> se o Mediabunny não reconhecer o arquivo.
  */
 
 export type DurationLoader = (url: string) => Promise<number>;
@@ -57,6 +63,23 @@ export function createDurationProbe(load: DurationLoader, options: ProbeOptions 
   };
 }
 
+/** Duração pelos metadados do contêiner (MP4, WebM…) via Mediabunny; cai no <video> se falhar. */
+export async function loadVideoDuration(url: string, timeoutMs = 20_000): Promise<number> {
+  try {
+    const mb = await import("mediabunny");
+    const input = new mb.Input({ source: new mb.UrlSource(url), formats: mb.ALL_FORMATS });
+    try {
+      const duration = await input.computeDuration();
+      if (Number.isFinite(duration) && duration > 0) return duration;
+    } finally {
+      input.dispose();
+    }
+  } catch {
+    // Formato que o Mediabunny não lê: tenta pelo elemento de mídia.
+  }
+  return loadVideoElementDuration(url, timeoutMs);
+}
+
 /** Mantém os elementos vivos enquanto leem (evita coleta antes do evento). */
 const inFlight = new Set<HTMLVideoElement>();
 
@@ -65,7 +88,7 @@ const inFlight = new Set<HTMLVideoElement>();
  * <video> fora do DOM pode ser coletado antes do evento) e há prazo para não ficar
  * esperando para sempre.
  */
-export function loadVideoDuration(url: string, timeoutMs = 20_000): Promise<number> {
+export function loadVideoElementDuration(url: string, timeoutMs = 20_000): Promise<number> {
   return new Promise((resolve, reject) => {
     const video = document.createElement("video");
     let timer: ReturnType<typeof setTimeout> | null = null;
