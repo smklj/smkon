@@ -10,6 +10,7 @@ const MODULES = [
   { path: "/midia", heading: "Mídia e licenças", name: "06-midia" },
   { path: "/audiencia", heading: "Audiência e CRM", name: "07-audiencia" },
   { path: "/admin", heading: "Administração", name: "08-admin" },
+  { path: "/aprovacoes", heading: "O que espera você", name: "10-aprovacoes" },
 ];
 
 for (const target of MODULES) {
@@ -52,4 +53,17 @@ test("headers de segurança presentes", async ({ request }) => {
   expect(headers["x-frame-options"]).toBe("DENY");
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["strict-transport-security"]).toContain("max-age=");
+});
+
+test("caixa de aprovação: resumo e seções, com acesso pelo painel", async ({ page }) => {
+  await page.goto("/painel");
+  await page.getByRole("link", { name: "Caixa de aprovação" }).click();
+  await expect(page).toHaveURL(/\/aprovacoes$/);
+  await expect(page.getByRole("heading", { level: 1, name: "O que espera você" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Resumo das últimas 24 horas" })).toContainText("Esperando decisão");
+  for (const title of ["Conteúdos para aprovar", "Evidências para verificar", "Ações externas", "Publicações que falharam no teste", "Agentes com falha (24 h)", "Missões puladas (24 h)"]) {
+    await expect(page.getByRole("region", { name: title })).toBeVisible();
+  }
+  // A caixa só leva às decisões: nenhum botão aprova ou publica daqui.
+  await expect(page.getByRole("button", { name: /aprovar|publicar/i })).toHaveCount(0);
 });
