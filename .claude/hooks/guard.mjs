@@ -49,6 +49,11 @@ const BASH_RULES = [
   },
   {
     decision: "ask",
+    pattern: /\bgh\s+(?:workflow\s+run\s+migrations(?:\.yml)?\b|api\b[^\n]*actions\/workflows\/migrations\.yml\/dispatches\b)/,
+    reason: "Disparar o workflow de migration remota exige autorização explícita do owner.",
+  },
+  {
+    decision: "ask",
     pattern: /\bvercel\b[^\n;&|]*(?:--prod\b|\bpromote\b|--target[= ]production\b)/,
     reason: "Deploy de produção exige autorização explícita do owner.",
   },
@@ -90,6 +95,14 @@ export function decide(input) {
     const code = query.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
     if (DESTRUCTIVE_SQL.test(code)) {
       return { decision: "ask", reason: "SQL que altera dados ou estrutura no banco remoto exige autorização do owner. Leitura (select) é liberada." };
+    }
+    return null;
+  }
+
+  if (/^mcp__.*github.*__actions_run_trigger$/i.test(tool)) {
+    const serialized = JSON.stringify(args);
+    if (/migrations\.yml/.test(serialized) && /"apply"/.test(serialized)) {
+      return { decision: "ask", reason: "Disparar migration remota (modo apply) exige autorização explícita do owner (staging antes de produção)." };
     }
     return null;
   }

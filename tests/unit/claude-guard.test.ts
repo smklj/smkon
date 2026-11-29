@@ -74,3 +74,19 @@ test("guard: executado como hook devolve a decisão no formato do Claude Code", 
   assert.equal(allowed.status, 0);
   assert.equal(allowed.stdout, "");
 });
+
+test("guard: workflow de migration remota pede autorização no modo apply", () => {
+  assert.equal(bash("gh workflow run migrations.yml -f environment=staging")?.decision, "ask");
+  assert.equal(bash("gh api -X POST repos/smklj/smkon/actions/workflows/migrations.yml/dispatches")?.decision, "ask");
+  const trigger = (inputs: Record<string, string>) =>
+    decide({
+      tool_name: "mcp__github__actions_run_trigger",
+      tool_input: { method: "run_workflow", workflow_id: "migrations.yml", ref: "main", inputs },
+    });
+  assert.equal(trigger({ environment: "staging", migration: "x.sql", mode: "apply" })?.decision, "ask");
+  assert.equal(trigger({ environment: "staging", migration: "x.sql", mode: "dry-run" }), null);
+  assert.equal(
+    decide({ tool_name: "mcp__github__actions_run_trigger", tool_input: { workflow_id: "e2e.yml", inputs: { mode: "apply" } } }),
+    null,
+  );
+});
