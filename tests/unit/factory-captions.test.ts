@@ -239,3 +239,14 @@ test("whisper-models: runtime ONNX servido pelo app, só arquivos esperados", as
   assert.ok(isWhisperLanguage("portuguese") && isWhisperLanguage("") && !isWhisperLanguage("klingon"));
   for (const model of Object.values(WHISPER_MODELS)) assert.match(model.id, /^onnx-community\/whisper-[a-z]+_timestamped$/);
 });
+
+test("preço na legenda conta como preço sem vínculo (Verifier da F5 e aviso do editor)", async () => {
+  const { captionHasUnboundPrice, unboundPriceLayers } = await import("../../src/lib/scene/bindings.ts");
+  assert.equal(captionHasUnboundPrice([{ text: "custa" }, { text: "R$" }, { text: "59,90" }]), true);
+  assert.equal(captionHasUnboundPrice([{ text: "R$59" }]), true);
+  assert.equal(captionHasUnboundPrice([{ text: "Olha" }, { text: "o" }, { text: "preço." }]), false);
+  const doc = reelsToScene({ aspectRatio: "9:16", hook: "OI", cta: "LINK NA BIO", captionStyle: "hormozi" }, [{ assetId: "11111111-1111-4111-8111-111111111111", duration: 9 }]);
+  assert.deepEqual(unboundPriceLayers(doc), []);
+  doc.video!.captions = { style: "hormozi", y: 1500, size: 72, words: [{ text: "só", start: 0, end: 1 }, { text: "R$", start: 1, end: 1.5 }, { text: "10", start: 1.5, end: 2 }] };
+  assert.deepEqual(unboundPriceLayers(doc), ["Legenda"]);
+});

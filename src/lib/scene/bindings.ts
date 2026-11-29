@@ -217,5 +217,15 @@ export function unboundPriceLayers(doc: SceneDocument | null): string[] {
       if (layer.type === "text" && !layer.bind && !layer.hidden && UNBOUND_PRICE_PATTERN.test(layer.text)) out.push(layer.name ?? layer.id);
     }
   }
+  // A legenda palavra a palavra (ex.: transcrição da fala, R3) também aparece na tela.
+  if (captionHasUnboundPrice(doc?.video?.captions?.words ?? [])) out.push("Legenda");
   return out;
+}
+
+/** Preço na legenda: "R$" e o número podem vir em palavras seguidas. */
+export function captionHasUnboundPrice(words: readonly { text: string }[]): boolean {
+  for (let i = 0; i < words.length; i += 1) {
+    if (UNBOUND_PRICE_PATTERN.test(words.slice(i, i + 2).map((word) => word.text).join(" "))) return true;
+  }
+  return false;
 }

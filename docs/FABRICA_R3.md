@@ -5,7 +5,7 @@ Terceira etapa da Fábrica automática de Reels (plano do owner de 28/11/2026). 
 ## O que faz
 No editor de vídeo (Content Studio → aba **Vídeo** → **Montar vídeo**), o painel **Legenda** ganhou **Legenda automática**:
 1. a pessoa escolhe o idioma da fala (Português por padrão, Inglês, Espanhol ou Detectar) e o modelo (Base, melhor para português; Tiny, mais rápido);
-2. o áudio do **vídeo montado** é mixado a 16 kHz mono pelo mesmo código da exportação MP4 (cada clipe no seu lugar, cortes e volume 0 respeitados);
+2. o áudio do **vídeo montado** é mixado a 16 kHz mono pelo mesmo código da exportação MP4 (cada clipe no seu lugar, com o volume de cada clipe; volume 0 fica de fora);
 3. sem fala no áudio (menos de 2% do tempo acima de −40 dBFS), o modelo nem é baixado;
 4. com fala, o **Whisper roda no navegador** (transformers.js 4.3.2, WASM, num Web Worker) e devolve cada palavra com início e fim **no tempo da linha do tempo**;
 5. a transcrição é limpa e vira a `CaptionTrack` (um passo do histórico: Desfazer volta a legenda anterior). As observações explicam o que foi tirado e por quê.
@@ -25,7 +25,7 @@ Custo zero: o modelo (MIT, OpenAI; versão ONNX `onnx-community/whisper-*_timest
 | Palavra "ouvida" onde o áudio não passa de −45 dBFS sai | alucinação em silêncio |
 | **Grafia do roteiro** (opção, ligada por padrão): alinhamento Needleman-Wunsch; onde a palavra ouvida é a do roteiro (semelhança ≥ 0,75) usa o texto do roteiro, sem mexer no tempo | nome de produto/marca e acento como foram escritos |
 | Teto de 1500 palavras, com aviso | limite da F4 |
-| **Preço dito na fala vira aviso** (não é apagado): "A fala cita preço em X s…" | a legenda não passa pela checagem de vínculo; regra em vigor: preço sem vínculo é aviso |
+| **Preço dito na fala vira aviso** (não é apagado): nota "A fala cita preço em X s…", aviso fixo no editor enquanto a legenda tiver preço e `unboundPriceLayers` passa a contar a legenda (o Verifier da F5 avisa "Legenda") | regra em vigor: preço sem vínculo é aviso |
 | Sem fala, ou nada sobra depois da limpeza: fica a legenda atual; sem legenda, a do roteiro (tempo estimado) | fallback pedido no plano |
 
 ## Arquitetura
@@ -38,8 +38,12 @@ Custo zero: o modelo (MIT, OpenAI; versão ONNX `onnx-community/whisper-*_timest
 - `scripts/copy-ort-wasm.mjs` (roda em `prebuild`/`predev`): copia o runtime ONNX (4 arquivos, ~41 MB) de `node_modules` para `public/vendor/ort/` (fora do git). O worker usa esses arquivos em vez do CDN jsdelivr: mesma versão do lockfile, sem terceiro em tempo de execução para o código.
 - `src/proxy.ts`: `vendor/` fora do Proxy (arquivo público, sem sessão).
 
+## Revisão independente (subagente revisor-smkon)
+Sem bloqueio de merge. Corrigido nesta branch: transcrição aplicada sobre clipes que mudaram durante a espera (agora recusa e pede para gerar de novo, e confere o retorno da operação); clipe com volume baixo entrava com ganho cheio (agora usa o volume real: só o que se ouve); preço falado só aparecia numa nota que sumia ao fechar (agora aviso fixo no editor e no Verifier da F5); listener de cancelamento ficava pendurado e clique duplo abria duas execuções; o worker guardava os dois modelos na memória; avisos de licença (versão dev do ONNX Runtime, MPL-2.0 do Mediabunny).
+Aceitos por ora: `/vendor/*` fica fora do Proxy (sem CSP com nonce nas respostas, que são arquivos estáticos; o worker em `/_next/static` também roda sem CSP, por isso não precisa liberar o Hugging Face no `connect-src`); banda do WASM (~27 MB por navegador novo) sai da Vercel; o E2E baixa o modelo do Hugging Face a cada execução; `splitLong` corta por unidade UTF-16 (emoji raro em transcrição).
+
 ## Como foi testado (resultados reais desta sessão)
-- Unitários: `tests/unit/factory-captions.test.ts` (17 casos) e `tests/unit/media-probe.test.ts` (5). Suíte completa verde.
+- Unitários: `tests/unit/factory-captions.test.ts` (18 casos) e `tests/unit/media-probe.test.ts` (5). Suíte completa verde.
 - **Whisper real no Chromium headless** (harness fora do repo, mesmos módulos): discurso de JFK (11 s, VP9/Opus) transcrito com tempo por palavra em ~6 s (Tiny, WASM); com um corte no meio da linha do tempo, as palavras saem no tempo do vídeo cortado; clipe com volume 0 → "sem áudio" → legenda do roteiro; tom de 2 s sem fala → o Whisper "ouviu" "E aí!" fora do vídeo e a limpeza descartou → legenda do roteiro.
 - **Build de produção com a CSP do app** (`next build` + `next start`, página temporária removida antes do commit): worker do Turbopack, WASM de `/vendor/ort` e modelo do Hugging Face funcionando; transcrição completa.
 - E2E `tests/e2e/captions.spec.mjs`: sobe o vídeo de fala, monta, roda a legenda automática (Inglês, Tiny), confere palavras e tempos salvos na peça. Roda no CI (staging).
@@ -61,6 +65,7 @@ Custo zero: o modelo (MIT, OpenAI; versão ONNX `onnx-community/whisper-*_timest
 - Sem `crossOriginIsolated` o WASM roda em uma thread.
 
 ## Pendências do owner
+- A checagem do banco na fila (`scene_price_text`, migration `20261124010000`) ainda olha só camadas de texto: preço dito na legenda avisa no editor e no Verifier da F5, mas não na caixa de aprovação. Estender exige migration (fica para quando o owner autorizar).
 - Merge na ordem R1 → R2 → R3 (empilhados). A R1 ainda depende da migration `creator_references` em staging/produção.
 - Se o tamanho do `onnxruntime-node` incomodar no CI, dá para trocar por um `overrides` vazio (não usamos no servidor). Não fiz por ser mudança de dependência sem necessidade imediata.
 

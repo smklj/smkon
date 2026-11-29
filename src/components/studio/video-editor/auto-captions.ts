@@ -30,6 +30,8 @@ export class WhisperClient {
     const worker = new Worker(new URL("./whisper.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (event: MessageEvent<WhisperResponse>) => {
       const message = event.data;
+      // Erro sem pedido (mensagem que o worker não conseguiu ler): encerra tudo.
+      if (message.type === "error" && message.id === 0) return this.fail(new Error(message.message));
       const entry = this.pending.get(message.id);
       if (!entry) return;
       if (message.type === "progress") {
@@ -60,8 +62,14 @@ export class WhisperClient {
     const worker = this.ensure();
     const id = this.nextId++;
     return new Promise<WhisperChunk[]>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, onProgress });
-      signal?.addEventListener("abort", () => this.fail(new DOMException("Cancelado", "AbortError") as unknown as Error), { once: true });
+      const onAbort = () => this.fail(new DOMException("Cancelado", "AbortError") as unknown as Error);
+      const done = () => signal?.removeEventListener("abort", onAbort);
+      this.pending.set(id, {
+        resolve: (chunks) => (done(), resolve(chunks)),
+        reject: (err) => (done(), reject(err)),
+        onProgress,
+      });
+      signal?.addEventListener("abort", onAbort, { once: true });
       const request: WhisperRequest = { type: "transcribe", id, audio, model, language };
       worker.postMessage(request, [audio.buffer]);
     });
@@ -102,7 +110,6 @@ export async function runAutoCaptions(doc: SceneDocument, options: AutoCaptionsO
     mixed = await mixTimelineAudio(mb, timeline, inputs, {
       sampleRate: ASR_SAMPLE_RATE,
       channels: 1,
-      gain: "speech",
       signal,
       onClip: (done, total) => onProgress({ stage: "áudio", ratio: done / total }),
     });

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { sceneAssetIds, sceneFormatOf, SCENE_FORMATS, isSceneFormat } from "@/lib/scene/geometry";
 import { WHISPER_LANGUAGES, WHISPER_MODELS, isWhisperLanguage, isWhisperModel, type WhisperLanguage, type WhisperModel } from "@/lib/factory/whisper-models";
+import { captionHasUnboundPrice } from "@/lib/scene/bindings";
 import { createDurationProbe, loadVideoDuration } from "@/lib/scene/media-probe";
 import { reformatScene } from "@/lib/scene/templates";
 import { rebuildReelsOverlay, reelsTexts } from "@/lib/scene/templates/smkon-reels";
@@ -79,6 +80,10 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
   const [captionAbort, setCaptionAbort] = useState<AbortController | null>(null);
   const [captionNotes, setCaptionNotes] = useState<string[]>([]);
   const whisper = useRef<WhisperClient | null>(null);
+  /** Documento mais recente, para a legenda automática (assíncrona) não aplicar sobre uma linha do tempo velha. */
+  const latestDoc = useRef(doc);
+  latestDoc.current = doc;
+  const captionRunning = useRef(false);
 
   // O worker do Whisper (e o modelo carregado nele) vive enquanto o editor está aberto.
   useEffect(() => () => whisper.current?.dispose(), []);
@@ -210,7 +215,10 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
    * montado. Sem fala, fica a legenda atual ou a do roteiro. Vira um passo do histórico.
    */
   async function autoCaptions() {
-    if (captioning) return;
+    // Ref, não estado: um clique duplo antes do re-render não abre duas execuções.
+    if (captionRunning.current) return;
+    captionRunning.current = true;
+    const startedWith = JSON.stringify({ clips: timeline.clips, duration: timeline.duration });
     const controller = new AbortController();
     setCaptionAbort(controller);
     setCaptioning({ stage: "áudio", ratio: 0 });
@@ -229,13 +237,25 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
       });
       setCaptionNotes(result.notes);
       if (result.words.length === 0) return editor.setError(result.notes.at(-1) ?? "Sem legenda possível.");
+      // Clipes mudaram durante a transcrição: as palavras estariam fora do tempo.
+      const now = latestDoc.current;
+      if (!now.video || JSON.stringify({ clips: now.video.clips, duration: now.video.duration }) !== startedWith) {
+        return editor.setError("Os clipes mudaram durante a transcrição: a legenda não foi aplicada. Gere de novo.");
+      }
       if (result.source !== "current") {
-        setCaptions({
-          style: captions?.style ?? "hormozi",
-          y: captions?.y ?? Math.round(doc.height * 0.8),
-          size: captions?.size ?? Math.round(doc.width * 0.067),
-          words: result.words,
+        const current = now.video.captions;
+        const applied = run({
+          op: "video.update",
+          patch: {
+            captions: {
+              style: current?.style ?? "hormozi",
+              y: current?.y ?? Math.round(now.height * 0.8),
+              size: current?.size ?? Math.round(now.width * 0.067),
+              words: result.words,
+            },
+          },
         });
+        if (!applied) return;
         setSelectedWord(null);
       }
       setNotice(
@@ -249,6 +269,7 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
       if (err instanceof DOMException && err.name === "AbortError") setNotice("Legenda automática cancelada.");
       else editor.setError(err instanceof Error ? `Legenda automática: ${err.message}` : "Não foi possível gerar a legenda automática.");
     } finally {
+      captionRunning.current = false;
       setCaptioning(null);
       setCaptionAbort(null);
     }
@@ -531,6 +552,12 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
               {captioning && (
                 <p className="scene-save-hint" role="status" data-testid="auto-captions-progress">
                   {captioningLabel(captioning)}
+                </p>
+              )}
+              {captions && captionHasUnboundPrice(captions.words) && (
+                <p className="scene-save-error" role="note">
+                  A legenda mostra um preço sem vínculo com a evidência (dito na fala ou digitado). Confira se bate com o preço verificado antes de
+                  aprovar.
                 </p>
               )}
               {captionNotes.length > 0 && (

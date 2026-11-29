@@ -22,6 +22,12 @@ type Transcriber = (audio: Float32Array, options: Record<string, unknown>) => Pr
 const loaded = new Map<WhisperModel, Promise<Transcriber>>();
 
 function load(model: WhisperModel, id: number): Promise<Transcriber> {
+  // Um modelo por vez na memória: trocar de modelo libera o anterior.
+  for (const [other, previous] of loaded) {
+    if (other === model) continue;
+    loaded.delete(other);
+    previous.then((pipe) => (pipe as unknown as { dispose?: () => Promise<void> }).dispose?.()).catch(() => undefined);
+  }
   let pending = loaded.get(model);
   if (!pending) {
     const files = new Map<string, { loaded: number; total: number }>();
@@ -49,6 +55,8 @@ function load(model: WhisperModel, id: number): Promise<Transcriber> {
 function post(message: WhisperResponse) {
   self.postMessage(message);
 }
+
+self.onmessageerror = () => post({ type: "error", id: 0, message: "Mensagem inválida para o transcritor." });
 
 self.onmessage = async (event: MessageEvent<WhisperRequest>) => {
   const request = event.data;

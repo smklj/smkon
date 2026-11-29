@@ -72,7 +72,6 @@ export async function exportVideo(
       mixed = await mixTimelineAudio(mb, timeline, inputs, {
         sampleRate: AUDIO_RATE,
         channels: 2,
-        gain: "volume",
         signal,
         onClip: (done, total) => onProgress({ stage: "áudio", ratio: done / total }),
       });

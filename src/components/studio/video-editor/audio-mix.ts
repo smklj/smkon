@@ -8,12 +8,6 @@ type MbInput = InstanceType<Mediabunny["Input"]>;
 export type MixOptions = {
   sampleRate: number;
   channels: 1 | 2;
-  /**
-   * "volume": respeita o volume de cada clipe (exportação).
-   * "speech": clipe audível entra com ganho 1 (transcrição: o que se ouve, sem atenuar).
-   * Nos dois, clipe com volume 0 fica de fora.
-   */
-  gain: "volume" | "speech";
   signal?: AbortSignal;
   onClip?: (done: number, total: number) => void;
 };
@@ -22,7 +16,8 @@ export type MixOptions = {
  * Mixa o áudio da linha do tempo como ele toca no vídeo: cada clipe no seu lugar, do
  * trecho [in, in + duração) do arquivo, com silêncio nos buracos. Mesmo código para
  * exportar o MP4 (48 kHz, estéreo) e para transcrever (16 kHz, mono), para a legenda
- * ficar no tempo exato do vídeo montado. Devolve null quando nenhum clipe tem áudio.
+ * ficar no tempo exato do vídeo montado e só com o que se ouve (volume de cada clipe;
+ * volume 0 fica de fora). Devolve null quando nenhum clipe tem áudio.
  */
 export async function mixTimelineAudio(
   mb: Mediabunny,
@@ -30,7 +25,7 @@ export async function mixTimelineAudio(
   inputs: ReadonlyMap<string, MbInput>,
   options: MixOptions,
 ): Promise<AudioBuffer | null> {
-  const { sampleRate, channels, gain: gainMode, signal, onClip } = options;
+  const { sampleRate, channels, signal, onClip } = options;
   const context = new OfflineAudioContext(channels, Math.max(1, Math.ceil(timeline.duration * sampleRate)), sampleRate);
   let any = false;
   for (const [index, clip] of timeline.clips.entries()) {
@@ -43,7 +38,7 @@ export async function mixTimelineAudio(
       continue;
     }
     const gain = context.createGain();
-    gain.gain.value = gainMode === "speech" ? 1 : volume;
+    gain.gain.value = volume;
     gain.connect(context.destination);
     const end = clip.start + clip.duration;
     for await (const wrapped of new mb.AudioBufferSink(track).buffers(clip.in, clip.in + clip.duration)) {
