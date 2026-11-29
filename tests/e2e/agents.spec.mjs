@@ -94,3 +94,14 @@ test("Agentes: missão agendada é criada, pausada, retomada e arquivada", async
   await expect(missions.getByRole("listitem").filter({ hasText: name })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /publicar|aprovar/i })).toHaveCount(0);
 });
+
+test("Visão geral: briefing dos agentes com números das últimas 24 h, sem ação de publicar", async ({ page }) => {
+  await page.goto("/painel");
+  const briefing = page.getByRole("region", { name: "Briefing dos agentes" });
+  await expect(briefing).toBeVisible();
+  await expect(briefing.getByText(/últimas 24 h/)).toBeVisible();
+  await expect(briefing.getByText("Execuções · 24 h")).toBeVisible();
+  await expect(briefing.getByText("Custo do modelo · 24 h")).toBeVisible();
+  await expect(briefing.getByRole("button", { name: /publicar|aprovar/i })).toHaveCount(0);
+  await snap(page, "64-painel-briefing");
+});
