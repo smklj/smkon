@@ -4,6 +4,7 @@ import { sceneAssetIds } from "@/lib/scene/geometry";
 import type { SceneDocument } from "@/lib/scene/types";
 import { clipAssetIds, overlayKey, renderVideoOverlaySvg, VIDEO_FPS } from "@/lib/scene/video";
 import { fetchSignedUrls, inlineImageAssets, svgToImage } from "../scene-editor/export";
+import { mixTimelineAudio, openClipInputs } from "./audio-mix";
 
 export type VideoExportProgress = { stage: "preparando" | "áudio" | "quadros" | "finalizando"; ratio: number };
 
@@ -61,43 +62,19 @@ export async function exportVideo(
   const videoIds = clipAssetIds(doc);
   const urls = await fetchSignedUrls(videoIds);
   const images = await inlineImageAssets(sceneAssetIds(doc));
-  const inputs = new Map<string, InstanceType<typeof mb.Input>>();
-  for (const id of videoIds) {
-    if (!urls[id]) throw new Error("Um vídeo do design não está mais disponível na biblioteca.");
-    const res = await fetch(urls[id], { signal });
-    if (!res.ok) throw new Error("Não foi possível baixar um vídeo do design.");
-    inputs.set(id, new mb.Input({ source: new mb.BlobSource(await res.blob()), formats: mb.ALL_FORMATS }));
-  }
+  const inputs = await openClipInputs(mb, videoIds, urls, signal);
 
   try {
     // Áudio: mixado antes (as trilhas do MP4 precisam existir antes de começar).
     let mixed: AudioBuffer | null = null;
     if (audioCodec) {
       onProgress({ stage: "áudio", ratio: 0 });
-      const context = new OfflineAudioContext(2, Math.ceil(timeline.duration * AUDIO_RATE), AUDIO_RATE);
-      let any = false;
-      for (const [index, clip] of timeline.clips.entries()) {
-        const track = await inputs.get(clip.assetId)!.getPrimaryAudioTrack();
-        if (!track || !(await track.canDecode()) || (clip.volume ?? 1) === 0) continue;
-        const gain = context.createGain();
-        gain.gain.value = clip.volume ?? 1;
-        gain.connect(context.destination);
-        const end = clip.start + clip.duration;
-        for await (const wrapped of new mb.AudioBufferSink(track).buffers(clip.in, clip.in + clip.duration)) {
-          if (signal?.aborted) throw new DOMException("Cancelado", "AbortError");
-          const when = clip.start + (wrapped.timestamp - clip.in);
-          const offset = Math.max(0, clip.start - when);
-          const startAt = Math.max(clip.start, when);
-          if (startAt >= end) break;
-          const source = context.createBufferSource();
-          source.buffer = wrapped.buffer;
-          source.connect(gain);
-          source.start(startAt, offset, Math.min(wrapped.buffer.duration - offset, end - startAt));
-          any = true;
-        }
-        onProgress({ stage: "áudio", ratio: (index + 1) / timeline.clips.length });
-      }
-      if (any) mixed = await context.startRendering();
+      mixed = await mixTimelineAudio(mb, timeline, inputs, {
+        sampleRate: AUDIO_RATE,
+        channels: 2,
+        signal,
+        onClip: (done, total) => onProgress({ stage: "áudio", ratio: done / total }),
+      });
     }
 
     const canvas = document.createElement("canvas");
