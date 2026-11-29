@@ -875,6 +875,81 @@ export type Database = {
           },
         ]
       }
+      creator_references: {
+        Row: {
+          archived_at: string | null
+          archived_by: string | null
+          author_name: string | null
+          author_url: string | null
+          created_at: string
+          created_by: string
+          external_id: string | null
+          hook_tags: string[]
+          hook_text: string | null
+          id: string
+          metadata_fetched_at: string | null
+          metadata_source: string
+          notes: string | null
+          organization_id: string
+          platform: string
+          product_id: string | null
+          provider_name: string | null
+          structure_notes: string | null
+          title: string | null
+          updated_at: string
+          url: string
+          usage: string
+        }
+        Insert: {
+          archived_at?: string | null
+          archived_by?: string | null
+          author_name?: string | null
+          author_url?: string | null
+          created_at?: string
+          created_by?: string
+          external_id?: string | null
+          hook_tags?: string[]
+          hook_text?: string | null
+          id?: string
+          metadata_fetched_at?: string | null
+          metadata_source?: string
+          notes?: string | null
+          organization_id: string
+          platform: string
+          product_id?: string | null
+          provider_name?: string | null
+          structure_notes?: string | null
+          title?: string | null
+          updated_at?: string
+          url: string
+          usage?: string
+        }
+        Update: {
+          archived_at?: string | null
+          archived_by?: string | null
+          author_name?: string | null
+          author_url?: string | null
+          created_at?: string
+          created_by?: string
+          external_id?: string | null
+          hook_tags?: string[]
+          hook_text?: string | null
+          id?: string
+          metadata_fetched_at?: string | null
+          metadata_source?: string
+          notes?: string | null
+          organization_id?: string
+          platform?: string
+          product_id?: string | null
+          provider_name?: string | null
+          structure_notes?: string | null
+          title?: string | null
+          updated_at?: string
+          url?: string
+          usage?: string
+        }
+        Relationships: []
+      }
       data_subject_requests: {
         Row: {
           contact_id: string
@@ -2500,6 +2575,10 @@ export type Database = {
       content_canonical_hash: {
         Args: { item: Database["public"]["Tables"]["content_items"]["Row"] }
         Returns: string
+      }
+      archive_creator_reference: {
+        Args: { p_reference_id: string }
+        Returns: undefined
       }
       archive_media_asset: {
         Args: { p_media_id: string }
