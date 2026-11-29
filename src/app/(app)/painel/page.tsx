@@ -260,7 +260,7 @@ export default async function OverviewPage() {
 
       <div className="split">
         <section className="panel" aria-labelledby="fila-titulo">
-          <SectionHeading id="fila-titulo" title="Fila de aprovação" aside={<Link className="link" href="/studio">Ver tudo</Link>} />
+          <SectionHeading id="fila-titulo" title="Fila de aprovação" aside={<Link className="link" href="/aprovacoes">Caixa de aprovação</Link>} />
           {overview.state === "no-workspace" ? (
             <div className="empty">
               <p className="empty-title">Seu workspace ainda não foi criado</p>
