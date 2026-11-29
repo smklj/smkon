@@ -1,0 +1,62 @@
+name: Migration remota
+
+# Aplica UMA migration do Git em staging ou produção. Disparo só manual e só a partir da main.
+# Regra do projeto: staging antes de produção, e produção só com autorização explícita do owner.
+# Segredo por ambiente (Settings → Environments → staging | production): SUPABASE_DB_URL.
+# Recomendado: em "production", exigir aprovação do owner (Required reviewers).
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Ambiente de destino"
+        type: choice
+        options: [staging, production]
+        required: true
+      migration:
+        description: "Arquivo em supabase/migrations (ex.: 20261125120000_storefront_commerce.sql)"
+        type: string
+        required: true
+      mode:
+        description: "dry-run executa e desfaz; apply grava"
+        type: choice
+        options: [dry-run, apply]
+        default: dry-run
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrations-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: ${{ inputs.mode }} · ${{ inputs.migration }} · ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 15
+    steps:
+      - name: Só a partir da main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Recusado: migration remota só roda a partir da main (ref atual: $GITHUB_REF)." >&2
+          exit 1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Aplicar
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          TARGET_ENV: ${{ inputs.environment }}
+          MIGRATION: ${{ inputs.migration }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$TARGET_ENV" in
+            staging) REF=xoyasrizivadxnpmzzno ;;
+            production) REF=hpplboyysmfcjsnjrdmw ;;
+            *) echo "Ambiente inválido" >&2; exit 1 ;;
+          esac
+          bash scripts/apply-migration.sh "$MIGRATION" "$REF" "$MODE"
