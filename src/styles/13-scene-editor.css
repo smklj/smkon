@@ -482,9 +482,9 @@
   text-align: left;
   cursor: pointer;
 }
-.auto-cuts-segment:hover:not(:disabled) span:last-child { color: var(--text); text-decoration: underline; }
+.auto-cuts-segment:hover:not([aria-disabled="true"]) span:last-child { color: var(--text); text-decoration: underline; }
 .auto-cuts-segment:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; border-radius: 4px; }
-.auto-cuts-segment:disabled { cursor: default; opacity: 0.6; }
+.auto-cuts-segment[aria-disabled="true"] { cursor: default; opacity: 0.6; }
 .auto-cuts-tag {
   flex: none;
   min-width: 58px;

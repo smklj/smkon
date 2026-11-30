@@ -68,7 +68,12 @@ export type CutReason = "silence" | "breath" | "retake";
 export type CutRange = { start: number; end: number; reason: CutReason; label: string };
 
 /** Ponto onde um clipe é dividido por mudança de cena (tempo da linha do tempo atual). */
-export type SceneSplit = { at: number; score: number };
+export type SceneSplit = {
+  at: number;
+  score: number;
+  /** Quadro amostrado anterior (a troca aconteceu entre `from` e `at`); serve para refinar no navegador. */
+  from?: number;
+};
 
 /** Quadro amostrado: tempo na linha do tempo, clipe de origem e histograma de cor. */
 export type SceneFrame = { t: number; clipId: string; histogram: Float32Array };
@@ -162,16 +167,25 @@ export function captionsMatchAudio(words: readonly CaptionWord[], energy: Energy
 /**
  * Retakes: a mesma frase (3+ palavras seguidas, semelhança ≥ 0,8) recomeçada até 12 s
  * depois, com no máximo 6 palavras a mais na primeira tentativa, e o recomeço vem depois
- * de uma hesitação (pausa de 0,25 s ou pontuação). Corta do começo da primeira tentativa
- * até o recomeço (fica a última, que é a que a pessoa terminou).
- * Não contam: repetição colada ("compra compra compra"), porque as tentativas não se
- * sobrepõem; e repetição de efeito sem pausa ("o que o país pode fazer por você… o que
- * você pode fazer pelo país"), porque não há hesitação antes da segunda vez.
+ * de uma hesitação (pausa de 0,25 s, ou reticências/travessão na palavra anterior).
+ * Corta do começo da primeira tentativa até o recomeço (fica a última, que é a que a
+ * pessoa terminou).
+ * Não contam:
+ * - repetição colada ("compra compra compra"): as tentativas não se sobrepõem;
+ * - repetição de efeito sem pausa ("…pode fazer por você, o que você pode fazer…"):
+ *   vírgula sozinha não é hesitação (o Whisper põe vírgula em toda pausa curta);
+ * - frase repetida inteira e fechada ("Corre que acaba, corre que acaba!"): a segunda
+ *   vez termina com ponto final/exclamação/interrogação, ou no fim da fala, então é
+ *   ênfase, não recomeço.
  */
 export function detectRetakes(words: readonly CaptionWord[]): CutRange[] {
   const tokens = words.map((word) => normalizeToken(word.text));
   const same = (a: number, b: number) => Boolean(tokens[a]) && tokenSimilarity(tokens[a], tokens[b]) >= CUT_RULES.retakeSimilarity;
-  const hesitates = (j: number) => j > 0 && (words[j].start - words[j - 1].end >= CUT_RULES.retakePause || /[.!?…,;:]$/.test(words[j - 1].text.trim()));
+  const hesitates = (j: number) => j > 0 && (words[j].start - words[j - 1].end >= CUT_RULES.retakePause || /(…|\.\.\.|[—–-])$/.test(words[j - 1].text.trim()));
+  // Recomeço continua depois do trecho repetido; se fecha a frase ali, é ênfase.
+  const continues = (j: number, k: number) => j + k < words.length && !/[.!?]$/.test(words[j + k - 1].text.trim());
+  const isRetake = (first: number, again: number, k: number) =>
+    k >= CUT_RULES.retakeMinWords && first + k <= again && again - first <= k + CUT_RULES.retakeMaxExtraWords && hesitates(again) && continues(again, k);
   const cuts: CutRange[] = [];
   let i = 0;
   while (i < words.length) {
@@ -180,7 +194,7 @@ export function detectRetakes(words: readonly CaptionWord[]): CutRange[] {
       let k = 0;
       while (j + k < words.length && i + k < j && same(i + k, j + k)) k += 1;
       // A primeira tentativa pode ir um pouco além do trecho repetido antes de parar.
-      if (k >= CUT_RULES.retakeMinWords && i + k <= j && j - i <= k + CUT_RULES.retakeMaxExtraWords && hesitates(j)) {
+      if (isRetake(i, j, k)) {
         found = { j, k };
         break;
       }
@@ -196,7 +210,7 @@ export function detectRetakes(words: readonly CaptionWord[]): CutRange[] {
       for (let m = j + 1; m < words.length && words[m].start - words[j].start <= CUT_RULES.retakeMaxSpan; m += 1) {
         let k = 0;
         while (m + k < words.length && j + k < m && same(j + k, m + k)) k += 1;
-        if (k >= CUT_RULES.retakeMinWords && j + k <= m && m - j <= k + CUT_RULES.retakeMaxExtraWords && hesitates(m)) {
+        if (isRetake(j, m, k)) {
           next = m;
           break;
         }
@@ -269,12 +283,29 @@ export function detectSceneChanges(frames: readonly SceneFrame[]): SceneSplit[] 
     if (score < CUT_RULES.sceneThreshold) continue;
     const last = found[found.length - 1];
     if (last && cur.t - last.at < CUT_RULES.sceneMinGap) {
-      if (score > last.score) found[found.length - 1] = { at: round3(cur.t), score };
+      if (score > last.score) found[found.length - 1] = { at: round3(cur.t), score, from: round3(prev.t) };
       continue;
     }
-    found.push({ at: round3(cur.t), score });
+    found.push({ at: round3(cur.t), score, from: round3(prev.t) });
   }
   return found;
+}
+
+/**
+ * Refina uma troca de cena com quadros densos (ex.: 30 por segundo) entre o quadro
+ * anterior e o detectado: o ponto vira o quadro com a maior mudança em relação ao
+ * anterior. Sem quadros suficientes, fica o ponto original.
+ */
+export function refineSceneChange(split: SceneSplit, dense: readonly SceneFrame[]): SceneSplit {
+  const ordered = [...dense].sort((a, b) => a.t - b.t);
+  let best: { t: number; score: number } | null = null;
+  for (let i = 1; i < ordered.length; i += 1) {
+    if (ordered[i].clipId !== ordered[i - 1].clipId) continue;
+    const score = histogramDistance(ordered[i - 1].histogram, ordered[i].histogram);
+    if (!best || score > best.score) best = { t: ordered[i].t, score };
+  }
+  if (!best || best.score < CUT_RULES.sceneThreshold) return split;
+  return { ...split, at: round3(best.t) };
 }
 
 /** Instantes de amostragem de um clipe (no arquivo e na linha do tempo), 4 por segundo. */
@@ -379,7 +410,10 @@ export function applyCuts(doc: SceneDocument, cutsIn: readonly CutRange[], split
     let removed = mergeIntervals(cuts);
     let pieces = keptPieces(timeline.clips, removed);
     // Pedaço curto demais entre cortes: sai junto (senão vira um piscar na tela).
-    const tiny = pieces.filter((piece) => piece.end - piece.start < CUT_RULES.minPiece);
+    // Só pedaços criados pelos cortes (encostam num corte e não são o clipe original inteiro).
+    const touches = (piece: Piece) => removed.some((cut) => Math.abs(cut.end - piece.start) < 1e-6 || Math.abs(cut.start - piece.end) < 1e-6);
+    const intact = (piece: Piece) => Math.abs(piece.start - piece.clip.start) < 1e-6 && Math.abs(piece.end - (piece.clip.start + piece.clip.duration)) < 1e-6;
+    const tiny = pieces.filter((piece) => piece.end - piece.start < CUT_RULES.minPiece && touches(piece) && !intact(piece));
     if (tiny.length) {
       removed = mergeIntervals([...removed, ...tiny]);
       pieces = keptPieces(timeline.clips, removed);
@@ -394,9 +428,9 @@ export function applyCuts(doc: SceneDocument, cutsIn: readonly CutRange[], split
   let droppedSplits = 0;
   let droppedCuts = 0;
   while (built.pieces.length > SCENE_LIMITS.maxClips) {
-    if (splits.length) {
-      // Sai a divisão de cena menos marcada.
-      const weakest = splits.reduce((min, split) => (split.score < min.score ? split : min));
+    if (built.splitsUsed.length) {
+      // Sai a divisão de cena menos marcada entre as que de fato criam clipe.
+      const weakest = built.splitsUsed.reduce((min, split) => (split.score < min.score ? split : min));
       splits = splits.filter((split) => split !== weakest);
       droppedSplits += 1;
     } else if (cuts.length) {
@@ -408,7 +442,7 @@ export function applyCuts(doc: SceneDocument, cutsIn: readonly CutRange[], split
   }
   if (droppedSplits) notes.push(`Limite de ${SCENE_LIMITS.maxClips} clipes: ${droppedSplits} divisão(ões) de cena ficaram de fora.`);
   if (droppedCuts) notes.push(`Limite de ${SCENE_LIMITS.maxClips} clipes: ${droppedCuts} corte(s) menor(es) ficaram de fora.`);
-  if (built.absorbed) notes.push(`${built.absorbed} pedaço(s) com menos de ${String(CUT_RULES.minPiece).replace(".", ",")} s entre cortes saíram junto, para não piscar na tela.`);
+  if (built.absorbed) notes.push(`${built.absorbed} pedaço(s) com menos de ${String(CUT_RULES.minPiece).replace(".", ",")} s na borda de cortes saíram junto, para não piscar na tela.`);
 
   const { pieces } = built;
   const newDuration = round3(pieces.reduce((sum, piece) => sum + (piece.end - piece.start), 0));
@@ -486,6 +520,10 @@ export type AutoCutsAnalysis = {
   /** Quadros amostrados (vazio quando a mudança de cena não foi pedida). */
   frames: readonly SceneFrame[];
   options: AutoCutsOptions;
+  /** Quadros densos (30 por segundo) em volta de cada troca detectada, para achar o quadro exato. */
+  denseFrames?: readonly SceneFrame[];
+  /** Clipes que não entram no áudio (sem trilha de áudio, sem decodificador ou volume 0). */
+  mutedClipIds?: readonly string[];
 };
 
 export type AutoCutsPlan = {
@@ -508,11 +546,20 @@ export function planAutoCuts(doc: SceneDocument, analysis: AutoCutsAnalysis): Au
   const notes: string[] = [];
   const cuts: CutRange[] = [];
 
+  // Clipe mudo (B-roll sem áudio, volume 0) é silêncio de propósito: nunca é cortado por silêncio.
+  const muted = new Set([...(analysis.mutedClipIds ?? []), ...timeline.clips.filter((clip) => clip.volume === 0).map((clip) => clip.id)]);
+  const audible = mergeIntervals(timeline.clips.filter((clip) => !muted.has(clip.id)).map((clip) => ({ start: clip.start, end: clip.start + clip.duration })));
+
   if (options.silences) {
-    if (!energy) notes.push("O vídeo não tem áudio: sem silêncios para cortar.");
+    if (!energy || audible.length === 0) notes.push("O vídeo não tem áudio: sem silêncios para cortar.");
     else {
       const levels = silenceLevels(energy);
-      const found = detectSilences(energy, timeline.duration, levels);
+      const found = detectSilences(energy, timeline.duration, levels).flatMap((cut) =>
+        audible
+          .map((range) => ({ ...cut, start: round3(Math.max(cut.start, range.start)), end: round3(Math.min(cut.end, range.end)) }))
+          .filter((part) => part.end - part.start >= 0.1),
+      );
+      if (muted.size > 0) notes.push(`${muted.size} clipe(s) sem áudio (ou com volume 0) ficam fora do corte de silêncio.`);
       notes.push(
         found.length
           ? `Silêncio medido abaixo de ${dbfs(levels.thresholdDb)} dBFS (ruído de fundo ${dbfs(levels.noiseDb)}, fala ${dbfs(levels.speechDb)}): ${found.length} pausa(s) de ${fmt(CUT_RULES.minSilence)} ou mais.`
@@ -548,7 +595,10 @@ export function planAutoCuts(doc: SceneDocument, analysis: AutoCutsAnalysis): Au
   if (options.scenes) {
     // Bordas de clipe já são cortes: divisão a menos de 0,25 s delas não acrescenta nada.
     const edges = timeline.clips.flatMap((clip) => [clip.start, clip.start + clip.duration]);
-    splits = detectSceneChanges(analysis.frames).filter((split) => edges.every((edge) => Math.abs(edge - split.at) >= CUT_RULES.minPiece));
+    const dense = analysis.denseFrames ?? [];
+    splits = detectSceneChanges(analysis.frames)
+      .map((split) => (split.from === undefined ? split : refineSceneChange(split, dense.filter((frame) => frame.t >= split.from! - 1e-6 && frame.t <= split.at + 1e-6))))
+      .filter((split) => edges.every((edge) => Math.abs(edge - split.at) >= CUT_RULES.minPiece));
     if (splits.length === 0) notes.push("Mudança de cena: nenhuma troca brusca dentro dos clipes.");
   }
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { frameHistogram, sceneSampleTimes, type AutoCutsAnalysis, type AutoCutsOptions, type SceneFrame } from "@/lib/factory/cuts";
+import { detectSceneChanges, frameHistogram, sceneSampleTimes, type AutoCutsAnalysis, type AutoCutsOptions, type SceneFrame } from "@/lib/factory/cuts";
 import { frameEnergy } from "@/lib/scene/audio-energy";
-import type { SceneDocument } from "@/lib/scene/types";
+import type { SceneDocument, VideoClip } from "@/lib/scene/types";
 import { clipAssetIds } from "@/lib/scene/video";
 import { fetchSignedUrls } from "../scene-editor/export";
 import { mixTimelineAudio, openClipInputs } from "./audio-mix";
@@ -10,6 +10,42 @@ import { ASR_SAMPLE_RATE } from "./auto-captions";
 
 /** Lado do quadro reduzido para o histograma de cor (32×32 = 1024 pixels por quadro). */
 const SCENE_SIDE = 32;
+/** Quadros por segundo no refinamento de cada troca de cena (quadro exato em vídeo de 30 fps). */
+const REFINE_FPS = 30;
+
+type Mediabunny = typeof import("mediabunny");
+type MbInput = InstanceType<Mediabunny["Input"]>;
+
+/** Histogramas dos quadros de um clipe nos instantes pedidos (arquivo → linha do tempo). */
+async function sampleFrames(
+  mb: Mediabunny,
+  input: MbInput,
+  clip: VideoClip,
+  times: readonly { source: number; timeline: number }[],
+  signal: AbortSignal | undefined,
+  onFrame?: () => void,
+): Promise<SceneFrame[]> {
+  const track = await input.getPrimaryVideoTrack();
+  if (!track || !(await track.canDecode()) || times.length === 0) return [];
+  const sink = new mb.CanvasSink(track, { width: SCENE_SIDE, height: SCENE_SIDE, fit: "fill", poolSize: 1 });
+  const frames: SceneFrame[] = [];
+  let index = 0;
+  for await (const wrapped of sink.canvasesAtTimestamps(times.map((time) => time.source))) {
+    if (signal?.aborted) throw new DOMException("Cancelado", "AbortError");
+    const time = times[index];
+    index += 1;
+    onFrame?.();
+    if (!wrapped || !time) continue;
+    const context = wrapped.canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+    if (!context) continue;
+    const pixels = context.getImageData(0, 0, wrapped.canvas.width, wrapped.canvas.height).data;
+    // Tempo do quadro de fato decodificado (o último que começa até o instante pedido): a troca
+    // de cena cai no começo exato do primeiro quadro da cena nova.
+    const t = Math.round(Math.max(clip.start, clip.start + (wrapped.timestamp - clip.in)) * 1000) / 1000;
+    frames.push({ t: Number.isFinite(t) ? t : time.timeline, clipId: clip.id, histogram: frameHistogram(pixels) });
+  }
+  return frames;
+}
 
 export type AutoCutsProgress = { stage: "áudio" | "quadros"; ratio: number };
 
@@ -47,34 +83,36 @@ export async function analyzeTimeline(
     }
 
     const frames: SceneFrame[] = [];
+    const denseFrames: SceneFrame[] = [];
     if (options.scenes) {
       const total = timeline.clips.reduce((sum, clip) => sum + sceneSampleTimes(clip).length, 0);
       let done = 0;
       onProgress({ stage: "quadros", ratio: 0 });
       for (const clip of timeline.clips) {
-        const track = await inputs.get(clip.assetId)!.getPrimaryVideoTrack();
-        const times = sceneSampleTimes(clip);
-        if (!track || !(await track.canDecode())) {
-          done += times.length;
-          continue;
-        }
-        const sink = new mb.CanvasSink(track, { width: SCENE_SIDE, height: SCENE_SIDE, fit: "fill", poolSize: 1 });
-        let index = 0;
-        for await (const wrapped of sink.canvasesAtTimestamps(times.map((time) => time.source))) {
-          if (signal?.aborted) throw new DOMException("Cancelado", "AbortError");
-          const time = times[index];
-          index += 1;
+        const sampled = await sampleFrames(mb, inputs.get(clip.assetId)!, clip, sceneSampleTimes(clip), signal, () => {
           done += 1;
-          if (!wrapped || !time) continue;
-          const context = wrapped.canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-          if (!context) continue;
-          const pixels = context.getImageData(0, 0, wrapped.canvas.width, wrapped.canvas.height).data;
-          frames.push({ t: time.timeline, clipId: clip.id, histogram: frameHistogram(pixels) });
           if (done % 20 === 0) onProgress({ stage: "quadros", ratio: done / Math.max(1, total) });
+        });
+        frames.push(...sampled);
+      }
+      // Cada troca achada a 4 quadros/s é refinada a 30 quadros/s entre o quadro anterior e o detectado.
+      for (const split of detectSceneChanges(frames)) {
+        const clip = timeline.clips.find((item) => split.at >= item.start && split.at < item.start + item.duration);
+        if (!clip || split.from === undefined) continue;
+        const times: { source: number; timeline: number }[] = [];
+        for (let t = split.from; t <= split.at + 1e-6; t += 1 / REFINE_FPS) {
+          const at = Math.min(t, split.at);
+          times.push({ source: Math.round((clip.in + (at - clip.start)) * 1000) / 1000, timeline: Math.round(at * 1000) / 1000 });
         }
+        denseFrames.push(...(await sampleFrames(mb, inputs.get(clip.assetId)!, clip, times, signal)));
       }
     }
-    return { energy, frames, options };
+    const mutedClipIds: string[] = [];
+    for (const clip of timeline.clips) {
+      const track = await inputs.get(clip.assetId)!.getPrimaryAudioTrack();
+      if ((clip.volume ?? 1) === 0 || !track || !(await track.canDecode())) mutedClipIds.push(clip.id);
+    }
+    return { energy, frames, denseFrames, options, mutedClipIds };
   } finally {
     for (const input of inputs.values()) input.dispose();
   }

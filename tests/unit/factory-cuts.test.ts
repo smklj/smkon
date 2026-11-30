@@ -12,6 +12,7 @@ import {
   histogramDistance,
   mergeIntervals,
   planAutoCuts,
+  refineSceneChange,
   sceneSampleTimes,
   silenceLevels,
   type CutRange,
@@ -125,9 +126,19 @@ test("detectRetakes: repetição de efeito sem hesitação não é retake (caso 
   // Palavras e tempos da transcrição real (Whisper Base) de "...can do for you, ask what you can do for your country".
   const speech = [w("can", 9.2, 9.42), w("do", 9.42, 9.66), w("for", 9.66, 9.92), w("you,", 9.92, 10.56), w("ask", 11.08, 11.34), w("what", 11.34, 11.62), w("you", 11.62, 11.92), w("can", 11.92, 12.16), w("do", 12.16, 12.38), w("for", 12.38, 12.56), w("your", 12.56, 12.94), w("country.", 12.94, 13)];
   assert.deepEqual(detectRetakes(speech), []);
-  // Recomeço depois de vírgula (sem pausa medida) conta como hesitação.
+  // Vírgula sozinha não é hesitação; reticências são.
   const comma = [w("esse", 0, 0.3), w("fone", 0.3, 0.6), w("é,", 0.6, 0.9), w("esse", 0.9, 1.2), w("fone", 1.2, 1.5), w("é", 1.5, 1.8), w("ótimo", 1.8, 2.1)];
-  assert.equal(detectRetakes(comma).length, 1);
+  assert.deepEqual(detectRetakes(comma), []);
+  const dots = comma.map((word, index) => (index === 2 ? { ...word, text: "é…" } : word));
+  assert.equal(detectRetakes(dots).length, 1);
+});
+
+test("detectRetakes: frase repetida inteira e fechada é ênfase, mesmo com pausa", () => {
+  // "Corre que acaba, corre que acaba! Link na bio." (achado da revisão independente)
+  const emphasis = [w("Corre", 0, 0.3), w("que", 0.3, 0.5), w("acaba,", 0.5, 0.9), w("corre", 1.3, 1.6), w("que", 1.6, 1.8), w("acaba!", 1.8, 2.2), w("Link", 2.4, 2.6), w("na", 2.6, 2.7), w("bio.", 2.7, 3)];
+  assert.deepEqual(detectRetakes(emphasis), []);
+  // Repetição no fim da fala também fica (não há recomeço que continue).
+  assert.deepEqual(detectRetakes([...phrase("link na bio", 0), ...phrase("link na bio", 1.3)]), []);
 });
 
 test("captionsMatchAudio: legenda do roteiro espalhada sobre silêncio não serve para retakes", () => {
@@ -251,6 +262,70 @@ test("applyCuts: pedaço curto entre cortes sai junto; buraco entre clipes fecha
   assert.equal(split.doc.video!.duration, 10.5);
   assert.deepEqual(split.splits.map((item) => item.at), [2.5], "6,1 s fica a menos de 0,25 s da borda do clipe");
   assert.deepEqual(split.doc.video!.captions, base.video!.captions);
+});
+
+test("applyCuts: clipe original curto, longe dos cortes, fica (achado da revisão independente)", () => {
+  const base = reels();
+  const three = parseSceneDocument({
+    ...base,
+    video: {
+      ...base.video!,
+      duration: 9.2,
+      clips: [
+        { id: "clipe", assetId: A, start: 0, in: 0, duration: 5 },
+        { id: "curto", assetId: B, start: 5, in: 0, duration: 0.2 },
+        { id: "final", assetId: B, start: 5.2, in: 1, duration: 4 },
+      ],
+      captions: undefined,
+    },
+    template: undefined,
+    pages: [{ id: "video", layers: [] }],
+  });
+  const result = applyCuts(three, [cut(1, 2)]);
+  assert.deepEqual(result.doc.video!.clips.map((clip) => [clip.id, clip.duration]), [
+    ["clipe", 1],
+    ["clipe-2", 3],
+    ["curto", 0.2],
+    ["final", 4],
+  ]);
+  assert.doesNotMatch(result.notes.join(" "), /pedaço/);
+});
+
+test("planAutoCuts: clipe sem áudio (B-roll) ou com volume 0 nunca é cortado por silêncio (achado da revisão independente)", () => {
+  const base = reels();
+  // Clipe A com fala até 5,6 s; clipe B (6–10,5 s) mudo: silêncio digital no áudio mixado.
+  const e = energy(10.5, [[0, 5.6, -15], [6, 10.5, -100]]);
+  const options = { silences: true, retakes: false, scenes: false };
+  const plan = planAutoCuts(base, { energy: e, frames: [], options, mutedClipIds: ["clipe-2"] });
+  assert.deepEqual(plan.cuts.map((item) => [item.start, item.end]), [[5.75, 6]]);
+  assert.equal(plan.doc!.video!.clips.length, 2);
+  assert.equal(plan.doc!.video!.clips[1].duration, 4.5);
+  assert.match(plan.notes.join(" "), /1 clipe\(s\) sem áudio \(ou com volume 0\) ficam fora/);
+  // Volume 0 no documento já basta (sem a lista do navegador).
+  const quiet = parseSceneDocument({ ...base, video: { ...base.video!, clips: [base.video!.clips[0], { ...base.video!.clips[1], volume: 0 }] } });
+  assert.equal(planAutoCuts(quiet, { energy: e, frames: [], options }).doc!.video!.clips.at(-1)!.duration, 4.5);
+});
+
+test("refineSceneChange: quadros a 30/s acham a troca exata entre duas amostras", () => {
+  const dark = frameHistogram(solid(10, 10, 10));
+  const light = frameHistogram(solid(240, 240, 240));
+  const split = { at: 8, score: 1, from: 7.75 };
+  const dense: SceneFrame[] = [];
+  for (let i = 0; i <= 7; i += 1) {
+    const t = Math.round((7.75 + i / 30) * 1000) / 1000;
+    dense.push({ t, clipId: "a", histogram: t >= 7.9 ? light : dark });
+  }
+  assert.equal(refineSceneChange(split, dense).at, 7.917);
+  // Transição suave (nenhum par passa do limiar): fica o ponto original.
+  assert.equal(refineSceneChange(split, [{ t: 7.75, clipId: "a", histogram: dark }, { t: 7.8, clipId: "a", histogram: dark }]).at, 8);
+  // No plano, os quadros densos refinam a divisão.
+  const frames: SceneFrame[] = [
+    { t: 7.5, clipId: "clipe-2", histogram: dark },
+    { t: 7.75, clipId: "clipe-2", histogram: dark },
+    { t: 8, clipId: "clipe-2", histogram: light },
+  ];
+  const plan = planAutoCuts(reels(), { energy: null, frames, denseFrames: dense.map((frame) => ({ ...frame, clipId: "clipe-2" })), options: { silences: false, retakes: false, scenes: true } });
+  assert.deepEqual(plan.splits.map((item) => item.at), [7.917]);
 });
 
 test("applyCuts: respeita 40 clipes (sai o menor corte) e recusa vídeo com menos de 1 s", () => {

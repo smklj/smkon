@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AutoCutsOptions, CutReason } from "@/lib/factory/cuts";
 import { ASSIST_ACTIONS, proposeAdjustment, type AssistProposal } from "@/lib/scene/assist";
 import type { SceneDocument } from "@/lib/scene/types";
@@ -35,6 +35,9 @@ export function AutoCutsPanel({ doc, canBrand, onSeek, onApply }: Props) {
   // A peça mudou depois da proposta (edição à mão, desfazer): a proposta deixa de valer.
   const stale = state !== null && state.base !== doc;
 
+  // Fechar o editor no meio da análise para o download e a decodificação.
+  useEffect(() => () => abort.current?.abort(), []);
+
   async function propose() {
     if (running.current) return;
     if (!options.silences && !options.retakes && !options.scenes) return setError("Escolha ao menos uma regra.");
@@ -61,7 +64,11 @@ export function AutoCutsPanel({ doc, canBrand, onSeek, onApply }: Props) {
   const errors = proposal?.checks.filter((check) => check.severity === "error") ?? [];
   const warnings = proposal?.checks.filter((check) => check.severity === "warning") ?? [];
   const segments = proposal?.segments;
-  const toggle = (key: keyof AutoCutsOptions) => (event: { target: { checked: boolean } }) => setOptions((current) => ({ ...current, [key]: event.target.checked }));
+  // Trocar as regras descarta a proposta montada com as regras antigas.
+  const toggle = (key: keyof AutoCutsOptions) => (event: { target: { checked: boolean } }) => {
+    setOptions((current) => ({ ...current, [key]: event.target.checked }));
+    setState(null);
+  };
 
   return (
     <section className="scene-panel scene-assist" aria-label="Cortes automáticos" data-testid="auto-cuts">
@@ -106,11 +113,12 @@ export function AutoCutsPanel({ doc, canBrand, onSeek, onApply }: Props) {
         </p>
       )}
 
+      <div aria-live="polite">
       {proposal && (
-        <div className="scene-assist-proposal" data-testid="auto-cuts-proposal" aria-live="polite">
+        <div className="scene-assist-proposal" data-testid="auto-cuts-proposal">
           <p className="scene-assist-title">{proposal.title}</p>
-          {proposal.notes.map((note) => (
-            <p key={note} className="scene-assist-note">
+          {proposal.notes.map((note, index) => (
+            <p key={`${index}-${note}`} className="scene-assist-note">
               {note}
             </p>
           ))}
@@ -119,9 +127,9 @@ export function AutoCutsPanel({ doc, canBrand, onSeek, onApply }: Props) {
             <>
               <p className="scene-assist-sub">Trechos ({segments.cuts.length + segments.splits.length}) · clique para ouvir na versão atual</p>
               <ul className="scene-assist-changes auto-cuts-segments" aria-label="Trechos da proposta">
-                {segments.cuts.map((cut) => (
-                  <li key={`${cut.reason}-${cut.start}`}>
-                    <button type="button" className="auto-cuts-segment" onClick={() => onSeek(Math.max(0, cut.start - 0.5))} disabled={stale}>
+                {segments.cuts.map((cut, index) => (
+                  <li key={`corte-${index}-${cut.start}`}>
+                    <button type="button" className="auto-cuts-segment" onClick={() => !stale && onSeek(Math.max(0, cut.start - 0.5))} aria-disabled={stale}>
                       <span className={`auto-cuts-tag ${cut.reason}`}>{REASON_LABEL[cut.reason]}</span>
                       <span>
                         {fmt(cut.start)} a {fmt(cut.end)} sai
@@ -130,9 +138,9 @@ export function AutoCutsPanel({ doc, canBrand, onSeek, onApply }: Props) {
                     {cut.label && <span className="auto-cuts-detail">{cut.label}</span>}
                   </li>
                 ))}
-                {segments.splits.map((split) => (
-                  <li key={`cena-${split.at}`}>
-                    <button type="button" className="auto-cuts-segment" onClick={() => onSeek(Math.max(0, split.at - 0.5))} disabled={stale}>
+                {segments.splits.map((split, index) => (
+                  <li key={`cena-${index}-${split.at}`}>
+                    <button type="button" className="auto-cuts-segment" onClick={() => !stale && onSeek(Math.max(0, split.at - 0.5))} aria-disabled={stale}>
                       <span className="auto-cuts-tag scene">Cena</span>
                       <span>clipe dividido em {fmt(split.at)}</span>
                     </button>
@@ -191,6 +199,7 @@ export function AutoCutsPanel({ doc, canBrand, onSeek, onApply }: Props) {
           {stale && <p className="scene-assist-note">O vídeo mudou depois desta proposta: proponha de novo.</p>}
         </div>
       )}
+      </div>
     </section>
   );
 }
