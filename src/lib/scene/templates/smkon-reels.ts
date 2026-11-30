@@ -289,8 +289,6 @@ export function reelsDuration(sources: readonly SourceClip[]): number {
  */
 export function reelsToScene(params: ReelsParams, sources: readonly SourceClip[], script = "", extras: ReelsExtras = {}): SceneDocument {
   if (sources.length === 0) throw new ValidationError("Escolha ao menos um vídeo da biblioteca.");
-  if (params.price) parseReelsPrice(params.price);
-  const { width, height } = SCENE_FORMATS[params.aspectRatio];
   const clips: VideoClip[] = [];
   let cursor = 0;
   for (const [index, source] of sources.entries()) {
@@ -301,7 +299,18 @@ export function reelsToScene(params: ReelsParams, sources: readonly SourceClip[]
     clips.push({ id: index === 0 ? "clipe" : `clipe-${index + 1}`, assetId: source.assetId, start: Math.round(cursor * 1000) / 1000, in: 0, duration });
     cursor += duration;
   }
-  const duration = reelsDuration(sources);
+  return reelsSceneFromClips(params, clips, reelsDuration(sources), script, extras);
+}
+
+/**
+ * Vídeo do template com clipes já cortados (montagem automática, Fábrica R5): a mesma camada
+ * da marca (logo travado, gancho, chamada, preço ligado) e a mesma legenda de `reelsToScene`.
+ * Os clipes precisam caber em `duration`; o documento passa pela validação de sempre.
+ */
+export function reelsSceneFromClips(params: ReelsParams, clips: readonly VideoClip[], duration: number, script = "", extras: ReelsExtras = {}): SceneDocument {
+  if (clips.length === 0) throw new ValidationError("Escolha ao menos um vídeo da biblioteca.");
+  if (params.price) parseReelsPrice(params.price);
+  const { width, height } = SCENE_FORMATS[params.aspectRatio];
   const words = extras.captions ? extras.captions.filter((word) => word.start < duration).map((word) => ({ ...word, end: Math.min(word.end, duration) })) : captionsFromScript(script, 0, duration);
   const templateParams: JsonObject = { ...params, ...(params.price ? { price: { ...params.price } } : {}) };
   return parseSceneDocument({

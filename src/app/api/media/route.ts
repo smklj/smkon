@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { listMedia } from "@/lib/media/repository";
-import { licenseStatus, todayInBrazil } from "@/lib/media/types";
+import { licenseStatus, licenseValidUntil, todayInBrazil } from "@/lib/media/types";
 import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/service";
 
@@ -30,13 +30,18 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         nextCursor: media.nextCursor,
-        items: media.items.map((asset) => ({
-          id: asset.id,
-          name: asset.original_name,
-          kind: asset.kind,
-          licenseStatus: licenseStatus(asset.licenses, today),
-          ...(signUrls ? { mimeType: asset.mime_type, url: asset.signedUrl } : {}),
-        })),
+        items: media.items.map((asset) => {
+          const status = licenseStatus(asset.licenses, today);
+          return {
+            id: asset.id,
+            name: asset.original_name,
+            kind: asset.kind,
+            licenseStatus: status,
+            // Último dia da licença válida (null = sem prazo): a Fábrica R5 confere o dia da publicação.
+            ...(status === "valid" ? { licenseUntil: licenseValidUntil(asset.licenses, today) } : {}),
+            ...(signUrls ? { mimeType: asset.mime_type, url: asset.signedUrl } : {}),
+          };
+        }),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

@@ -449,6 +449,18 @@
 .factory-beat-time { font-variant-numeric: tabular-nums; color: var(--muted); }
 .factory-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px; color: var(--warn); }
 
+/* ---------- Fábrica R5: montagem automática ---------- */
+.factory-assembly {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.factory-assembly legend { padding: 0; float: left; width: 100%; }
+
 /* ---------- Fábrica R3: legenda automática ---------- */
 .scene-subpanel {
   display: grid;
