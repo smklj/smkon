@@ -827,6 +827,112 @@ export type Database = {
           },
         ]
       }
+      content_renders: {
+        Row: {
+          attempts: number
+          audio_codec: string | null
+          claimed_at: string | null
+          content_hash: string
+          content_item_id: string
+          content_version_id: string
+          duration_seconds: number | null
+          error_code: string | null
+          error_detail: string | null
+          finished_at: string | null
+          frames: number | null
+          height: number | null
+          id: string
+          organization_id: string
+          render_ms: number | null
+          requested_at: string
+          requested_by: string
+          sha256: string | null
+          size_bytes: number | null
+          status: string
+          storage_path: string | null
+          version: number
+          video_codec: string | null
+          width: number | null
+          worker: string | null
+        }
+        Insert: {
+          attempts?: number
+          audio_codec?: string | null
+          claimed_at?: string | null
+          content_hash: string
+          content_item_id: string
+          content_version_id: string
+          duration_seconds?: number | null
+          error_code?: string | null
+          error_detail?: string | null
+          finished_at?: string | null
+          frames?: number | null
+          height?: number | null
+          id?: string
+          organization_id: string
+          render_ms?: number | null
+          requested_at?: string
+          requested_by: string
+          sha256?: string | null
+          size_bytes?: number | null
+          status?: string
+          storage_path?: string | null
+          version: number
+          video_codec?: string | null
+          width?: number | null
+          worker?: string | null
+        }
+        Update: {
+          attempts?: number
+          audio_codec?: string | null
+          claimed_at?: string | null
+          content_hash?: string
+          content_item_id?: string
+          content_version_id?: string
+          duration_seconds?: number | null
+          error_code?: string | null
+          error_detail?: string | null
+          finished_at?: string | null
+          frames?: number | null
+          height?: number | null
+          id?: string
+          organization_id?: string
+          render_ms?: number | null
+          requested_at?: string
+          requested_by?: string
+          sha256?: string | null
+          size_bytes?: number | null
+          status?: string
+          storage_path?: string | null
+          version?: number
+          video_codec?: string | null
+          width?: number | null
+          worker?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "content_renders_content_item_id_fkey"
+            columns: ["content_item_id"]
+            isOneToOne: false
+            referencedRelation: "content_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_renders_content_version_id_fkey"
+            columns: ["content_version_id"]
+            isOneToOne: false
+            referencedRelation: "content_versions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "content_renders_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       content_versions: {
         Row: {
           content_hash: string
@@ -2575,6 +2681,34 @@ export type Database = {
       content_canonical_hash: {
         Args: { item: Database["public"]["Tables"]["content_items"]["Row"] }
         Returns: string
+      }
+      request_content_render: {
+        Args: { p_content_item_id: string; p_expected_hash: string }
+        Returns: Database["public"]["Tables"]["content_renders"]["Row"]
+      }
+      cancel_content_render: {
+        Args: { p_render_id: string }
+        Returns: Database["public"]["Tables"]["content_renders"]["Row"]
+      }
+      claim_content_render: {
+        Args: { p_lease_seconds?: number; p_worker: string }
+        Returns: {
+          attempts: number
+          content_hash: string
+          content_item_id: string
+          organization_id: string
+          render_id: string
+          scene: Json
+          version: number
+        }[]
+      }
+      complete_content_render: {
+        Args: { p_render_id: string; p_result: Json; p_worker: string }
+        Returns: Database["public"]["Tables"]["content_renders"]["Row"]
+      }
+      fail_content_render: {
+        Args: { p_code: string; p_detail: string; p_render_id: string; p_retry?: boolean; p_worker: string }
+        Returns: Database["public"]["Tables"]["content_renders"]["Row"]
       }
       archive_creator_reference: {
         Args: { p_reference_id: string }

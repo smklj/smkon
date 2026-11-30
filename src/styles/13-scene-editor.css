@@ -512,3 +512,31 @@
 .auto-cuts-tag.retake { border-color: var(--danger); color: var(--danger); }
 .auto-cuts-tag.scene { border-color: var(--ok); color: var(--ok); }
 .auto-cuts-detail { padding-left: 66px; font-size: 10px; color: var(--muted); }
+
+/* Render no servidor (Fábrica R6) */
+.server-render {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.server-render-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.server-render-head h3 { margin: 0 0 2px; font-size: 13px; color: var(--text); }
+.server-render-head p { margin: 0; }
+.server-render-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--text-2); }
+.server-render-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.server-render-status {
+  flex: none;
+  min-width: 92px;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 10px;
+  text-align: center;
+  color: var(--text);
+}
+.server-render-list li[data-status="done"] .server-render-status { border-color: var(--ok); color: var(--ok); }
+.server-render-list li[data-status="failed"] .server-render-status { border-color: var(--danger); color: var(--danger); }
+.server-render-list li[data-status="rendering"] .server-render-status { border-color: var(--warn); color: var(--warn); }

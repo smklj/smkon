@@ -1,0 +1,120 @@
+name: Render sem pessoa
+
+# Fábrica de Reels R6: gera os MP4 pedidos em content_renders (botão "Renderizar no servidor" do
+# editor de vídeo) com o mesmo motor da exportação do navegador (WebCodecs + Mediabunny), em
+# Chromium headless, e envia ao bucket privado content-renders. Nada é publicado aqui.
+#
+# Custo: repositório público → runners padrão do GitHub Actions são gratuitos e sem limite de
+# minutos (docs.github.com/en/billing/concepts/product-billing/github-actions). Sem pedido na
+# fila, o job termina na checagem (sem instalar nada).
+#
+# Segredo por ambiente (Settings → Environments → render-staging | render-production):
+#   SUPABASE_SECRET_KEY  chave service_role do projeto (nunca no código).
+# Recomendado: restringir os dois ambientes à branch main (Deployment branches).
+# Sem o segredo, o job só avisa e termina verde.
+
+on:
+  schedule:
+    # A cada 30 min (UTC). Agendamento do GitHub só roda na branch padrão (main).
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Ambiente"
+        type: choice
+        options: [staging, production]
+        default: staging
+        required: true
+      max_jobs:
+        description: "Máximo de pedidos nesta execução (1 a 20)"
+        type: string
+        default: "5"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render · ${{ matrix.environment }}
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.environment)) || fromJSON('["staging","production"]') }}
+    runs-on: ubuntu-24.04
+    environment: render-${{ matrix.environment }}
+    timeout-minutes: 45
+    concurrency:
+      # Um worker por ambiente; a reserva no banco (FOR UPDATE SKIP LOCKED) já evita render duplo.
+      group: render-${{ matrix.environment }}
+      cancel-in-progress: false
+    env:
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      TARGET_ENV: ${{ matrix.environment }}
+    steps:
+      - name: Configuração e fila
+        id: queue
+        run: |
+          case "$TARGET_ENV" in
+            staging) REF=xoyasrizivadxnpmzzno ;;
+            production) REF=hpplboyysmfcjsnjrdmw ;;
+            *) echo "Ambiente inválido" >&2; exit 1 ;;
+          esac
+          echo "SUPABASE_URL=https://$REF.supabase.co" >> "$GITHUB_ENV"
+          if [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "::notice::Render em $TARGET_ENV não configurado: falta o segredo SUPABASE_SECRET_KEY no ambiente render-$TARGET_ENV."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          STALE="$(date -u -d '-30 min' +%Y-%m-%dT%H:%M:%SZ)"
+          STATUS=$(curl -sS -o queue.json -w '%{http_code}' --get \
+            -H "apikey: $SUPABASE_SECRET_KEY" \
+            --data-urlencode "select=id" \
+            --data-urlencode "or=(status.eq.queued,and(status.eq.rendering,claimed_at.lt.$STALE))" \
+            --data-urlencode "limit=1" \
+            "https://$REF.supabase.co/rest/v1/content_renders")
+          if [ "$STATUS" != "200" ]; then
+            echo "::error::Não foi possível ler a fila de render em $TARGET_ENV (HTTP $STATUS). A migration content_renders foi aplicada?"
+            exit 1
+          fi
+          if [ "$(cat queue.json)" = "[]" ]; then
+            echo "Fila vazia em $TARGET_ENV."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          fi
+          rm -f queue.json
+
+      - name: Checkout
+        if: steps.queue.outputs.pending == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        if: steps.queue.outputs.pending == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dependências, Chromium e fontes da marca
+        if: steps.queue.outputs.pending == 'true'
+        run: |
+          npm ci
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+          # Fontes da camada de cima (licença OFL). Sem elas o texto cai na sans do sistema.
+          sudo apt-get install -y --no-install-recommends fonts-inter >/dev/null || echo "::warning::fonts-inter não instalada"
+          mkdir -p ~/.local/share/fonts
+          curl -fsSL -o ~/.local/share/fonts/Sora.ttf "https://github.com/google/fonts/raw/main/ofl/sora/Sora%5Bwght%5D.ttf" \
+            || echo "::warning::fonte Sora não baixada; o render usa a fonte de reserva"
+          fc-cache -f >/dev/null || true
+
+      - name: Renderizar
+        if: steps.queue.outputs.pending == 'true'
+        env:
+          RENDER_MAX_JOBS: ${{ inputs.max_jobs || '5' }}
+          RENDER_BUDGET_SECONDS: "1800"
+        run: node scripts/render/worker.ts

@@ -108,6 +108,12 @@ const DB_BUSINESS_ERRORS: Record<string, { status: number; message: string }> = 
   reference_not_found: { status: 404, message: "Referência não encontrada." },
   reference_archived: { status: 409, message: "Esta referência foi arquivada e não muda mais." },
   reference_immutable: { status: 409, message: "O link e os dados lidos da plataforma não mudam. Arquive e salve de novo." },
+  stale_version: { status: 409, message: "O vídeo mudou desde que foi aberto. Salve ou recarregue a versão atual antes de renderizar." },
+  invalid_hash: { status: 400, message: "Versão inválida." },
+  not_a_video: { status: 400, message: "Só peças de vídeo têm render no servidor." },
+  version_snapshot_missing: { status: 409, message: "A versão salva não foi encontrada no histórico. Salve o vídeo de novo." },
+  render_quota: { status: 429, message: "Limite de 30 renders por workspace em 24 horas atingido." },
+  render_not_queued: { status: 409, message: "Este render já começou ou terminou e não pode ser cancelado." },
   reference_limit_reached: { status: 429, message: "Limite de referências atingido (60 por hora ou 2000 ativas). Tente mais tarde ou arquive as antigas." },
 };
 
