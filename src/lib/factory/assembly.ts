@@ -44,6 +44,8 @@ export const EDGE_TRIM_SECONDS = 0.3;
 export const EDGE_TRIM_MIN_SOURCE = 2;
 /** Salto na gravação quando o mesmo arquivo segue em outra tomada. */
 export const JUMP_SECONDS = 1;
+/** Nome com menos palavras significativas que isso só é achado pelo código do produto. */
+export const MIN_NAME_TOKENS = 3;
 /** Vídeos do produto usados numa montagem. */
 export const MAX_POOL = 8;
 
@@ -93,8 +95,9 @@ function tokens(text: string): string[] {
 }
 
 /**
- * Palavras do nome do produto que precisam estar no nome do arquivo: até as 4 primeiras
- * significativas (3+ letras, ou 2+ com número; sem "para", "com", "kit"...).
+ * Palavras do nome do produto que precisam estar no nome do arquivo: TODAS as significativas
+ * (3+ letras, ou 2+ com número; sem "para", "com", "kit"...). Volume, cor e modelo contam:
+ * "250ml" não aceita o arquivo do "500ml".
  */
 export function productNameTokens(name: string): string[] {
   const out: string[] = [];
@@ -102,7 +105,6 @@ export function productNameTokens(name: string): string[] {
     const significant = /\d/.test(token) ? token.length >= 2 : token.length >= 3;
     if (!significant || STOPWORDS.has(token) || out.includes(token)) continue;
     out.push(token);
-    if (out.length === 4) break;
   }
   return out;
 }
@@ -115,10 +117,33 @@ export function matchProductFile(fileName: string, product: { id: string; name: 
   const code = productCode(product.id);
   if (code.length === 8 && compact.includes(code)) return "código do produto no nome do arquivo";
   const wanted = productNameTokens(product.name);
-  if (wanted.length === 0) return null;
-  // Palavra inteira; com 4+ letras vale também colada a outra ("airfryer" tem "fryer").
-  const has = (token: string) => fileTokens.includes(token) || (token.length >= 4 && compact.includes(token));
-  return wanted.every(has) ? `nome do arquivo tem ${wanted.map((token) => `"${token}"`).join(", ")}` : null;
+  // Nome curto (até 2 palavras: "iPhone 15", "Copo Térmico") aceita variantes maiores de outro
+  // produto ("iphone-15-pro-max"): só o código identifica.
+  if (wanted.length < MIN_NAME_TOKENS) return null;
+  // Palavra inteira (nunca dentro de outra: "mesa" não é "mesada"), ou palavras seguidas do
+  // nome coladas num pedaço do arquivo ("airfryer" = "air" + "fryer").
+  const joined = new Set<string>();
+  for (let i = 0; i < wanted.length; i += 1) {
+    let acc = wanted[i];
+    for (let j = i + 1; j < wanted.length; j += 1) {
+      acc += wanted[j];
+      joined.add(acc);
+    }
+  }
+  const covered = new Set<string>();
+  for (const token of fileTokens) {
+    if (wanted.includes(token)) covered.add(token);
+    else if (joined.has(token)) {
+      for (let i = 0; i < wanted.length; i += 1) {
+        let acc = "";
+        for (let j = i; j < wanted.length && acc.length < token.length; j += 1) {
+          acc += wanted[j];
+          if (acc === token) for (let k = i; k <= j; k += 1) covered.add(wanted[k]);
+        }
+      }
+    }
+  }
+  return wanted.every((token) => covered.has(token)) ? `nome do arquivo tem ${wanted.map((token) => `"${token}"`).join(", ")}` : null;
 }
 
 const LICENSE_REASON: Record<Exclude<LicenseStatus, "valid">, string> = {
@@ -177,7 +202,7 @@ export function selectProductMedia<T extends LibraryVideo>(input: {
     const words = productNameTokens(input.product.name);
     notes.push(
       `Nenhum vídeo licenciado deste produto na biblioteca. Ponha no nome do arquivo o código ${productCode(input.product.id)}` +
-        (words.length ? ` ou as palavras ${words.map((token) => `"${token}"`).join(", ")}` : "") +
+        (words.length >= MIN_NAME_TOKENS ? ` ou todas as palavras ${words.map((token) => `"${token}"`).join(", ")}` : "") +
         ", ou escolha os vídeos à mão.",
     );
   }
@@ -204,6 +229,7 @@ export type AssemblyOptions = {
   clipAudio?: ClipAudio;
   /** Dados dos vínculos (preço): com eles, o Verifier confere valores e a regra dos 7 dias. */
   bindingData?: BindingData;
+  /** Relógio do Verifier; padrão: meio-dia (Brasília) do dia da publicação do roteiro. */
   now?: Date;
 };
 
@@ -241,9 +267,11 @@ export function usableRange(duration: number): { first: number; last: number } {
 /** Divide cada trecho do roteiro em tomadas de até `maxF` quadros, de tamanhos iguais. */
 export function shotGrid(beats: readonly TimedBeat[], durationF: number, maxF: number): GridSlot[] {
   const grid: GridSlot[] = [];
+  // Cobre [0, D) inteiro: um trecho vai até o começo do seguinte. Quando o meio não coube
+  // (vídeo de 6 a ~7,5 s), o buraco entre gancho e chamada fica com o gancho.
   beats.forEach((beat, index) => {
-    const startF = Math.round(beat.start * FPS);
-    const endF = index === beats.length - 1 ? durationF : Math.min(durationF, Math.round(beat.end * FPS));
+    const startF = index === 0 ? 0 : Math.round(beat.start * FPS);
+    const endF = index === beats.length - 1 ? durationF : Math.min(durationF, Math.round(beats[index + 1].start * FPS));
     const lengthF = endF - startF;
     if (lengthF <= 0) return;
     const count = Math.max(1, Math.ceil(lengthF / maxF));
@@ -262,8 +290,8 @@ export function shotGrid(beats: readonly TimedBeat[], durationF: number, maxF: n
  * Preenche as tomadas com os arquivos: o menos usado primeiro (empate: a ordem da lista),
  * sem repetir trecho enquanto houver trecho novo. Regras, nesta ordem:
  *   1. outro arquivo, nunca o da tomada anterior, se algum tiver trecho do tamanho;
- *   2. senão, a sobra de outro arquivo, e o resto da tomada fica para o próximo (os dois
- *      pedaços com ao menos 1 s);
+ *   2. senão, a sobra (≥ 1 s) de outro arquivo, inteira se o resto da tomada ainda tiver
+ *      0,5 s, e o resto fica para o próximo;
  *   3. senão, o mesmo arquivo de novo, pulando até 1 s da gravação (mínimo 0,2 s) com o trecho
  *      que sobra além do necessário (o salto marca a troca; sem ele, vira um clipe contínuo);
  *   4. acabou o trecho novo (só sobras menores que 0,5 s): recomeça o arquivo mais longo.
@@ -286,7 +314,8 @@ export function fillShots(grid: readonly GridSlot[], sources: Source[], notes: s
     if (!source) {
       // Dividir a tomada só vale se os dois pedaços tiverem ao menos 1 s (senão é um pisca).
       const leftover = others.filter((item) => room(item) >= SPLIT_MIN_FRAMES).sort((a, b) => room(b) - room(a) || a.order - b.order)[0];
-      const piece = leftover ? Math.min(room(leftover), slot.lengthF - SPLIT_MIN_FRAMES) : 0;
+      // Usa a sobra inteira quando o resto ainda é uma tomada (≥ 0,5 s): não deixa farelo no arquivo.
+      const piece = !leftover ? 0 : slot.lengthF - room(leftover) >= MIN_FRAMES ? room(leftover) : slot.lengthF - SPLIT_MIN_FRAMES;
       if (leftover && piece >= SPLIT_MIN_FRAMES) {
         source = leftover;
         take = piece;
@@ -337,6 +366,12 @@ export function mergeShots(shots: readonly Shot[]): Shot[] {
 
 /** Clipes no tempo do documento: início e ponto de entrada no quadro; a duração fecha no início do próximo. */
 function toClips(shots: readonly Shot[], duration: number, volume: number | undefined): VideoClip[] {
+  shots.forEach((shot, index) => {
+    const next = shots[index + 1];
+    if (shot.inF + shot.lengthF > shot.source.last || (next ? next.startF : Math.round(duration * FPS)) !== shot.startF + shot.lengthF) {
+      throw new Error("Montagem automática inconsistente (tomada fora do arquivo ou com buraco).");
+    }
+  });
   const starts = shots.map((shot) => round3(shot.startF / FPS));
   return shots.map((shot, index) => ({
     id: index === 0 ? "clipe" : `clipe-${index + 1}`,
@@ -357,10 +392,15 @@ export function planAssembly(script: ReelsScript, input: readonly AssemblySource
   const notes: string[] = [];
   const seen = new Set<string>();
   const sources: Source[] = [];
+  let poolOverflow = 0;
   for (const item of input) {
     if (!isUuid(item.assetId)) throw new ValidationError("Vídeo da biblioteca inválido.");
     if (seen.has(item.assetId)) continue;
     seen.add(item.assetId);
+    if (sources.length >= MAX_POOL) {
+      poolOverflow += 1;
+      continue;
+    }
     if (!Number.isFinite(item.duration) || item.duration <= 0) {
       notes.push(`${item.name ?? "Um vídeo"} ficou de fora: duração desconhecida.`);
       continue;
@@ -373,6 +413,7 @@ export function planAssembly(script: ReelsScript, input: readonly AssemblySource
     sources.push({ ...item, first, last, cursor: first, used: 0, shots: 0, order: sources.length });
   }
   if (input.length > seen.size) notes.push("Vídeo repetido na lista entra uma vez só (a montagem não repete trecho).");
+  if (poolOverflow) notes.push(`Mais de ${MAX_POOL} vídeos na lista: entram os ${MAX_POOL} primeiros.`);
   if (sources.length === 0) throw new ValidationError("Nenhum vídeo utilizável: escolha vídeos do produto com ao menos 1 s.");
 
   const narration = options.narration?.trim();
@@ -437,11 +478,18 @@ export function planAssembly(script: ReelsScript, input: readonly AssemblySource
     ...(params.price && script.price ? { priceTexts: { price: script.price.price, priceSource: script.price.priceSource } } : {}),
   });
 
+  // Documento novo: não há versão anterior para comparar travas; o Verifier confere formato,
+  // vínculos e a idade do preço NO DIA DA PUBLICAÇÃO (meio-dia em Brasília), e a marca é
+  // conferida aqui: o logo do modelo precisa estar presente e travado.
   const checks = verifyScene(doc, doc, {
     allowBrand: false,
+    now: options.now ?? new Date(`${script.publishOn}T15:00:00Z`),
     ...(options.bindingData ? { bindingData: options.bindingData } : {}),
-    ...(options.now ? { now: options.now } : {}),
   });
+  const logo = doc.pages[0]?.layers.find((layer) => layer.id === "logo");
+  if (!logo || logo.type !== "brand" || logo.locked !== "brand") {
+    checks.push({ id: "locks", severity: "error", message: "O logo da marca precisa estar no vídeo, travado." });
+  }
   if (hasErrors(checks)) notes.push("O Verifier achou erro no vídeo montado: veja as checagens antes de salvar.");
 
   const usage: AssemblyUsage[] = sources.map((source) => ({

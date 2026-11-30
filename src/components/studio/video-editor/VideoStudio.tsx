@@ -162,6 +162,15 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
   }
 
   /** Produto, padrão ou data mudaram: o roteiro gerado não vale mais (gere de novo). */
+  /**
+   * Produto ou dia da publicação mudaram: os vídeos achados para o produto anterior (ou
+   * conferidos para outra data de licença) saem da lista; os escolhidos à mão ficam.
+   */
+  function dropProductMedia() {
+    setChosen((current) => current.filter((item) => !item.reason));
+    setSelectionNotes([]);
+  }
+
   function discardIfGenerated() {
     if (generated) discardScript();
   }
@@ -223,6 +232,12 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
    */
   function buildAuto() {
     if (!generated) return;
+    setError(null);
+    // A montagem automática só usa mídia licenciada (a fila também barra na publicação).
+    const unlicensed = chosen.filter((item) => item.licenseStatus !== "valid");
+    if (unlicensed.length) {
+      return setError(`Sem licença comercial válida: ${unlicensed.map((item) => item.name).join(", ")}. Tire da lista ou registre a licença antes de montar automático.`);
+    }
     try {
       const result = planAssembly(
         generated.script,
@@ -293,7 +308,7 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
         <div className="scene-fields">
           <label className="scene-field scene-field-wide">
             <span>Produto</span>
-            <select value={productId} onChange={(event) => { discardIfGenerated(); setProductId(event.target.value); }}>
+            <select value={productId} onChange={(event) => { discardIfGenerated(); dropProductMedia(); setProductId(event.target.value); }}>
               <option value="">Escolha um produto</option>
               {products.map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
@@ -311,7 +326,7 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
           </label>
           <label className="scene-field">
             <span>Dia da publicação</span>
-            <input type="date" value={publishOn} min={todayBrt()} onChange={(event) => { discardIfGenerated(); setPublishOn(event.target.value); }} />
+            <input type="date" value={publishOn} min={todayBrt()} onChange={(event) => { discardIfGenerated(); dropProductMedia(); setPublishOn(event.target.value); }} />
           </label>
         </div>
         {productsError && <p className="scene-save-error" role="alert">{productsError}</p>}
@@ -390,14 +405,17 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
             {suggesting ? "Procurando…" : "Vídeos do produto"}
           </button>
         </div>
+        <p className="sr-only" aria-live="polite">{suggesting ? "Procurando os vídeos do produto…" : ""}</p>
         {!productId && <p className="scene-save-hint">Escolha o produto no roteiro para achar os vídeos dele na biblioteca.</p>}
-        {selectionNotes.length > 0 && (
-          <ul className="factory-notes" aria-label="Vídeos do produto">
-            {selectionNotes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        )}
+        <div role="status" aria-live="polite">
+          {selectionNotes.length > 0 && (
+            <ul className="factory-notes" aria-label="Vídeos do produto">
+              {selectionNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
+        </div>
         {pickerOpen && <MediaPicker kind="video" onPick={pick} onClose={() => setPickerOpen(false)} />}
         {chosen.length > 0 && <p className="scene-save-hint">Total: {total.toFixed(1).replace(".", ",")} s{total > 180 ? " (o vídeo para em 180 s)" : ""}.</p>}
       </div>

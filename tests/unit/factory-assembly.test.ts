@@ -62,7 +62,7 @@ const source = (assetId: string, duration: number, name?: string): AssemblySourc
 const isFrame = (seconds: number) => Math.abs(seconds * 30 - Math.round(seconds * 30)) < 0.02;
 
 /** Invariantes de toda montagem: sem buraco, sem sobreposição, no quadro, faixa útil, sem repetir trecho. */
-function assertTimeline(doc: SceneDocument, sources: readonly AssemblySource[]) {
+function assertTimeline(doc: SceneDocument, sources: readonly AssemblySource[], allowReuse = false) {
   const video = doc.video!;
   assert.ok(video.clips.length >= 1 && video.clips.length <= 40);
   let cursor = 0;
@@ -79,7 +79,7 @@ function assertTimeline(doc: SceneDocument, sources: readonly AssemblySource[]) 
     cursor = clip.start + clip.duration;
   }
   assert.ok(Math.abs(cursor - video.duration) < 0.0006, "o último clipe fecha no fim do vídeo");
-  for (const [asset, ranges] of used) {
+  for (const [asset, ranges] of allowReuse ? [] : used) {
     const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
     for (let i = 1; i < sorted.length; i += 1) assert.ok(sorted[i][0] >= sorted[i - 1][1] - 0.0015, `trecho repetido de ${asset}`);
   }
@@ -88,8 +88,8 @@ function assertTimeline(doc: SceneDocument, sources: readonly AssemblySource[]) 
 
 /* ---------------- escolha dos vídeos ---------------- */
 
-test("palavras do nome do produto: até 4 significativas, sem acento e sem conectivos", () => {
-  assert.deepEqual(productNameTokens("Mini Processador Elétrico USB Recarregável 250ml"), ["mini", "processador", "eletrico", "usb"]);
+test("palavras do nome do produto: todas as significativas, sem acento e sem conectivos", () => {
+  assert.deepEqual(productNameTokens("Mini Processador Elétrico USB Recarregável 250ml"), ["mini", "processador", "eletrico", "usb", "recarregavel", "250ml"]);
   assert.deepEqual(productNameTokens("Kit para Café com Leite"), ["cafe", "leite"]);
   assert.deepEqual(productNameTokens("Fone X1 de ouvido"), ["fone", "x1", "ouvido"]);
   assert.equal(productCode(PRODUCT), "a1b2c3d4");
@@ -100,18 +100,34 @@ test("arquivo do produto: código no nome ou todas as palavras; parecido não ba
   assert.equal(matchProductFile("produto-a1b2c3d4-uso.mp4", p), "código do produto no nome do arquivo");
   assert.equal(matchProductFile("A1B2C3D4.mov", p), "código do produto no nome do arquivo");
   assert.match(matchProductFile("Air_Fryer MONDIAL 4l cozinha.mp4", p) ?? "", /"air", "fryer", "mondial", "4l"/);
-  // Colada: "airfryer" tem "fryer" (4+ letras), mas "air" (3 letras) precisa estar inteira.
-  assert.equal(matchProductFile("airfryer-mondial-4l.mp4", p), null);
-  assert.ok(matchProductFile("air-airfryer-mondial4l.mp4", { id: PRODUCT, name: "Air Fryer Mondial" }));
+  // Palavras seguidas do nome coladas valem ("airfryer" = "air" + "fryer").
+  assert.ok(matchProductFile("airfryer-mondial-4l.mp4", p));
+  assert.ok(matchProductFile("airfryermondial4l.mp4", p));
   // Outra air fryer (sem "mondial") não entra: mostrar outro produto engana.
   assert.equal(matchProductFile("air-fryer-philips-4l.mp4", p), null);
   assert.equal(matchProductFile("unboxing.mp4", p), null);
 });
 
+test("arquivo do produto: falsos positivos da revisão ficam de fora", () => {
+  const named = (name: string) => ({ id: PRODUCT, name });
+  // Palavra dentro de outra não conta.
+  assert.equal(matchProductFile("lapiseira-preta-grafite.mp4", named("Lápis Preto Grafite")), null);
+  assert.equal(matchProductFile("mesada-semanal-dobravel.mp4", named("Mesa Semanal Dobrável")), null);
+  // Volume, cor e modelo depois da 4ª palavra contam.
+  assert.equal(matchProductFile("mini-processador-eletrico-usb-recarregavel-500ml.mp4", named("Mini Processador Elétrico USB Recarregável 250ml")), null);
+  assert.ok(matchProductFile("mini-processador-eletrico-usb-recarregavel-250ml.mp4", named("Mini Processador Elétrico USB Recarregável 250ml")));
+  // Nome curto (≤ 2 palavras) só pelo código: "iPhone 15" não aceita "iphone-15-pro-max".
+  assert.equal(matchProductFile("iphone-15-pro-max.mp4", named("iPhone 15")), null);
+  assert.equal(matchProductFile("copo-termico-tampa-garrafa-concorrente.mp4", named("Copo Térmico")), null);
+  assert.ok(matchProductFile("a1b2c3d4-copo.mp4", named("Copo Térmico")));
+  const none = selectProductMedia({ product: named("Copo Térmico"), library: [], publishOn: "2026-11-30" });
+  assert.match(none.notes[0], /código a1b2c3d4, ou escolha/);
+});
+
 test("seleção: só vídeo licenciado no dia da publicação; o resto fica de fora com o motivo", () => {
   const library: LibraryVideo[] = [
-    { id: V1, name: "mini-processador-eletrico-usb-1.mp4", kind: "video", licenseStatus: "valid", licenseUntil: null },
-    { id: V2, name: "mini processador eletrico usb 2.mp4", kind: "video", licenseStatus: "none" },
+    { id: V1, name: "mini-processador-eletrico-usb-recarregavel-250ml-1.mp4", kind: "video", licenseStatus: "valid", licenseUntil: null },
+    { id: V2, name: "mini processador eletrico usb recarregavel 250ml 2.mp4", kind: "video", licenseStatus: "none" },
     { id: V3, name: "a1b2c3d4-close.mp4", kind: "video", licenseStatus: "valid", licenseUntil: "2026-12-01" },
     { id: V4, name: "a1b2c3d4-foto.jpg", kind: "image", licenseStatus: "valid", licenseUntil: null },
     { id: "eeeeeeee-0000-4000-8000-000000000005", name: "outro-produto.mp4", kind: "video", licenseStatus: "valid", licenseUntil: null },
@@ -121,7 +137,7 @@ test("seleção: só vídeo licenciado no dia da publicação; o resto fica de f
   assert.deepEqual(before.picked.map((item) => item.id), [V1, V3, "eeeeeeee-0000-4000-8000-000000000006"]);
   assert.match(before.picked[0].reason, /nome do arquivo tem/);
   assert.equal(before.picked[1].reason, "código do produto no nome do arquivo");
-  assert.deepEqual(before.blocked, [{ name: "mini processador eletrico usb 2.mp4", reason: "sem licença registrada" }]);
+  assert.deepEqual(before.blocked, [{ name: "mini processador eletrico usb recarregavel 250ml 2.mp4", reason: "sem licença registrada" }]);
 
   // Publicar depois do fim da licença tira o vídeo.
   const after = selectProductMedia({ product, library, publishOn: "2026-12-02" });
@@ -143,7 +159,7 @@ test("seleção: só vídeo licenciado no dia da publicação; o resto fica de f
 
   const none = selectProductMedia({ product, library: [], publishOn: "2026-11-30" });
   assert.equal(none.picked.length, 0);
-  assert.match(none.notes[0], /código a1b2c3d4 ou as palavras "mini", "processador", "eletrico", "usb"/);
+  assert.match(none.notes[0], /código a1b2c3d4 ou todas as palavras "mini", "processador", "eletrico", "usb", "recarregavel", "250ml"/);
 });
 
 /* ---------------- montagem ---------------- */
@@ -214,6 +230,35 @@ test("montagem: vídeos curtos limitam a duração e o roteiro cronometra no que
   assert.ok(!result.notes.some((note) => note.includes("Faltou trecho novo")));
 });
 
+test("montagem: entre 6 e 7,5 s o meio não cabe e o gancho cobre o buraco, sem passar do arquivo", () => {
+  // Caso da revisão: dois takes curtos (4,044 s e 4,434 s) davam um clipe até 4,567 s num arquivo de 4,044 s.
+  for (const sources of [
+    [source(V1, 4.044), source(V2, 4.434)],
+    [source(V1, 0.86), source(V2, 5.513), source(V3, 0.721)],
+    [source(V1, 3.9), source(V2, 3.9)],
+  ]) {
+    const result = planAssembly(script(), sources);
+    assert.ok(result.duration >= 6 && result.duration < 8, `duração ${result.duration}`);
+    assertTimeline(result.doc, sources);
+  }
+  // Varredura: qualquer duração de 1 a 20 s com dois vídeos justos respeita as invariantes. Trecho
+  // repetido só com o aviso (sobras menores que uma tomada em footage justo).
+  for (let d = 1; d <= 20; d += 0.37) {
+    const sources = [source(V1, d * 0.55 + 0.6), source(V2, d * 0.45 + 0.6)];
+    const result = planAssembly(script(), sources, { duration: d });
+    assertTimeline(result.doc, sources, result.notes.some((note) => note.startsWith("Faltou trecho novo")));
+  }
+});
+
+test("montagem: muitos vídeos curtos entram até 8, sem estourar 40 clipes; o logo é conferido", () => {
+  const sources = Array.from({ length: 70 }, (_, i) => source(`eeeeeeee-0000-4000-8000-0000000002${String(i).padStart(2, "0")}`, 1.5 + (i % 5) * 0.1));
+  const result = planAssembly(script(), sources, { duration: 60 });
+  assert.ok(result.doc.video!.clips.length <= 40);
+  assert.ok(result.notes.some((note) => note.includes("Mais de 8 vídeos na lista")));
+  assert.ok(new Set(result.doc.video!.clips.map((clip) => clip.assetId)).size <= 8);
+  assert.ok(!result.checks.some((check) => check.id === "locks"));
+});
+
 test("montagem: um vídeo só, com trecho de sobra, ganha saltos de 1 s entre as tomadas", () => {
   const sources = [source(V1, 40)];
   const result = planAssembly(script(), sources, { duration: 15 });
@@ -277,10 +322,18 @@ test("tomadas: sem trecho do tamanho, usa a sobra de um arquivo e completa com o
   const b = shotSource(V2, 70, 1);
   const notes: string[] = [];
   const shots = fillShots([{ role: "hook", startF: 0, lengthF: 90 }], [a, b], notes);
-  // Ninguém tem 90 quadros: o que mais sobra (B, 70) entra até deixar 1 s (30) para A completar.
+  // Ninguém tem 90 quadros: a sobra de B (70) entra inteira, porque o resto (20) ainda é uma tomada.
   assert.deepEqual(shots.map((shot) => [shot.source.assetId, shot.startF, shot.inF, shot.lengthF]), [
-    [V2, 0, 0, 60],
-    [V1, 60, 0, 30],
+    [V2, 0, 0, 70],
+    [V1, 70, 0, 20],
+  ]);
+  // Se o resto ficasse menor que 0,5 s, B para antes e deixa 1 s para A.
+  const c = shotSource(V1, 40, 0);
+  const d = shotSource(V2, 80, 1);
+  const split = fillShots([{ role: "hook", startF: 0, lengthF: 90 }], [c, d], []);
+  assert.deepEqual(split.map((shot) => [shot.source.assetId, shot.lengthF]), [
+    [V2, 60],
+    [V1, 30],
   ]);
   assert.deepEqual(notes, []);
 });
