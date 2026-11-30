@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { licenseStatus, mediaStoragePath, todayInBrazil, validateMediaFile, type LicenseRow } from "../../src/lib/media/types.ts";
+import { licenseStatus, licenseValidUntil, mediaStoragePath, todayInBrazil, validateMediaFile, type LicenseRow } from "../../src/lib/media/types.ts";
 import { parseLicenseInput } from "../../src/lib/media/validation.ts";
 
 const base: LicenseRow = {
@@ -33,6 +33,28 @@ test("estado da licença segue a regra do banco", () => {
   assert.equal(licenseStatus([{ ...base, valid_until: "2026-11-10" }], today), "expired");
   assert.equal(licenseStatus([{ ...base, valid_from: "2026-12-01" }], today), "expired");
   assert.equal(licenseStatus([{ ...base, revoked_at: "x", revoke_reason: "y" }, { ...base, id: "l2" }], today), "valid");
+});
+
+test("até quando a licença vale: maior prazo entre as válidas hoje; sem prazo = null", () => {
+  const today = "2026-11-18";
+  assert.equal(licenseValidUntil([base], today), null);
+  assert.equal(licenseValidUntil([{ ...base, valid_until: "2026-12-01" }], today), "2026-12-01");
+  assert.equal(licenseValidUntil([{ ...base, valid_until: "2026-12-01" }, { ...base, id: "l2", valid_until: "2027-01-31" }], today), "2027-01-31");
+  // Revogada, sem uso comercial, vencida ou futura não contam.
+  assert.equal(
+    licenseValidUntil(
+      [
+        { ...base, valid_until: "2026-12-01" },
+        { ...base, id: "l2", valid_until: null, revoked_at: "x", revoke_reason: "y" },
+        { ...base, id: "l3", valid_until: null, allows_commercial_use: false },
+        { ...base, id: "l4", valid_until: "2026-11-10" },
+        { ...base, id: "l5", valid_from: "2026-12-01", valid_until: null },
+      ],
+      today,
+    ),
+    "2026-12-01",
+  );
+  assert.equal(licenseValidUntil([{ ...base, valid_until: "2026-12-01" }, { ...base, id: "l2" }], today), null);
 });
 
 test("hoje em Brasília vira o dia às 03:00 UTC", () => {

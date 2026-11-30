@@ -83,6 +83,22 @@ export function licenseStatus(licenses: LicenseRow[], today: string): LicenseSta
   return current ? "valid" : "expired";
 }
 
+/**
+ * Até quando a mídia segue licenciada para uso comercial, contando de `today`: o maior
+ * `valid_until` entre as licenças válidas hoje; null se alguma não tem prazo ou se não há
+ * licença válida hoje (veja licenseStatus). A Fábrica (R5) usa para não escolher vídeo cuja
+ * licença vence antes do dia da publicação.
+ */
+export function licenseValidUntil(licenses: LicenseRow[], today: string): string | null {
+  let until: string | null = null;
+  for (const license of licenses) {
+    if (license.revoked_at || !license.allows_commercial_use || license.valid_from > today) continue;
+    if (!license.valid_until) return null;
+    if (license.valid_until >= today && (!until || license.valid_until > until)) until = license.valid_until;
+  }
+  return until;
+}
+
 /** Data de hoje no fuso de Brasília (YYYY-MM-DD). */
 export function todayInBrazil(now: Date = new Date()): string {
   return new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);

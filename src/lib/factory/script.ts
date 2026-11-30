@@ -457,6 +457,20 @@ function naturalSeconds(text: string): number {
 }
 
 /**
+ * Duração em que o roteiro inteiro cabe no ritmo de fala (gancho + todos os trechos do meio
+ * + chamada), até 180 s. É a duração padrão da montagem automática (R5): nenhum trecho sai
+ * por falta de tempo e nenhum fica esticado.
+ */
+export function scriptNaturalDuration(script: ReelsScript): number {
+  const lista = script.patterns[0] === "lista";
+  const middle = script.beats.reduce(
+    (sum, beat) => sum + naturalSeconds(beat.text) + (lista && beat.role === "benefit" ? 1 / WORDS_PER_SECOND : 0),
+    0,
+  );
+  return round3(Math.min(180, HOOK_SECONDS + middle + CTA_SECONDS));
+}
+
+/**
  * Cronometra o roteiro numa duração: gancho em [0, 3), chamada em [D−3, D) e, no meio,
  * os trechos por prioridade enquanto couberem no ritmo de fala; o que não cabe sai,
  * com o motivo. Depois o gancho é escolhido com o que ficou de fato no vídeo.

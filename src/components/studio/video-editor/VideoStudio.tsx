@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { planAssembly, selectProductMedia, type ClipAudio, type LibraryVideo } from "@/lib/factory/assembly";
 import { assertScriptScene, scriptToReelsScene, timeScript, USABLE_PATTERNS, type ReelsScript, type ScriptPattern, type TimedScript } from "@/lib/factory/script";
 import { HOOK_TAG_LABEL } from "@/lib/references/types";
 import { formatDateBr, type BindingData } from "@/lib/scene/bindings";
@@ -11,7 +12,7 @@ import { createDurationProbe, loadVideoDuration } from "@/lib/scene/media-probe"
 import { CAPTION_THEMES } from "@/lib/scene/video";
 import { MediaPicker, type PickedMedia } from "../scene-editor/MediaPicker";
 
-type Chosen = PickedMedia & { duration: number };
+type Chosen = PickedMedia & { duration: number; reason?: string };
 type ProductOption = { id: string; name: string; status: string };
 type Generated = { script: ReelsScript; timed: TimedScript; bindingData: BindingData };
 
@@ -26,6 +27,23 @@ async function fetchJson(url: string, init?: RequestInit) {
   if (!res.ok) throw new Error(body.error || "Falha na requisição.");
   return body;
 }
+
+type LibraryItem = LibraryVideo & { url?: string };
+
+/** Vídeos da biblioteca com URL assinada, até 5 páginas (1000 arquivos), o mais recente primeiro. */
+async function fetchLibraryVideos(): Promise<LibraryItem[]> {
+  const items: LibraryItem[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 5; page += 1) {
+    const body = await fetchJson(`/api/media?signed=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    items.push(...((body.items ?? []) as LibraryItem[]).filter((item) => item.kind === "video" && typeof item.url === "string"));
+    cursor = typeof body.nextCursor === "string" ? body.nextCursor : null;
+    if (!cursor) break;
+  }
+  return items;
+}
+
+const AUTO_DURATIONS = [15, 30, 45, 60] as const;
 
 /** Duração pelos metadados, com cache por URL e novas tentativas (o mesmo clipe várias vezes lê uma vez só). */
 const probe = createDurationProbe(loadVideoDuration);
@@ -60,6 +78,10 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
   const [copied, setCopied] = useState(false);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [autoDuration, setAutoDuration] = useState<"auto" | (typeof AUTO_DURATIONS)[number]>("auto");
+  const [clipAudio, setClipAudio] = useState<ClipAudio>("keep");
+  const [suggesting, setSuggesting] = useState(false);
+  const [selectionNotes, setSelectionNotes] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -161,6 +183,71 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
         return;
       }
       onEdit(reelsToScene({ aspectRatio: format, hook: hook.trim(), cta: cta.trim(), captionStyle: style }, sources, script));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível montar o vídeo.");
+    }
+  }
+
+  /** Montagem automática (R5): procura na biblioteca os vídeos licenciados deste produto. */
+  async function suggestMedia() {
+    const product = products.find((item) => item.id === productId);
+    if (!product) return;
+    setSuggesting(true);
+    setError(null);
+    try {
+      const selection = selectProductMedia({ product, library: await fetchLibraryVideos(), publishOn });
+      const fresh = selection.picked.filter((item) => !chosen.some((current) => current.id === item.id));
+      const measured = await Promise.all(
+        fresh.map(async (item) => ({ item, duration: item.url ? await probe(item.url).catch(() => 0) : 0 })),
+      );
+      const unreadable = measured.filter((entry) => !entry.duration).map((entry) => entry.item.name);
+      const added: Chosen[] = measured
+        .filter((entry) => entry.duration > 0)
+        .map(({ item, duration }) => ({ id: item.id, name: item.name, url: item.url ?? "", licenseStatus: item.licenseStatus, duration, reason: item.reason }));
+      setChosen((current) => [...current, ...added.filter((item) => !current.some((existing) => existing.id === item.id))]);
+      setSelectionNotes([
+        ...(selection.picked.length ? [`${selection.picked.length} vídeo(s) deste produto na biblioteca; ${added.length} novo(s) na lista.`] : []),
+        ...selection.notes,
+        ...(unreadable.length ? [`Não foi possível ler: ${unreadable.join(", ")}.`] : []),
+      ]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível procurar os vídeos do produto.");
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  /**
+   * Montagem automática (R5): o roteiro inteiro sobre os vídeos escolhidos, em tomadas
+   * alternadas e cortadas no quadro. O Verifier da F5 confere antes de abrir o editor.
+   */
+  function buildAuto() {
+    if (!generated) return;
+    try {
+      const result = planAssembly(
+        generated.script,
+        chosen.map((item) => ({ assetId: item.id, duration: item.duration, name: item.name })),
+        {
+          aspectRatio: format,
+          captionStyle: style,
+          clipAudio,
+          bindingData: generated.bindingData,
+          ...(autoDuration === "auto" ? {} : { duration: autoDuration }),
+          ...(live && hook.trim() !== live.hook ? { hook: hook.trim() } : {}),
+          ...(live && cta.trim() !== live.cta ? { cta: cta.trim() } : {}),
+          ...(live && script.trim() !== live.narration ? { narration: script } : {}),
+        },
+      );
+      const blocking = result.checks.find((check) => check.severity === "error");
+      if (blocking) return setError(blocking.message);
+      assertScriptScene(result.doc, generated.bindingData);
+      const used = result.usage.filter((item) => item.seconds > 0).length;
+      setBuiltNotes([
+        `Montagem automática: ${result.doc.video!.clips.length} clipe(s) de ${used} vídeo(s), ${result.duration.toFixed(1).replace(".", ",")} s.`,
+        ...result.notes,
+        ...result.checks.filter((check) => check.severity === "warning").map((check) => check.message),
+      ]);
+      onEdit(result.doc);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível montar o vídeo.");
     }
@@ -285,16 +372,32 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
           {chosen.map((item, index) => (
             <li key={`${item.id}-${index}`}>
               <span className="offer-product-name">{item.name}</span>
-              <span className="offer-product-price">{item.duration.toFixed(1).replace(".", ",")} s · {item.licenseStatus === "valid" ? "licenciado" : "sem licença válida"}</span>
+              <span className="offer-product-price">
+                {item.duration.toFixed(1).replace(".", ",")} s · {item.licenseStatus === "valid" ? "licenciado" : "sem licença válida"}
+                {item.reason ? ` · ${item.reason}` : ""}
+              </span>
               <button type="button" className="btn-canvas-action" aria-label={`Tirar ${item.name}`} onClick={() => setChosen((current) => current.filter((_, i) => i !== index))}>
                 ✕
               </button>
             </li>
           ))}
         </ol>
-        <button type="button" className="btn-canvas-action" onClick={() => setPickerOpen((open) => !open)} aria-expanded={pickerOpen}>
-          + Vídeo
-        </button>
+        <div className="offer-actions">
+          <button type="button" className="btn-canvas-action" onClick={() => setPickerOpen((open) => !open)} aria-expanded={pickerOpen}>
+            + Vídeo
+          </button>
+          <button type="button" className="btn-canvas-action" onClick={suggestMedia} disabled={!productId || suggesting}>
+            {suggesting ? "Procurando…" : "Vídeos do produto"}
+          </button>
+        </div>
+        {!productId && <p className="scene-save-hint">Escolha o produto no roteiro para achar os vídeos dele na biblioteca.</p>}
+        {selectionNotes.length > 0 && (
+          <ul className="factory-notes" aria-label="Vídeos do produto">
+            {selectionNotes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
         {pickerOpen && <MediaPicker kind="video" onPick={pick} onClose={() => setPickerOpen(false)} />}
         {chosen.length > 0 && <p className="scene-save-hint">Total: {total.toFixed(1).replace(".", ",")} s{total > 180 ? " (o vídeo para em 180 s)" : ""}.</p>}
       </div>
@@ -337,6 +440,38 @@ export function VideoStudio({ onEdit }: { onEdit: (doc: SceneDocument) => void }
             Montar vídeo
           </button>
         </div>
+        <fieldset className="factory-assembly">
+          <legend className="scene-panel-title">Montagem automática</legend>
+          <p className="scene-save-hint">
+            O roteiro inteiro sobre os vídeos da lista: tomadas de até 3,5 s alternando os vídeos, cortes no quadro (30/s), sem
+            repetir trecho e sem as pontas de cada gravação. Logo travado, gancho, chamada, legenda e preço ligado entram como no
+            modelo.
+          </p>
+          <div className="scene-fields">
+            <label className="scene-field">
+              <span>Duração</span>
+              <select value={autoDuration} onChange={(event) => setAutoDuration(event.target.value === "auto" ? "auto" : (Number(event.target.value) as (typeof AUTO_DURATIONS)[number]))}>
+                <option value="auto">Automática (o roteiro inteiro)</option>
+                {AUTO_DURATIONS.map((item) => (
+                  <option key={item} value={item}>{item} s</option>
+                ))}
+              </select>
+            </label>
+            <label className="scene-field">
+              <span>Som dos clipes</span>
+              <select value={clipAudio} onChange={(event) => setClipAudio(event.target.value as ClipAudio)}>
+                <option value="keep">Manter</option>
+                <option value="mute">Sem som</option>
+              </select>
+            </label>
+          </div>
+          <div className="offer-actions">
+            <button type="button" className="btn-canvas-action primary" onClick={buildAuto} disabled={!generated || chosen.length === 0 || !hook.trim() || !cta.trim()}>
+              Montar automático
+            </button>
+          </div>
+          {!generated && <p className="scene-save-hint">Gere o roteiro do produto para montar automático.</p>}
+        </fieldset>
         <p className="scene-save-hint">
           {generated
             ? "Roteiro automático: cada trecho no seu tempo (gancho nos 3 primeiros segundos, chamada nos 3 últimos) e o preço ligado na tela. Ajuste palavra por palavra no editor."
