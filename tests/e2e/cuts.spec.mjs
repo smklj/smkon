@@ -46,11 +46,12 @@ test("Fábrica R4: cortes automáticos tiram o silêncio, dividem na troca de ce
   await panel.getByRole("button", { name: "Propor cortes" }).click();
   const proposal = panel.getByTestId("auto-cuts-proposal");
   await expect(proposal).toBeVisible({ timeout: 120_000 });
-  // O silêncio longo vira corte; a troca de cena divide o clipe; a legenda do roteiro não serve para retakes.
+  // O silêncio longo vira corte e a troca de cena divide o clipe. A legenda do roteiro (tempo estimado) ou é
+  // recusada para retakes ou não acha frase repetida, dependendo de quantas palavras caem na pausa.
   const segments = proposal.getByRole("list", { name: "Trechos da proposta" });
   await expect(segments.getByRole("button", { name: /^Silêncio/ }).first()).toBeVisible();
   await expect(segments.getByRole("button", { name: /^Cena clipe dividido em 8,0 s/ })).toBeVisible();
-  await expect(proposal).toContainText(/Retakes: \d+% das palavras da legenda caem em silêncio/);
+  await expect(proposal).toContainText(/Retakes: (\d+% das palavras da legenda caem em silêncio|nenhuma frase recomeçada na legenda)/);
   await expect(proposal).toContainText(/Vídeo: .*clipes \(1 → \d+\), duração \(12,5 s → /);
   await snap(page, "73-fabrica-cortes-proposta");
 
