@@ -131,6 +131,29 @@ test("Fábrica R5: montagem automática acha os vídeos do produto e monta o rot
   expect(video.captions.words.at(-1).end).toBeLessThanOrEqual(video.duration + 0.0005);
   expect(video.captions.words.map((word) => word.text).join(" ")).not.toMatch(/R\$|59,90/);
 
+  // R6: render sem pessoa da versão salva. Sem a migration no ambiente, o painel avisa e não pede.
+  const render = editor.getByRole("region", { name: "Render no servidor" });
+  await expect(render).toBeVisible();
+  const renderApi = await page.evaluate(async (pieceTitle) => {
+    const list = await (await fetch("/api/content?limit=50")).json();
+    const item = (list.items ?? []).find((entry) => entry.title === pieceTitle);
+    return (await fetch(`/api/factory/render?contentItemId=${item.id}`)).status;
+  }, title);
+  if (renderApi === 503) {
+    test.info().annotations.push({ type: "R6", description: "migration content_renders ausente neste ambiente: painel só avisa" });
+    await expect(render.getByText("O render no servidor ainda não está ativo neste ambiente.")).toBeVisible();
+    await expect(render.getByRole("button", { name: "Renderizar no servidor" })).toBeDisabled();
+  } else {
+    expect(renderApi).toBe(200);
+    await render.getByRole("button", { name: "Renderizar no servidor" }).click();
+    const queued = render.locator("li[data-status='queued']").filter({ hasText: "Versão 2 (atual)" });
+    await expect(queued).toBeVisible();
+    await expect(render.getByRole("button", { name: "Render pedido" })).toBeDisabled();
+    // Cancela para não deixar pedido do teste na fila do worker de staging.
+    await queued.getByRole("button", { name: "Cancelar" }).click();
+    await expect(render.locator("li[data-status='canceled']").first()).toBeVisible();
+  }
+
   await editor.getByRole("button", { name: "Fechar editor" }).click();
   await page.getByRole("button", { name: "Arquivar" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Conteúdo arquivado." })).toBeVisible();

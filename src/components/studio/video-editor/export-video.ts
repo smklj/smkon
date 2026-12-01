@@ -10,6 +10,19 @@ export type VideoExportProgress = { stage: "preparando" | "áudio" | "quadros" |
 
 export type VideoExportResult = { blob: Blob; videoCodec: string; audioCodec: string | null; compatible: boolean };
 
+export type VideoExportOptions = {
+  /** Bitrate do vídeo em bits/s; sem ele, a qualidade alta do Mediabunny (arquivo maior). */
+  videoBitrate?: number;
+  /** Bitrate do áudio em bits/s; sem ele, a qualidade alta do Mediabunny. */
+  audioBitrate?: number;
+  /**
+   * Usa o codificador AAC em WASM (@mediabunny/aac-encoder, FFmpeg) quando o navegador não tem
+   * AAC no WebCodecs (Chromium no Linux, Firefox). Ligado no render sem pessoa (R6); no app fica
+   * desligado até a CSP liberar WASM em worker blob.
+   */
+  aacFallback?: boolean;
+};
+
 const AUDIO_RATE = 48_000;
 
 /** A camada de cima (textos, logo, legenda) só muda em poucos instantes: guarda as imagens por chave. */
@@ -36,6 +49,7 @@ export async function exportVideo(
   doc: SceneDocument,
   onProgress: (progress: VideoExportProgress) => void,
   signal?: AbortSignal,
+  options: VideoExportOptions = {},
 ): Promise<VideoExportResult> {
   const timeline = doc.video;
   if (!timeline) throw new Error("Esta peça não é um vídeo.");
@@ -52,6 +66,10 @@ export async function exportVideo(
       ? "vp9"
       : null;
   if (!videoCodec) throw new Error("Este navegador não consegue codificar vídeo neste tamanho. Use Chrome ou Edge atualizados.");
+  if (options.aacFallback && !(await mb.canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: AUDIO_RATE }))) {
+    const { registerAacEncoder } = await import("@mediabunny/aac-encoder");
+    registerAacEncoder();
+  }
   const audioCodec = (await mb.canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: AUDIO_RATE }))
     ? "aac"
     : (await mb.canEncodeAudio("opus", { numberOfChannels: 2, sampleRate: AUDIO_RATE }))
@@ -84,9 +102,13 @@ export async function exportVideo(
     if (!ctx) throw new Error("O navegador não permitiu desenhar o vídeo.");
 
     const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
-    const videoSource = new mb.CanvasSource(canvas, { codec: videoCodec, quality: mb.QUALITY_HIGH, keyFrameInterval: 2 });
+    const videoSource = new mb.CanvasSource(canvas, {
+      codec: videoCodec,
+      quality: options.videoBitrate ? new mb.Quality({ bitrate: options.videoBitrate }) : mb.QUALITY_HIGH,
+      keyFrameInterval: 2,
+    });
     output.addVideoTrack(videoSource, { frameRate: VIDEO_FPS });
-    const audioSource = mixed && audioCodec ? new mb.AudioBufferSource({ codec: audioCodec, quality: mb.QUALITY_HIGH }) : null;
+    const audioSource = mixed && audioCodec ? new mb.AudioBufferSource({ codec: audioCodec, quality: options.audioBitrate ? new mb.Quality({ bitrate: options.audioBitrate }) : mb.QUALITY_HIGH }) : null;
     if (audioSource) output.addAudioTrack(audioSource);
     await output.start();
     const abort = () => void output.cancel();

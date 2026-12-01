@@ -43,6 +43,37 @@ jobs:
       - name: Build
         run: npm run build
 
+  render-smoke:
+    name: Render sem pessoa (fumaça)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SMKON_RENDER_BROWSER: chrome
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Dependências e Chromium
+        run: |
+          npm ci
+          npm install --no-save --no-package-lock playwright@1.56.1
+          # H.264 no WebCodecs só no Google Chrome (o Chromium do Playwright não codifica H.264
+          # no Linux). Os runners ubuntu-24.04 já trazem o Chrome estável; se faltar, instala.
+          google-chrome --version || npx playwright install --with-deps chrome
+      # Gera vídeos de teste no navegador, renderiza com o motor do editor (o mesmo caminho do
+      # worker da R6) e confere H.264 + AAC 48 kHz, cada quadro e o som de cada clipe.
+      - name: Render headless (sem Supabase)
+        run: node scripts/render/smoke.ts
+      # O worker de verdade contra um Supabase falso local: reserva, assina, envia e conclui.
+      - name: Worker do render (Supabase falso)
+        run: node scripts/render/worker-check.ts
+
   database:
     name: Database migrations and SQL tests
     runs-on: ubuntu-latest

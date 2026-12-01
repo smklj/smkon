@@ -19,6 +19,7 @@ import { useSceneEditor } from "../scene-editor/useSceneEditor";
 import { runAutoCaptions, WhisperClient, type AutoCaptionsProgress } from "./auto-captions";
 import { AutoCutsPanel } from "./AutoCutsPanel";
 import { exportVideo, type VideoExportProgress } from "./export-video";
+import { ServerRenderPanel } from "./ServerRenderPanel";
 import { VideoPreview } from "./VideoPreview";
 
 type Props = {
@@ -664,6 +665,7 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
         </div>
       </section>
       <p className="scene-save-hint">Espaço toca e pausa; clique na linha do tempo para ir a um ponto; Ctrl+Z desfaz.</p>
+      <ServerRenderPanel piece={piece} dirty={dirty} canWrite={canWrite} />
     </section>
   );
 }
