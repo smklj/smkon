@@ -23,8 +23,14 @@ Nada é publicado aqui. Publicar continua exigindo a aprovação da versão exat
 
 Fontes: [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), [Supabase upload limits](https://supabase.com/docs/guides/storage/uploads/file-limits), [Supabase pricing](https://supabase.com/pricing).
 
+## H.264 no Linux (correção de 30/11/2026)
+O primeiro CI deste PR falhou na fumaça: `avc1.64001f ... is not supported in this environment`. Causa: o Chromium baixado pelo Playwright 1.56.1 (build 141, código aberto) **não codifica H.264** no WebCodecs no Linux; localmente o teste usava o Chrome 158, que codifica (OpenH264, software). Correção:
+- `scripts/render/renderer.ts`: `SMKON_RENDER_BROWSER=chrome` abre o **Google Chrome estável** (`channel: "chrome"`), que já vem nos runners `ubuntu-24.04` (custo zero; se faltar, `npx playwright install --with-deps chrome`). Valor desconhecido falha.
+- Checagem prévia ao abrir o navegador: sem H.264 1080×1920 (perfis alto, principal ou base, nível 4.0), o render para com mensagem clara em vez de falhar no meio.
+- `ci.yml` (fumaça) e `render.yml` (worker) usam o Chrome. Teste unitário novo: `tests/unit/render-browser.test.ts` (4).
+
 ## AAC no Linux
-O Chromium no Linux não tem AAC no WebCodecs (conferido: `AudioEncoder.isConfigSupported` falso no Chromium 158 e no Chrome for Testing 153; só Opus). Instagram e TikTok pedem AAC. A exportação ganhou a opção `aacFallback`, que registra `@mediabunny/aac-encoder` 1.66.5 (mesma versão do Mediabunny; MPL-2.0, codificador AAC do FFmpeg em WASM) quando o navegador não tem AAC. O render sem pessoa sempre liga a opção; **no app ela continua desligada** (o codificador roda em worker `blob:` e precisa de WASM; a CSP do app não tem `'wasm-unsafe-eval'`, então ligar no app fica para outra etapa, com teste na tela).
+Nem o Chromium nem o Chrome no Linux têm AAC no WebCodecs (conferido: `AudioEncoder.isConfigSupported` falso no Chromium 158 e no Chrome for Testing 153; só Opus). Instagram e TikTok pedem AAC. A exportação ganhou a opção `aacFallback`, que registra `@mediabunny/aac-encoder` 1.66.5 (mesma versão do Mediabunny; MPL-2.0, codificador AAC do FFmpeg em WASM) quando o navegador não tem AAC. O render sem pessoa sempre liga a opção; **no app ela continua desligada** (o codificador roda em worker `blob:` e precisa de WASM; a CSP do app não tem `'wasm-unsafe-eval'`, então ligar no app fica para outra etapa, com teste na tela).
 
 ## Arquivos
 - `supabase/migrations/20261130064100_content_renders.sql`: bucket `content-renders`, tabela `content_renders` (RLS de leitura por membro, escrita só por função), `request_content_render`, `cancel_content_render`, `claim_content_render`, `complete_content_render`, `fail_content_render`.

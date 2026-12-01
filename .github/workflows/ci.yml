@@ -47,6 +47,8 @@ jobs:
     name: Render sem pessoa (fumaça)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      SMKON_RENDER_BROWSER: chrome
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,7 +63,9 @@ jobs:
         run: |
           npm ci
           npm install --no-save --no-package-lock playwright@1.56.1
-          npx playwright install --with-deps chromium
+          # H.264 no WebCodecs só no Google Chrome (o Chromium do Playwright não codifica H.264
+          # no Linux). Os runners ubuntu-24.04 já trazem o Chrome estável; se faltar, instala.
+          google-chrome --version || npx playwright install --with-deps chrome
       # Gera vídeos de teste no navegador, renderiza com o motor do editor (o mesmo caminho do
       # worker da R6) e confere H.264 + AAC 48 kHz, cada quadro e o som de cada clipe.
       - name: Render headless (sem Supabase)

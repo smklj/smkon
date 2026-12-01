@@ -104,7 +104,9 @@ jobs:
         run: |
           npm ci
           npm install --no-save --no-package-lock playwright@1.56.1
-          npx playwright install --with-deps chromium
+          # H.264 no WebCodecs só no Google Chrome (o Chromium do Playwright não codifica H.264
+          # no Linux). Os runners ubuntu-24.04 já trazem o Chrome estável; se faltar, instala.
+          google-chrome --version || npx playwright install --with-deps chrome
           # Fontes da camada de cima (licença OFL). Sem elas o texto cai na sans do sistema.
           sudo apt-get install -y --no-install-recommends fonts-inter >/dev/null || echo "::warning::fonts-inter não instalada"
           mkdir -p ~/.local/share/fonts
@@ -117,4 +119,5 @@ jobs:
         env:
           RENDER_MAX_JOBS: ${{ inputs.max_jobs || '5' }}
           RENDER_BUDGET_SECONDS: "1800"
+          SMKON_RENDER_BROWSER: chrome
         run: node scripts/render/worker.ts

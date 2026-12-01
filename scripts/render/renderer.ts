@@ -25,6 +25,23 @@ export type PwPage = {
 type PwBrowser = { newPage(): Promise<PwPage>; close(): Promise<void>; version(): string };
 type PwModule = { chromium: { launch(options?: Record<string, unknown>): Promise<PwBrowser> } };
 
+/**
+ * Navegador do render. O Chromium baixado pelo Playwright (build de código aberto) não tem
+ * codificador H.264 no WebCodecs no Linux (CI de 30/11/2026: `avc1.64001f ... is not supported`
+ * no Chromium 141 do playwright@1.56.1). O Google Chrome estável, já instalado nos runners
+ * ubuntu-24.04 do GitHub, codifica H.264 em software (OpenH264). `SMKON_RENDER_BROWSER=chrome`
+ * usa o Chrome; sem a variável, usa o Chromium do Playwright (o de desenvolvimento local).
+ */
+export function browserLaunchOptions(env: Record<string, string | undefined>): Record<string, unknown> {
+  const choice = (env.SMKON_RENDER_BROWSER ?? "").trim().toLowerCase();
+  if (choice === "" || choice === "chromium") return {};
+  if (choice === "chrome") return { channel: "chrome" };
+  throw new Error(`SMKON_RENDER_BROWSER inválido: "${choice}" (use chrome ou chromium)`);
+}
+
+/** Perfis H.264 aceitos na checagem prévia (alto, principal e base; nível 4.0 cobre 1080×1920 a 30 fps). */
+export const H264_PROBE_CODECS = ["avc1.640028", "avc1.4d0028", "avc1.42e028"] as const;
+
 /** Arquivos que o servidor local também entrega (o teste de fumaça serve as mídias assim). */
 export type LocalFile = { body: Uint8Array; type: string };
 
@@ -126,13 +143,49 @@ export class HeadlessRenderer {
     // localhost é contexto seguro: WebCodecs exige.
     this.origin = `http://127.0.0.1:${address.port}`;
     const pw = (await import("playwright" as string)) as PwModule;
-    this.browser = await pw.chromium.launch();
+    this.browser = await pw.chromium.launch(browserLaunchOptions(process.env));
+    try {
+      await this.assertH264();
+    } catch (error) {
+      await this.stop();
+      throw error;
+    }
+  }
+
+  /**
+   * Falha cedo, com mensagem clara, se o navegador não codifica H.264 em 1080×1920
+   * (Instagram e TikTok pedem H.264; sem ele o render não serve para publicar).
+   */
+  private async assertH264(): Promise<void> {
+    const page = await this.browser!.newPage();
+    try {
+      await page.goto(`${this.origin}/blank`);
+      const supported = await page.evaluate(async (codecs: readonly string[]) => {
+        if (typeof VideoEncoder === "undefined") return [] as string[];
+        const ok: string[] = [];
+        for (const codec of codecs) {
+          const res = await VideoEncoder.isConfigSupported({ codec, width: 1080, height: 1920, bitrate: 8_000_000, framerate: 30 }).catch(() => null);
+          if (res?.supported) ok.push(codec);
+        }
+        return ok;
+      }, H264_PROBE_CODECS);
+      if (supported.length === 0) {
+        throw new Error(
+          `o navegador (${this.browser!.version()}) não codifica H.264 no WebCodecs; no Linux use o Google Chrome (SMKON_RENDER_BROWSER=chrome)`,
+        );
+      }
+    } finally {
+      await page.close();
+    }
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
     try {
       const url = new URL(req.url ?? "/", this.origin);
-      if (req.method === "GET" && url.pathname === "/") {
+      if (req.method === "GET" && url.pathname === "/blank") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end('<!doctype html><meta charset="utf-8"><title>SMKON</title>');
+      } else if (req.method === "GET" && url.pathname === "/") {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end('<!doctype html><meta charset="utf-8"><title>SMKON render</title><script type="module" src="/render.js"></script>');
       } else if (req.method === "GET" && url.pathname === "/render.js") {
