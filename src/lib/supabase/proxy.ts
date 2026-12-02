@@ -4,7 +4,15 @@ import { getSupabaseEnv } from "./env";
 import { log } from "@/lib/observability/log";
 import { CSP_HEADER, NONCE_HEADER, contentSecurityPolicy, generateNonce } from "@/lib/http/security-headers";
 
-const PUBLIC_PATHS = new Set(["/", "/login", "/favicon.ico", "/robots.txt", "/icon.svg", "/apple-icon.png"]);
+const PUBLIC_PATHS = new Set([
+  "/",
+  "/login",
+  "/favicon.ico",
+  "/robots.txt",
+  "/sitemap.xml",
+  "/icon.svg",
+  "/apple-icon.png",
+]);
 
 function isLojaSubdomain(host: string | null): boolean {
   if (!host) return false;
@@ -101,6 +109,15 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (isMachineRoute(pathname)) return forward(request, csp, rewriteUrl);
+
+  const hasSupabaseSessionCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith("sb-"));
+
+  // Rotas públicas sem cookie de sessão não precisam instanciar o cliente nem chamar getClaims().
+  if (isPublicRoute(pathname) && !hasSupabaseSessionCookie) {
+    return forward(request, csp, rewriteUrl);
+  }
 
   let response = forward(request, csp, rewriteUrl);
 
