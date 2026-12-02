@@ -13,15 +13,31 @@ env.allowLocalModels = false;
 env.useBrowserCache = true;
 // Runtime ONNX servido pelo próprio app (mesma versão do pacote), não pelo CDN.
 const wasm = env.backends.onnx.wasm;
-if (wasm) {
-  const paths = selfHostedWasmPaths(wasm.wasmPaths, self.location.origin);
-  if (paths) wasm.wasmPaths = paths;
+const defaultWasmPaths = wasm?.wasmPaths;
+const selfHostedPaths = wasm ? selfHostedWasmPaths(defaultWasmPaths, process.env.NEXT_PUBLIC_ORT_CDN_URL || self.location.origin) : null;
+if (wasm && selfHostedPaths) {
+  wasm.wasmPaths = selfHostedPaths;
+}
+
+let wasmVerified = false;
+async function ensureWasmAvailable() {
+  if (wasmVerified || !wasm || !selfHostedPaths) return;
+  wasmVerified = true;
+  try {
+    const check = await fetch(selfHostedPaths.wasm, { method: "HEAD" });
+    if (!check.ok) {
+      wasm.wasmPaths = defaultWasmPaths;
+    }
+  } catch {
+    wasm.wasmPaths = defaultWasmPaths;
+  }
 }
 
 type Transcriber = (audio: Float32Array, options: Record<string, unknown>) => Promise<{ text: string; chunks?: WhisperChunk[] }>;
 const loaded = new Map<WhisperModel, Promise<Transcriber>>();
 
-function load(model: WhisperModel, id: number): Promise<Transcriber> {
+async function load(model: WhisperModel, id: number): Promise<Transcriber> {
+  await ensureWasmAvailable();
   // Um modelo por vez na memória: trocar de modelo libera o anterior.
   for (const [other, previous] of loaded) {
     if (other === model) continue;

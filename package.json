@@ -12,27 +12,40 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run test:unit",
     "test:unit": "node --test \"tests/unit/**/*.test.ts\"",
-    "test:db": "bash scripts/test-db.sh"
+    "test:db": "bash scripts/test-db.sh",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "vite preview",
+    "deploy:vinext": "vinext-cloudflare deploy"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.2",
+    "@vinext/cloudflare": "^1.5.0",
     "gsap": "^3.15.1",
     "mediabunny": "1.66.5",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-server-dom-webpack": "^19.3.1",
+    "vinext": "^1.4.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.0",
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "cf": "^1.0.0-rc.7",
     "eslint": "9.39.1",
     "eslint-config-next": "16.4.6",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "^8.3.0"
   },
   "engines": {
     "node": ">=22.18 <23"
-  }
+  },
+  "type": "module"
 }
