@@ -385,7 +385,7 @@ export default function OrcamentosEngenhariaPage() {
                     fontSize: "11px",
                     padding: "4px 10px",
                     borderRadius: "999px",
-                    background: "rgba(255, 255, 255, 0.06)",
+                    background: "rgba(9, 9, 11, 0.05)",
                     border: "1px solid var(--store-border)",
                     color: "var(--store-text)",
                   }}

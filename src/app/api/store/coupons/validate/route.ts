@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await validateCoupon(
-      organizationId || "00000000-0000-0000-0000-000000000000",
+      organizationId || undefined,
       code,
       subtotalCents,
     );

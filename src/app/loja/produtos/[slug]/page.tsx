@@ -110,7 +110,7 @@ export default async function ProductDetailPage({ params }: Props) {
           <div
             style={{
               padding: "16px 20px",
-              background: "#0d131d",
+              background: "#f8f8fa",
               borderRadius: "10px",
               border: "1px solid var(--store-border)",
             }}
@@ -157,7 +157,7 @@ export default async function ProductDetailPage({ params }: Props) {
                 gap: "12px",
               }}
             >
-              <div style={{ fontSize: "13px", color: "#fed7aa", lineHeight: "1.5" }}>
+              <div style={{ fontSize: "13px", color: "#9a3412", lineHeight: "1.5" }}>
                 <strong>Produto parceiro verificado:</strong> Este item é vendido e enviado diretamente por vendedores oficiais na Shopee com garantia e proteção ao consumidor.
               </div>
               <a
@@ -187,7 +187,7 @@ export default async function ProductDetailPage({ params }: Props) {
               <h4 style={{ fontSize: "13px", fontWeight: "700", color: "var(--store-accent)", marginBottom: "8px" }}>
                 Incluso nesta solução digital:
               </h4>
-              <ul style={{ paddingLeft: "20px", margin: 0, fontSize: "13px", color: "#e2e8f0" }}>
+              <ul style={{ paddingLeft: "20px", margin: 0, fontSize: "13px", color: "var(--store-text)" }}>
                 {product.digital_benefits.map((b, idx) => (
                   <li key={idx} style={{ marginBottom: "4px" }}>{b}</li>
                 ))}
@@ -200,7 +200,7 @@ export default async function ProductDetailPage({ params }: Props) {
 
           {/* Especificações Técnicas estilo Marketplace */}
           <div style={{ marginTop: "8px", border: "1px solid var(--store-border)", borderRadius: "10px", overflow: "hidden" }}>
-            <div style={{ padding: "10px 14px", background: "rgba(255,255,255,0.03)", fontSize: "12px", fontWeight: 700, color: "var(--store-text)" }}>
+            <div style={{ padding: "10px 14px", background: "#f8f8fa", fontSize: "12px", fontWeight: 700, color: "var(--store-text)" }}>
               Especificações Técnicas
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: "12px" }}>

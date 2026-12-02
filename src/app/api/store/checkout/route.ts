@@ -187,7 +187,6 @@ export async function POST(request: NextRequest) {
 
       const { data: insertedOrder, error: insertError } = await supabase
         .from("store_orders")
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .insert({
           organization_id: organizationId,
           order_code: generatedCode,
@@ -248,7 +247,7 @@ export async function POST(request: NextRequest) {
         items: mpItems,
         payer,
         shippingAmountCents,
-        returnBaseUrl: process.env.NEXT_PUBLIC_APP_URL || "https://smkon.com.br",
+        returnBaseUrl: process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.vercel.app",
       });
 
       return NextResponse.json({

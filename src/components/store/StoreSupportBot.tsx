@@ -191,9 +191,9 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                     maxWidth: "85%",
                     padding: "10px 13px",
                     borderRadius: msg.role === "user" ? "12px 12px 2px 12px" : "12px 12px 12px 2px",
-                    background: msg.role === "user" ? "var(--store-primary)" : "rgba(255, 255, 255, 0.06)",
+                    background: msg.role === "user" ? "var(--store-primary)" : "#f4f4f5",
                     border: msg.role === "user" ? "none" : "1px solid var(--store-border)",
-                    color: "var(--store-text)",
+                    color: msg.role === "user" ? "#ffffff" : "var(--store-text)",
                     fontSize: "13px",
                     lineHeight: "1.45",
                     whiteSpace: "pre-line",
@@ -239,8 +239,8 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                         onClick={() => sendMessage(sug)}
                         style={{
                           fontSize: "11px",
-                          color: "#cbd5e1",
-                          background: "rgba(255, 255, 255, 0.04)",
+                          color: "var(--store-text)",
+                          background: "#f4f4f5",
                           border: "1px solid var(--store-border)",
                           padding: "5px 10px",
                           borderRadius: "999px",

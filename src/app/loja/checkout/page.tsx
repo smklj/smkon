@@ -50,7 +50,7 @@ export default function CheckoutPage() {
 
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card">("pix");
   const [shippingQuotes, setShippingQuotes] = useState<ShippingOption[]>([]);
-  const [_calculatingShipping, setCalculatingShipping] = useState(false);
+  const [calculatingShipping, setCalculatingShipping] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -415,6 +415,12 @@ export default function CheckoutPage() {
                 </div>
 
                 {/* Opções de Envio */}
+                {calculatingShipping && (
+                  <div style={{ marginTop: "14px", fontSize: "12px", color: "var(--store-muted)" }}>
+                    Calculando opções de frete para este CEP...
+                  </div>
+                )}
+
                 {shippingQuotes.length > 0 && (
                   <div style={{ marginTop: "20px" }}>
                     <h3 style={{ fontSize: "14px", fontWeight: "600", color: "var(--store-text)", marginBottom: "8px" }}>
@@ -432,7 +438,7 @@ export default function CheckoutPage() {
                             borderRadius: "8px",
                             border: "1px solid",
                             borderColor: shippingOption?.serviceId === q.serviceId ? "var(--store-accent)" : "var(--store-border)",
-                            background: shippingOption?.serviceId === q.serviceId ? "rgba(0, 240, 255, 0.05)" : "transparent",
+                            background: shippingOption?.serviceId === q.serviceId ? "rgba(184, 134, 11, 0.08)" : "transparent",
                             cursor: "pointer",
                             fontSize: "13px",
                           }}

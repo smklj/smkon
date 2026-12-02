@@ -2040,55 +2040,52 @@ export type Database = {
       }
       store_coupons: {
         Row: {
+          active: boolean
           code: string
           created_at: string
+          created_by: string | null
           description: string | null
           discount_type: string
           discount_value: number
+          expires_at: string | null
           id: string
-          is_active: boolean
-          max_discount_amount_cents: number | null
           max_uses: number | null
-          min_order_amount_cents: number | null
+          min_order_cents: number
           organization_id: string
           updated_at: string
           used_count: number
-          valid_from: string
-          valid_until: string | null
         }
         Insert: {
+          active?: boolean
           code: string
           created_at?: string
+          created_by?: string | null
           description?: string | null
           discount_type: string
           discount_value: number
+          expires_at?: string | null
           id?: string
-          is_active?: boolean
-          max_discount_amount_cents?: number | null
           max_uses?: number | null
-          min_order_amount_cents?: number | null
+          min_order_cents?: number
           organization_id: string
           updated_at?: string
           used_count?: number
-          valid_from?: string
-          valid_until?: string | null
         }
         Update: {
+          active?: boolean
           code?: string
           created_at?: string
+          created_by?: string | null
           description?: string | null
           discount_type?: string
           discount_value?: number
+          expires_at?: string | null
           id?: string
-          is_active?: boolean
-          max_discount_amount_cents?: number | null
           max_uses?: number | null
-          min_order_amount_cents?: number | null
+          min_order_cents?: number
           organization_id?: string
           updated_at?: string
           used_count?: number
-          valid_from?: string
-          valid_until?: string | null
         }
         Relationships: [
           {

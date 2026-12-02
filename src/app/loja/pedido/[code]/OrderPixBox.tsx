@@ -62,7 +62,7 @@ export function OrderPixBox({
           style={{
             flex: 1,
             height: "42px",
-            background: "#080d12",
+            background: "#f4f4f5",
             border: "1px solid var(--store-border)",
             borderRadius: "8px",
             padding: "0 12px",

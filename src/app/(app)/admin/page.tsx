@@ -26,8 +26,8 @@ export default function AdminPage() {
         description="Membros, modelo operacional, domínios financeiros e conexões reais do workspace."
         actions={
           <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
-            <Link className="link" href="/admin/loja" style={{ color: "#00F0FF" }}>
-              🛍️ Gestão da Loja Virtual
+            <Link className="link" href="/admin/loja">
+              Gestão da Loja Virtual
             </Link>
             <Link className="link" href="/admin/studio">
               Abrir Data Studio

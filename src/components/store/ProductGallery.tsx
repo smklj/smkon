@@ -21,7 +21,7 @@ export function ProductGallery({
           aspectRatio: "1 / 1",
           borderRadius: "14px",
           overflow: "hidden",
-          background: "#090a0f",
+          background: "#f4f4f5",
           border: "1px solid var(--store-border-strong)",
           marginBottom: "14px",
           position: "relative",

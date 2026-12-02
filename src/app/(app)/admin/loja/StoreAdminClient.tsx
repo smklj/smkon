@@ -10,7 +10,21 @@ function formatBRL(cents: number): string {
   });
 }
 
-type TabType = "produtos" | "pedidos" | "metricas" | "aparencia";
+type TabType = "produtos" | "pedidos" | "cupons" | "metricas" | "aparencia";
+
+interface StoreCouponRow {
+  id: string;
+  code: string;
+  description: string | null;
+  discount_type: "percent" | "fixed" | string;
+  discount_value: number;
+  min_order_cents: number;
+  max_uses: number | null;
+  used_count: number;
+  expires_at: string | null;
+  active: boolean;
+  created_at: string;
+}
 
 export function StoreAdminClient({
   initialSettings,
@@ -65,6 +79,147 @@ export function StoreAdminClient({
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
+
+  // Coupons state
+  const [coupons, setCoupons] = useState<StoreCouponRow[]>([]);
+  const [couponsLoading, setCouponsLoading] = useState(true);
+  const [couponsCheckedAt, setCouponsCheckedAt] = useState(0);
+  const [savingCoupon, setSavingCoupon] = useState(false);
+  const [couponFeedback, setCouponFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [newCoupon, setNewCoupon] = useState({
+    code: "",
+    description: "",
+    discount_type: "percent" as "percent" | "fixed",
+    discount_value: "10",
+    min_order_brl: "0",
+    max_uses: "",
+    expires_at: "",
+  });
+
+  const reloadCoupons = async () => {
+    try {
+      const res = await fetch("/api/admin/store/coupons");
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.coupons)) {
+        setCoupons(data.coupons);
+        if (typeof data.checkedAt === "number") setCouponsCheckedAt(data.checkedAt);
+      }
+    } catch {
+      // Ignora erro de rede
+    } finally {
+      setCouponsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/store/coupons")
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (active && ok && Array.isArray(data.coupons)) {
+          setCoupons(data.coupons);
+          if (typeof data.checkedAt === "number") setCouponsCheckedAt(data.checkedAt);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setCouponsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleCreateCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCoupon(true);
+    setCouponFeedback(null);
+
+    try {
+      const rawDiscount = Number(String(newCoupon.discount_value).replace(",", "."));
+      const discountValue =
+        newCoupon.discount_type === "percent"
+          ? Math.round(rawDiscount)
+          : Math.round(rawDiscount * 100);
+      const minOrderCents = Math.max(
+        0,
+        Math.round(Number(String(newCoupon.min_order_brl || "0").replace(",", ".")) * 100),
+      );
+
+      const res = await fetch("/api/admin/store/coupons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: newCoupon.code.trim().toUpperCase(),
+          description: newCoupon.description.trim() || null,
+          discount_type: newCoupon.discount_type,
+          discount_value: discountValue,
+          min_order_cents: Number.isFinite(minOrderCents) ? minOrderCents : 0,
+          max_uses: newCoupon.max_uses.trim() ? Number(newCoupon.max_uses) : null,
+          expires_at: newCoupon.expires_at ? `${newCoupon.expires_at}T23:59:59.000Z` : null,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setCouponFeedback({ type: "err", text: data.error || "Não foi possível criar o cupom." });
+        return;
+      }
+
+      setCouponFeedback({ type: "ok", text: `Cupom ${data.coupon?.code ?? ""} criado com sucesso.` });
+      setNewCoupon({
+        code: "",
+        description: "",
+        discount_type: "percent",
+        discount_value: "10",
+        min_order_brl: "0",
+        max_uses: "",
+        expires_at: "",
+      });
+      await reloadCoupons();
+    } catch {
+      setCouponFeedback({ type: "err", text: "Erro de comunicação ao salvar cupom." });
+    } finally {
+      setSavingCoupon(false);
+    }
+  };
+
+  const handleToggleCoupon = async (coupon: StoreCouponRow) => {
+    setCouponFeedback(null);
+    try {
+      const res = await fetch("/api/admin/store/coupons", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: coupon.id, active: !coupon.active }),
+      });
+      if (res.ok) {
+        await reloadCoupons();
+      } else {
+        const data = await res.json();
+        setCouponFeedback({ type: "err", text: data.error || "Erro ao atualizar status do cupom." });
+      }
+    } catch {
+      setCouponFeedback({ type: "err", text: "Erro de comunicação ao atualizar cupom." });
+    }
+  };
+
+  const handleDeleteCoupon = async (coupon: StoreCouponRow) => {
+    setCouponFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/store/coupons?id=${encodeURIComponent(coupon.id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setCouponFeedback({ type: "ok", text: `Cupom ${coupon.code} removido.` });
+        await reloadCoupons();
+      } else {
+        const data = await res.json();
+        setCouponFeedback({ type: "err", text: data.error || "Erro ao remover cupom." });
+      }
+    } catch {
+      setCouponFeedback({ type: "err", text: "Erro de comunicação ao remover cupom." });
+    }
+  };
 
   // Load products
   const fetchProducts = async () => {
@@ -265,6 +420,14 @@ export function StoreAdminClient({
           style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
         >
           📈 Vendas & Métricas
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("cupons")}
+          className={`app-nav-item ${activeTab === "cupons" ? "active" : ""}`}
+          style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
+        >
+          🎟️ Cupons ({coupons.length})
         </button>
         <button
           type="button"
@@ -666,6 +829,267 @@ export function StoreAdminClient({
               {savingSettings ? "Salvando..." : "Salvar Configurações"}
             </button>
           </form>
+        </section>
+      )}
+
+      {/* ABA 5: CUPONS */}
+      {activeTab === "cupons" && (
+        <section style={{ display: "grid", gap: "18px" }}>
+          <div className="panel" style={{ padding: "22px" }}>
+            <h2 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "6px" }}>
+              Criar Cupom Promocional
+            </h2>
+            <p style={{ fontSize: "12px", color: "var(--muted)", marginBottom: "16px" }}>
+              Cupons ativos são validados automaticamente no carrinho e no checkout da loja.
+            </p>
+
+            <form
+              onSubmit={handleCreateCoupon}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                gap: "12px",
+                alignItems: "end",
+              }}
+            >
+              <div>
+                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
+                  Código *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newCoupon.code}
+                  onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value.toUpperCase() })}
+                  className="store-search-input"
+                  style={{ height: "38px", borderRadius: "8px", textTransform: "uppercase" }}
+                  placeholder="SMKON10"
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
+                  Tipo
+                </label>
+                <select
+                  value={newCoupon.discount_type}
+                  onChange={(e) =>
+                    setNewCoupon({
+                      ...newCoupon,
+                      discount_type: e.target.value === "fixed" ? "fixed" : "percent",
+                    })
+                  }
+                  style={{
+                    width: "100%",
+                    height: "38px",
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--line)",
+                    borderRadius: "8px",
+                    color: "#fff",
+                    padding: "0 10px",
+                    fontSize: "13px",
+                  }}
+                >
+                  <option value="percent">Percentual (%)</option>
+                  <option value="fixed">Valor Fixo (R$)</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
+                  {newCoupon.discount_type === "percent" ? "Desconto (% até 90) *" : "Desconto (R$) *"}
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  max={newCoupon.discount_type === "percent" ? "90" : undefined}
+                  step={newCoupon.discount_type === "percent" ? "1" : "0.01"}
+                  value={newCoupon.discount_value}
+                  onChange={(e) => setNewCoupon({ ...newCoupon, discount_value: e.target.value })}
+                  className="store-search-input"
+                  style={{ height: "38px", borderRadius: "8px" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
+                  Pedido Mínimo (R$)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={newCoupon.min_order_brl}
+                  onChange={(e) => setNewCoupon({ ...newCoupon, min_order_brl: e.target.value })}
+                  className="store-search-input"
+                  style={{ height: "38px", borderRadius: "8px" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
+                  Limite de Usos
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={newCoupon.max_uses}
+                  onChange={(e) => setNewCoupon({ ...newCoupon, max_uses: e.target.value })}
+                  className="store-search-input"
+                  style={{ height: "38px", borderRadius: "8px" }}
+                  placeholder="Ilimitado"
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
+                  Validade
+                </label>
+                <input
+                  type="date"
+                  value={newCoupon.expires_at}
+                  onChange={(e) => setNewCoupon({ ...newCoupon, expires_at: e.target.value })}
+                  className="store-search-input"
+                  style={{ height: "38px", borderRadius: "8px" }}
+                />
+              </div>
+
+              <div style={{ gridColumn: "1 / -1", display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center" }}>
+                <input
+                  type="text"
+                  value={newCoupon.description}
+                  onChange={(e) => setNewCoupon({ ...newCoupon, description: e.target.value })}
+                  className="store-search-input"
+                  style={{ height: "38px", borderRadius: "8px", flex: "1 1 240px" }}
+                  placeholder="Descrição opcional (ex: Boas-vindas primeira compra)"
+                />
+                <button
+                  type="submit"
+                  disabled={savingCoupon}
+                  className="store-btn store-btn-primary"
+                  style={{ height: "38px", padding: "0 20px" }}
+                >
+                  {savingCoupon ? "Criando..." : "+ Criar Cupom"}
+                </button>
+              </div>
+            </form>
+
+            {couponFeedback && (
+              <div
+                style={{
+                  marginTop: "12px",
+                  fontSize: "13px",
+                  color: couponFeedback.type === "ok" ? "var(--ok)" : "#ff8a8a",
+                }}
+              >
+                {couponFeedback.text}
+              </div>
+            )}
+          </div>
+
+          <div className="panel" style={{ padding: "22px" }}>
+            <h3 style={{ fontSize: "15px", fontWeight: "700", color: "#fff", marginBottom: "14px" }}>
+              Cupons Cadastrados ({coupons.length})
+            </h3>
+
+            {couponsLoading ? (
+              <p style={{ fontSize: "13px", color: "var(--muted)" }}>Carregando cupons...</p>
+            ) : coupons.length === 0 ? (
+              <p style={{ fontSize: "13px", color: "var(--muted)" }}>
+                Nenhum cupom cadastrado ainda neste workspace.
+              </p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid var(--line)", color: "var(--muted)", textAlign: "left" }}>
+                      <th style={{ padding: "10px 8px" }}>Código</th>
+                      <th style={{ padding: "10px 8px" }}>Desconto</th>
+                      <th style={{ padding: "10px 8px" }}>Mínimo</th>
+                      <th style={{ padding: "10px 8px" }}>Usos</th>
+                      <th style={{ padding: "10px 8px" }}>Validade</th>
+                      <th style={{ padding: "10px 8px" }}>Status</th>
+                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {coupons.map((coupon) => {
+                      const isExpired =
+                        couponsCheckedAt > 0 &&
+                        Boolean(coupon.expires_at) &&
+                        new Date(String(coupon.expires_at)).getTime() < couponsCheckedAt;
+                      return (
+                        <tr key={coupon.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                          <td style={{ padding: "10px 8px" }}>
+                            <strong style={{ color: "#fff", letterSpacing: "0.04em" }}>{coupon.code}</strong>
+                            {coupon.description && (
+                              <div style={{ fontSize: "11px", color: "var(--muted)" }}>{coupon.description}</div>
+                            )}
+                          </td>
+                          <td style={{ padding: "10px 8px", color: "#fff" }}>
+                            {coupon.discount_type === "percent"
+                              ? `${coupon.discount_value}%`
+                              : (coupon.discount_value / 100).toLocaleString("pt-BR", {
+                                  style: "currency",
+                                  currency: "BRL",
+                                })}
+                          </td>
+                          <td style={{ padding: "10px 8px", color: "var(--muted)" }}>
+                            {coupon.min_order_cents > 0
+                              ? (coupon.min_order_cents / 100).toLocaleString("pt-BR", {
+                                  style: "currency",
+                                  currency: "BRL",
+                                })
+                              : "Sem mínimo"}
+                          </td>
+                          <td style={{ padding: "10px 8px", color: "var(--muted)" }}>
+                            {coupon.used_count} / {coupon.max_uses ?? "∞"}
+                          </td>
+                          <td style={{ padding: "10px 8px", color: "var(--muted)" }}>
+                            {coupon.expires_at
+                              ? new Date(coupon.expires_at).toLocaleDateString("pt-BR")
+                              : "Sem prazo"}
+                          </td>
+                          <td style={{ padding: "10px 8px" }}>
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                padding: "3px 8px",
+                                borderRadius: "999px",
+                                border: "1px solid var(--line)",
+                                color: isExpired ? "#ff8a8a" : coupon.active ? "var(--ok)" : "var(--muted)",
+                              }}
+                            >
+                              {isExpired ? "Expirado" : coupon.active ? "Ativo" : "Pausado"}
+                            </span>
+                          </td>
+                          <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCoupon(coupon)}
+                              className="store-btn store-btn-secondary"
+                              style={{ padding: "5px 10px", fontSize: "12px", marginRight: "6px" }}
+                            >
+                              {coupon.active ? "Pausar" : "Ativar"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCoupon(coupon)}
+                              className="store-btn store-btn-secondary"
+                              style={{ padding: "5px 10px", fontSize: "12px", color: "#ff8a8a" }}
+                            >
+                              Excluir
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </section>
       )}
 

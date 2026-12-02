@@ -402,7 +402,7 @@ export async function getStoreProductBySlug(
 }
 
 export async function validateCoupon(
-  organizationId: string,
+  organizationId: string | null | undefined,
   code: string,
   subtotalCents: number,
 ): Promise<{ valid: boolean; coupon?: StoreCouponInfo; reason?: string }> {
@@ -410,24 +410,31 @@ export async function validateCoupon(
   if (!supabase) return { valid: false, reason: "Serviço indisponível." };
 
   const cleanCode = code.trim().toUpperCase();
-  const now = new Date().toISOString();
+  if (!cleanCode) {
+    return { valid: false, reason: "Informe um código de cupom." };
+  }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("store_coupons")
     .select("*")
-    .eq("organization_id", organizationId)
     .eq("code", cleanCode)
-    .eq("is_active", true)
-    .lte("valid_from", now)
-    .maybeSingle();
+    .eq("active", true);
+
+  if (organizationId && organizationId !== "00000000-0000-0000-0000-000000000000") {
+    query = query.eq("organization_id", organizationId);
+  } else {
+    query = query.order("created_at", { ascending: false }).limit(1);
+  }
+
+  const { data, error } = await query.maybeSingle();
 
   if (error || !data) {
     return { valid: false, reason: "Cupom não encontrado ou inativo." };
   }
 
-  const row = data as unknown as Record<string, unknown>;
+  const row = data;
 
-  if (row.valid_until && new Date(String(row.valid_until)).getTime() < Date.now()) {
+  if (row.expires_at && new Date(String(row.expires_at)).getTime() < Date.now()) {
     return { valid: false, reason: "Este cupom já expirou." };
   }
 
@@ -435,7 +442,7 @@ export async function validateCoupon(
     return { valid: false, reason: "Este cupom atingiu o limite de usos." };
   }
 
-  const minOrderCents = Number(row.min_order_amount_cents || 0);
+  const minOrderCents = Number(row.min_order_cents || 0);
   if (subtotalCents < minOrderCents) {
     return {
       valid: false,
@@ -446,15 +453,15 @@ export async function validateCoupon(
     };
   }
 
-  const discountType = row.discount_type === "percentage" ? "percentage" : "fixed";
+  const discountType =
+    row.discount_type === "percent" || row.discount_type === "percentage"
+      ? "percentage"
+      : "fixed";
   const discountValue = Number(row.discount_value || 0);
   let discountAmountCents = 0;
 
   if (discountType === "percentage") {
     discountAmountCents = Math.round((subtotalCents * discountValue) / 100);
-    if (row.max_discount_amount_cents) {
-      discountAmountCents = Math.min(discountAmountCents, Number(row.max_discount_amount_cents));
-    }
   } else {
     discountAmountCents = Math.min(discountValue, subtotalCents);
   }

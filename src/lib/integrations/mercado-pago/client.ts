@@ -60,7 +60,11 @@ export async function createPixPayment({
           }
         : undefined,
     },
-    notification_url: webhookUrl || (process.env.NEXT_PUBLIC_APP_URL ? `${process.env.NEXT_PUBLIC_APP_URL}/api/webhooks/mercadopago` : undefined),
+    notification_url:
+      webhookUrl ||
+      ((process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL)
+        ? `${process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL}/api/webhooks/mercadopago`
+        : undefined),
   };
 
   const res = await fetch(`${MP_BASE_URL}/v1/payments`, {
@@ -108,7 +112,7 @@ export async function createPreference({
   payer,
   accessToken,
   shippingAmountCents = 0,
-  returnBaseUrl = "https://smkon.com.br",
+  returnBaseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.vercel.app",
 }: CreatePreferenceParams): Promise<MercadoPagoPreferenceResponse> {
   const token = getMercadoPagoAccessToken(accessToken);
 

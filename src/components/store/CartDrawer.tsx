@@ -267,7 +267,7 @@ export function CartDrawer() {
                       )}
                       <span style={{ color: "var(--store-muted)", fontSize: "11px" }}>{progressPct}%</span>
                     </div>
-                    <div style={{ width: "100%", height: "6px", background: "rgba(255,255,255,0.08)", borderRadius: "999px", overflow: "hidden" }}>
+                    <div style={{ width: "100%", height: "6px", background: "rgba(9, 9, 11, 0.08)", borderRadius: "999px", overflow: "hidden" }}>
                       <div
                         style={{
                           width: `${progressPct}%`,
