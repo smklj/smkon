@@ -7,8 +7,11 @@ export default defineConfig({
   worker: defineWorker({
     ...cache,
     name: "smkon",
-    entrypoint: "vinext/server/fetch-handler",
+    entrypoint: "./cloudflare/worker.ts",
     compatibilityDate: "2026-12-02",
+    triggers: [
+      { type: "scheduled", schedule: "17 11 * * *" },
+    ],
     observability: {
       enabled: true,
       traces: {
