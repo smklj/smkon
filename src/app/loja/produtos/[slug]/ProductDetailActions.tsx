@@ -55,7 +55,7 @@ export function ProductDetailActions({ product }: { product: StoreProduct }) {
               padding: "8px 14px",
               background: "none",
               border: "none",
-              color: "#fff",
+              color: "var(--store-text)",
               cursor: "pointer",
             }}
           >
@@ -72,7 +72,7 @@ export function ProductDetailActions({ product }: { product: StoreProduct }) {
               padding: "8px 14px",
               background: "none",
               border: "none",
-              color: "#fff",
+              color: "var(--store-text)",
               cursor: "pointer",
             }}
           >

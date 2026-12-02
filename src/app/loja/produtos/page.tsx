@@ -57,7 +57,7 @@ export default async function StoreProductsPage({ searchParams }: Props) {
       {/* Header do Catálogo */}
       <div style={{ marginBottom: "28px" }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: "12px", flexWrap: "wrap" }}>
-          <h1 style={{ fontSize: "28px", fontWeight: "800", color: "#fff" }}>
+          <h1 style={{ fontSize: "28px", fontWeight: "800", color: "var(--store-text)" }}>
             {category ? `Categoria: ${category}` : search ? `Busca: "${search}"` : "Catálogo de Produtos"}
           </h1>
           <span style={{ color: "var(--store-muted)", fontSize: "14px" }}>
@@ -122,7 +122,7 @@ export default async function StoreProductsPage({ searchParams }: Props) {
           <div style={{ color: "var(--store-accent)", display: "inline-grid", placeItems: "center" }}>
             <IconSearch size={34} />
           </div>
-          <h3 style={{ fontSize: "18px", color: "#fff", marginTop: "16px", marginBottom: "8px" }}>
+          <h3 style={{ fontSize: "18px", color: "var(--store-text)", marginTop: "16px", marginBottom: "8px" }}>
             Nenhum produto encontrado
           </h3>
           <p style={{ color: "var(--store-muted)", fontSize: "14px", maxWidth: "440px", margin: "0 auto 24px" }}>

@@ -39,7 +39,7 @@ export function OrderPixBox({
       <span style={{ fontSize: "12px", color: "var(--store-accent)", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.08em" }}>
         Pague via PIX com Aprovação Imediata
       </span>
-      <h3 style={{ fontSize: "20px", fontWeight: "700", color: "#fff", marginTop: "4px", marginBottom: "8px" }}>
+      <h3 style={{ fontSize: "20px", fontWeight: "700", color: "var(--store-text)", marginTop: "4px", marginBottom: "8px" }}>
         Valor: {formatBRL(totalAmountCents)}
       </h3>
       <p style={{ fontSize: "13px", color: "var(--store-muted)", maxWidth: "480px", margin: "0 auto 20px" }}>

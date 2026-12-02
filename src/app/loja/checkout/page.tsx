@@ -172,7 +172,7 @@ export default function CheckoutPage() {
   if (items.length === 0) {
     return (
       <div style={{ textAlign: "center", padding: "80px 20px" }}>
-        <h2 style={{ color: "#fff", marginBottom: "12px" }}>Seu carrinho está vazio</h2>
+        <h2 style={{ color: "var(--store-text)", marginBottom: "12px" }}>Seu carrinho está vazio</h2>
         <Link href="/loja/produtos" className="store-btn store-btn-primary">
           Ir às Compras
         </Link>
@@ -182,7 +182,7 @@ export default function CheckoutPage() {
 
   return (
     <div style={{ maxWidth: "1000px", margin: "0 auto" }}>
-      <h1 style={{ fontSize: "28px", fontWeight: "800", color: "#fff", marginBottom: "28px" }}>
+      <h1 style={{ fontSize: "28px", fontWeight: "800", color: "var(--store-text)", marginBottom: "28px" }}>
         Finalizar Pedido Seguro 🔒
       </h1>
 
@@ -206,7 +206,7 @@ export default function CheckoutPage() {
                 padding: "24px",
               }}
             >
-              <h2 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "16px" }}>
+              <h2 style={{ fontSize: "16px", fontWeight: "700", color: "var(--store-text)", marginBottom: "16px" }}>
                 1. Seus Dados de Identificação
               </h2>
 
@@ -284,7 +284,7 @@ export default function CheckoutPage() {
                   padding: "24px",
                 }}
               >
-                <h2 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "16px" }}>
+                <h2 style={{ fontSize: "16px", fontWeight: "700", color: "var(--store-text)", marginBottom: "16px" }}>
                   2. Endereço de Entrega
                 </h2>
 
@@ -417,7 +417,7 @@ export default function CheckoutPage() {
                 {/* Opções de Envio */}
                 {shippingQuotes.length > 0 && (
                   <div style={{ marginTop: "20px" }}>
-                    <h3 style={{ fontSize: "14px", fontWeight: "600", color: "#fff", marginBottom: "8px" }}>
+                    <h3 style={{ fontSize: "14px", fontWeight: "600", color: "var(--store-text)", marginBottom: "8px" }}>
                       Opção de Frete
                     </h3>
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -451,7 +451,7 @@ export default function CheckoutPage() {
                               </div>
                             </div>
                           </div>
-                          <span style={{ fontWeight: "700", color: "#fff" }}>
+                          <span style={{ fontWeight: "700", color: "var(--store-text)" }}>
                             {q.priceCents === 0 ? "Grátis" : formatBRL(q.priceCents)}
                           </span>
                         </label>
@@ -471,7 +471,7 @@ export default function CheckoutPage() {
                 padding: "24px",
               }}
             >
-              <h2 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "16px" }}>
+              <h2 style={{ fontSize: "16px", fontWeight: "700", color: "var(--store-text)", marginBottom: "16px" }}>
                 {hasPhysical ? "3" : "2"}. Forma de Pagamento
               </h2>
 
@@ -497,7 +497,7 @@ export default function CheckoutPage() {
                       onChange={() => setPaymentMethod("pix")}
                     />
                     <div>
-                      <div style={{ fontSize: "14px", fontWeight: "700", color: "#fff" }}>
+                      <div style={{ fontSize: "14px", fontWeight: "700", color: "var(--store-text)" }}>
                         PIX Instantâneo
                       </div>
                       <div style={{ fontSize: "12px", color: "var(--store-muted)" }}>
@@ -531,7 +531,7 @@ export default function CheckoutPage() {
                       onChange={() => setPaymentMethod("credit_card")}
                     />
                     <div>
-                      <div style={{ fontSize: "14px", fontWeight: "700", color: "#fff" }}>
+                      <div style={{ fontSize: "14px", fontWeight: "700", color: "var(--store-text)" }}>
                         Cartão de Crédito
                       </div>
                       <div style={{ fontSize: "12px", color: "var(--store-muted)" }}>
@@ -559,7 +559,7 @@ export default function CheckoutPage() {
               gap: "18px",
             }}
           >
-            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
+            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--store-text)" }}>
               Itens do Pedido ({items.length})
             </h2>
 
@@ -573,12 +573,12 @@ export default function CheckoutPage() {
                     style={{ width: "44px", height: "44px", borderRadius: "6px", objectFit: "cover" }}
                   />
                   <div style={{ flex: 1 }}>
-                    <div style={{ color: "#fff", fontWeight: "500" }}>{item.name}</div>
+                    <div style={{ color: "var(--store-text)", fontWeight: "500" }}>{item.name}</div>
                     <div style={{ color: "var(--store-muted)", fontSize: "11px" }}>
                       Qtd: {item.quantity} · {formatBRL(item.priceCents)} cada
                     </div>
                   </div>
-                  <div style={{ fontWeight: "700", color: "#fff" }}>
+                  <div style={{ fontWeight: "700", color: "var(--store-text)" }}>
                     {formatBRL(item.priceCents * item.quantity)}
                   </div>
                 </div>
@@ -611,7 +611,7 @@ export default function CheckoutPage() {
                   justifyContent: "space-between",
                   fontWeight: "800",
                   fontSize: "20px",
-                  color: "#fff",
+                  color: "var(--store-text)",
                   borderTop: "1px solid var(--store-border)",
                   paddingTop: "12px",
                   marginTop: "6px",

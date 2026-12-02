@@ -144,7 +144,7 @@ export function WishlistDrawer() {
             <div style={{ color: "var(--store-accent)", margin: "0 auto 12px" }}>
               {tab === "salvos" ? <IconHeart size={32} /> : <IconHistory size={32} />}
             </div>
-            <h3 style={{ fontSize: "15px", color: "#fff", marginBottom: "6px" }}>
+            <h3 style={{ fontSize: "15px", color: "var(--store-text)", marginBottom: "6px" }}>
               {tab === "salvos" ? "Nenhum item favoritado ainda" : "Nenhum produto visto recentemente"}
             </h3>
             <p style={{ fontSize: "12px", color: "var(--store-muted)", marginBottom: "18px", lineHeight: 1.5 }}>

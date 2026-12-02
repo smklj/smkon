@@ -53,7 +53,7 @@ export function QuickViewModal({
 
           <div className="store-quickview-info">
             <span className="store-card-category">{product.category}</span>
-            <h2 style={{ fontSize: "20px", fontWeight: 700, color: "#fff", lineHeight: 1.3 }}>
+            <h2 style={{ fontSize: "20px", fontWeight: 700, color: "var(--store-text)", lineHeight: 1.3 }}>
               {product.name}
             </h2>
 
@@ -68,7 +68,7 @@ export function QuickViewModal({
               {product.compare_at_price_cents && product.compare_at_price_cents > product.price_cents && (
                 <div className="store-compare-price">{formatBRL(product.compare_at_price_cents)}</div>
               )}
-              <div style={{ fontSize: "26px", fontWeight: 800, color: "#fff" }}>
+              <div style={{ fontSize: "26px", fontWeight: 800, color: "var(--store-text)" }}>
                 {formatBRL(product.price_cents)}
               </div>
               {!isShopee && (

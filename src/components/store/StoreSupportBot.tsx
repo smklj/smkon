@@ -123,7 +123,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           <div
             style={{
               padding: "14px 16px",
-              background: "linear-gradient(135deg, rgba(37, 99, 255, 0.22), rgba(124, 58, 237, 0.22))",
+              background: "linear-gradient(135deg, rgba(212, 175, 55, 0.16), rgba(212, 175, 55, 0.04))",
               borderBottom: "1px solid var(--store-border)",
               display: "flex",
               alignItems: "center",
@@ -139,7 +139,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                 style={{ borderRadius: "8px", objectFit: "cover" }}
               />
               <div>
-                <div style={{ fontSize: "14px", fontWeight: 700, color: "#fff" }}>
+                <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--store-text)" }}>
                   Suporte {storeName}
                 </div>
                 <div style={{ fontSize: "11px", color: "var(--store-accent)" }}>
@@ -193,7 +193,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                     borderRadius: msg.role === "user" ? "12px 12px 2px 12px" : "12px 12px 12px 2px",
                     background: msg.role === "user" ? "var(--store-primary)" : "rgba(255, 255, 255, 0.06)",
                     border: msg.role === "user" ? "none" : "1px solid var(--store-border)",
-                    color: "#fff",
+                    color: "var(--store-text)",
                     fontSize: "13px",
                     lineHeight: "1.45",
                     whiteSpace: "pre-line",
@@ -288,7 +288,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                 borderRadius: "8px",
                 border: "1px solid var(--store-border)",
                 background: "var(--store-surface)",
-                color: "#fff",
+                color: "var(--store-text)",
                 padding: "0 12px",
                 fontSize: "13px",
               }}

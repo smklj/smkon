@@ -109,7 +109,7 @@ export default function CartPage() {
     return (
       <div style={{ textAlign: "center", padding: "80px 20px" }}>
         <span style={{ fontSize: "54px" }}>🛒</span>
-        <h1 style={{ fontSize: "24px", color: "#fff", marginTop: "16px", marginBottom: "8px" }}>
+        <h1 style={{ fontSize: "24px", color: "var(--store-text)", marginTop: "16px", marginBottom: "8px" }}>
           Seu carrinho está vazio
         </h1>
         <p style={{ color: "var(--store-muted)", fontSize: "14px", marginBottom: "24px" }}>
@@ -124,7 +124,7 @@ export default function CartPage() {
 
   return (
     <div>
-      <h1 style={{ fontSize: "28px", fontWeight: "800", color: "#fff", marginBottom: "24px" }}>
+      <h1 style={{ fontSize: "28px", fontWeight: "800", color: "var(--store-text)", marginBottom: "24px" }}>
         Carrinho de Compras
       </h1>
 
@@ -166,7 +166,7 @@ export default function CartPage() {
               />
 
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "6px" }}>
-                <h3 style={{ fontSize: "15px", fontWeight: "600", color: "#fff" }}>
+                <h3 style={{ fontSize: "15px", fontWeight: "600", color: "var(--store-text)" }}>
                   <Link href={`/loja/produtos/${item.slug}`}>{item.name}</Link>
                 </h3>
 
@@ -186,7 +186,7 @@ export default function CartPage() {
                     <button
                       type="button"
                       onClick={() => updateQuantity(item.productId, item.quantity - 1)}
-                      style={{ padding: "4px 10px", background: "none", border: "none", color: "#fff", cursor: "pointer" }}
+                      style={{ padding: "4px 10px", background: "none", border: "none", color: "var(--store-text)", cursor: "pointer" }}
                     >
                       -
                     </button>
@@ -196,7 +196,7 @@ export default function CartPage() {
                     <button
                       type="button"
                       onClick={() => updateQuantity(item.productId, item.quantity + 1)}
-                      style={{ padding: "4px 10px", background: "none", border: "none", color: "#fff", cursor: "pointer" }}
+                      style={{ padding: "4px 10px", background: "none", border: "none", color: "var(--store-text)", cursor: "pointer" }}
                     >
                       +
                     </button>
@@ -224,7 +224,7 @@ export default function CartPage() {
           {/* Cálculo de Frete */}
           {hasPhysical && (
             <div style={{ marginTop: "12px" }}>
-              <h4 style={{ fontSize: "14px", fontWeight: "600", color: "#fff", marginBottom: "8px" }}>
+              <h4 style={{ fontSize: "14px", fontWeight: "600", color: "var(--store-text)", marginBottom: "8px" }}>
                 Simular Frete e Prazo
               </h4>
               <form onSubmit={handleCalculateShipping} style={{ display: "flex", gap: "8px", maxWidth: "340px" }}>
@@ -240,7 +240,7 @@ export default function CartPage() {
                     border: "1px solid var(--store-border)",
                     borderRadius: "8px",
                     padding: "0 12px",
-                    color: "#fff",
+                    color: "var(--store-text)",
                     fontSize: "13px",
                   }}
                 />
@@ -290,7 +290,7 @@ export default function CartPage() {
                           </div>
                         </div>
                       </div>
-                      <span style={{ fontWeight: "700", color: "#fff" }}>
+                      <span style={{ fontWeight: "700", color: "var(--store-text)" }}>
                         {q.priceCents === 0 ? "Grátis" : formatBRL(q.priceCents)}
                       </span>
                     </label>
@@ -313,7 +313,7 @@ export default function CartPage() {
             gap: "18px",
           }}
         >
-          <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>Resumo da Compra</h2>
+          <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--store-text)" }}>Resumo da Compra</h2>
 
           {/* Cupom */}
           {coupon ? (
@@ -353,7 +353,7 @@ export default function CartPage() {
                   border: "1px solid var(--store-border)",
                   borderRadius: "8px",
                   padding: "0 12px",
-                  color: "#fff",
+                  color: "var(--store-text)",
                   fontSize: "13px",
                 }}
               />
@@ -399,7 +399,7 @@ export default function CartPage() {
                 justifyContent: "space-between",
                 fontWeight: "800",
                 fontSize: "20px",
-                color: "#fff",
+                color: "var(--store-text)",
                 borderTop: "1px solid var(--store-border)",
                 paddingTop: "14px",
                 marginTop: "6px",

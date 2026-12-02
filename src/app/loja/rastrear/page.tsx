@@ -52,7 +52,7 @@ export default function RastrearPedidoPage() {
           Central de Rastreamento & Downloads
         </span>
 
-        <h1 style={{ fontSize: "28px", fontWeight: 800, color: "#fff", marginBottom: "10px" }}>
+        <h1 style={{ fontSize: "28px", fontWeight: 800, color: "var(--store-text)", marginBottom: "10px" }}>
           Rastrear Pedido ou Acessar Infoproduto
         </h1>
         <p style={{ fontSize: "14px", color: "var(--store-muted)", lineHeight: "1.6", marginBottom: "24px" }}>

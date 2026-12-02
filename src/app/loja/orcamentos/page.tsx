@@ -110,7 +110,7 @@ export default function OrcamentosEngenhariaPage() {
         <span className="store-hero-badge" style={{ marginBottom: "12px", display: "inline-block" }}>
           SMKON Engineering · Orçamento Automatizado
         </span>
-        <h1 style={{ fontSize: "clamp(26px, 3.8vw, 38px)", fontWeight: 800, color: "#fff", marginBottom: "10px" }}>
+        <h1 style={{ fontSize: "clamp(26px, 3.8vw, 38px)", fontWeight: 800, color: "var(--store-text)", marginBottom: "10px" }}>
           Simulador Inteligente de Sites, APIs & Sistemas
         </h1>
         <p style={{ fontSize: "15px", color: "var(--store-muted)", maxWidth: "740px", lineHeight: "1.6", margin: 0 }}>
@@ -139,7 +139,7 @@ export default function OrcamentosEngenhariaPage() {
           }}
         >
           <div>
-            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "#fff", marginBottom: "12px" }}>
+            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "var(--store-text)", marginBottom: "12px" }}>
               1. Tipo de Solução
             </h2>
             <div style={{ display: "grid", gap: "10px" }}>
@@ -156,7 +156,7 @@ export default function OrcamentosEngenhariaPage() {
                       borderRadius: "10px",
                       border: active ? "1px solid var(--store-accent)" : "1px solid var(--store-border)",
                       background: active ? "rgba(212, 175, 55, 0.12)" : "var(--store-card)",
-                      color: "#fff",
+                      color: "var(--store-text)",
                       cursor: "pointer",
                       display: "flex",
                       justifyContent: "space-between",
@@ -175,7 +175,7 @@ export default function OrcamentosEngenhariaPage() {
           </div>
 
           <div>
-            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "#fff", marginBottom: "12px" }}>
+            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "var(--store-text)", marginBottom: "12px" }}>
               2. Módulos & Integrações
             </h2>
             <div style={{ display: "grid", gap: "8px" }}>
@@ -197,7 +197,7 @@ export default function OrcamentosEngenhariaPage() {
                       fontSize: "13px",
                     }}
                   >
-                    <span style={{ display: "flex", alignItems: "center", gap: "10px", color: "#fff" }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: "10px", color: "var(--store-text)" }}>
                       <input
                         type="checkbox"
                         checked={checked}
@@ -242,7 +242,7 @@ export default function OrcamentosEngenhariaPage() {
                   background: "var(--store-card)",
                   border: "1px solid var(--store-border)",
                   borderRadius: "8px",
-                  color: "#fff",
+                  color: "var(--store-text)",
                   padding: "0 10px",
                   fontSize: "13px",
                 }}
@@ -255,7 +255,7 @@ export default function OrcamentosEngenhariaPage() {
           </div>
 
           <div style={{ borderTop: "1px solid var(--store-border)", paddingTop: "18px", display: "grid", gap: "12px" }}>
-            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "#fff", margin: 0 }}>
+            <h2 style={{ fontSize: "17px", fontWeight: 700, color: "var(--store-text)", margin: 0 }}>
               3. Seus Dados para Gerar a Proposta
             </h2>
 
@@ -340,7 +340,7 @@ export default function OrcamentosEngenhariaPage() {
             <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--store-accent)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
               Estimativa em Tempo Real
             </span>
-            <h3 style={{ fontSize: "20px", fontWeight: 800, color: "#fff", marginTop: "6px" }}>
+            <h3 style={{ fontSize: "20px", fontWeight: 800, color: "var(--store-text)", marginTop: "6px" }}>
               {quote.projectLabel}
             </h3>
           </div>
@@ -357,13 +357,13 @@ export default function OrcamentosEngenhariaPage() {
             <div style={{ fontSize: "24px", fontWeight: 800, color: "var(--store-accent)", marginTop: "4px" }}>
               {formatBRL(quote.minEstimateCents)} – {formatBRL(quote.maxEstimateCents)}
             </div>
-            <div style={{ fontSize: "13px", color: "#fff", marginTop: "6px" }}>
+            <div style={{ fontSize: "13px", color: "var(--store-text)", marginTop: "6px" }}>
               ⏱️ Prazo estimado: <strong>{quote.estimatedDays} dias úteis</strong>
             </div>
           </div>
 
           <div>
-            <h4 style={{ fontSize: "13px", fontWeight: 700, color: "#fff", marginBottom: "8px" }}>
+            <h4 style={{ fontSize: "13px", fontWeight: 700, color: "var(--store-text)", marginBottom: "8px" }}>
               Entregáveis inclusos no escopo:
             </h4>
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "7px", fontSize: "12px", color: "#d4d4d8" }}>
@@ -374,7 +374,7 @@ export default function OrcamentosEngenhariaPage() {
           </div>
 
           <div>
-            <h4 style={{ fontSize: "13px", fontWeight: 700, color: "#fff", marginBottom: "8px" }}>
+            <h4 style={{ fontSize: "13px", fontWeight: 700, color: "var(--store-text)", marginBottom: "8px" }}>
               Stack tecnológica recomendada:
             </h4>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
@@ -387,7 +387,7 @@ export default function OrcamentosEngenhariaPage() {
                     borderRadius: "999px",
                     background: "rgba(255, 255, 255, 0.06)",
                     border: "1px solid var(--store-border)",
-                    color: "#fff",
+                    color: "var(--store-text)",
                   }}
                 >
                   {tech}

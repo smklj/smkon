@@ -89,7 +89,7 @@ export function CartDrawer() {
             <div style={{ color: "var(--store-accent)", margin: "0 auto 14px" }}>
               <IconCart size={36} />
             </div>
-            <h3 style={{ fontSize: "16px", color: "#fff", marginBottom: "8px" }}>Seu carrinho está vazio</h3>
+            <h3 style={{ fontSize: "16px", color: "var(--store-text)", marginBottom: "8px" }}>Seu carrinho está vazio</h3>
             <p style={{ fontSize: "13px", color: "var(--store-muted)", marginBottom: "20px" }}>
               Explore nossos produtos, periféricos e infoprodutos para começar.
             </p>
@@ -138,7 +138,7 @@ export function CartDrawer() {
                             padding: "4px 8px",
                             background: "var(--store-surface)",
                             border: "none",
-                            color: "#fff",
+                            color: "var(--store-text)",
                             cursor: "pointer",
                           }}
                         >
@@ -154,7 +154,7 @@ export function CartDrawer() {
                             padding: "4px 8px",
                             background: "var(--store-surface)",
                             border: "none",
-                            color: "#fff",
+                            color: "var(--store-text)",
                             cursor: "pointer",
                           }}
                         >
@@ -221,7 +221,7 @@ export function CartDrawer() {
                       border: "1px solid var(--store-border)",
                       borderRadius: "6px",
                       padding: "0 10px",
-                      color: "#fff",
+                      color: "var(--store-text)",
                       fontSize: "12px",
                     }}
                   />
@@ -308,7 +308,7 @@ export function CartDrawer() {
                     justifyContent: "space-between",
                     fontWeight: "700",
                     fontSize: "16px",
-                    color: "#fff",
+                    color: "var(--store-text)",
                     borderTop: "1px solid var(--store-border)",
                     paddingTop: "8px",
                     marginTop: "4px",

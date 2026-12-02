@@ -32,7 +32,7 @@ export function CatalogSortSelect({ currentSort }: { currentSort: string }) {
           background: "var(--store-card)",
           border: "1px solid var(--store-border-strong)",
           borderRadius: "8px",
-          color: "#fff",
+          color: "var(--store-text)",
           fontSize: "12px",
           padding: "0 10px",
           cursor: "pointer",

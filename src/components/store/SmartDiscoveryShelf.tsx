@@ -209,7 +209,7 @@ export function SmartDiscoveryShelf({
               background: "var(--store-card)",
               border: "1px solid var(--store-border)",
               borderRadius: "8px",
-              color: "#fff",
+              color: "var(--store-text)",
               fontSize: "12px",
               padding: "0 10px",
               cursor: "pointer",
@@ -249,7 +249,7 @@ export function SmartDiscoveryShelf({
                   style={{ width: 42, height: 42, borderRadius: "8px", objectFit: "cover", flexShrink: 0 }}
                 />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: "12px", fontWeight: 600, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--store-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {p.name}
                   </div>
                   <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--store-accent)" }}>

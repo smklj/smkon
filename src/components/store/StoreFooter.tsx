@@ -27,8 +27,7 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
             />
           ) : (
             <Logo
-              variant="horizontal-gold"
-              gradientId="smkon-footer-official-gold"
+              variant="horizontal-ink"
               className="store-footer-official-svg"
               title={settings.store_name}
             />
@@ -94,15 +93,15 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
         <div className="store-footer-col">
           <h5>Segurança & Pagamento</h5>
           <div style={{ display: "flex", flexDirection: "column", gap: "11px", fontSize: "12px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#d4d4d8" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
               <span style={{ color: "var(--store-accent)" }}><IconShield size={15} /></span>
               <span>Criptografia SSL 256-bit ponta a ponta</span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#d4d4d8" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
               <span style={{ color: "var(--store-accent)" }}><IconZap size={15} /></span>
               <span>PIX com confirmação em tempo real</span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#d4d4d8" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
               <span style={{ color: "var(--store-accent)" }}><IconPackage size={15} /></span>
               <span>Envio rastreado Correios & transportadoras</span>
             </div>

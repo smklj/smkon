@@ -52,7 +52,7 @@ export default async function ProductDetailPage({ params }: Props) {
           {product.category}
         </Link>
         <span style={{ margin: "0 8px" }}>/</span>
-        <span style={{ color: "#fff" }}>{product.name}</span>
+        <span style={{ color: "var(--store-text)" }}>{product.name}</span>
       </nav>
 
       {/* Main product presentation */}
@@ -95,7 +95,7 @@ export default async function ProductDetailPage({ params }: Props) {
               )}
             </div>
 
-            <h1 style={{ fontSize: "26px", fontWeight: "800", color: "#fff", lineHeight: "1.3" }}>
+            <h1 style={{ fontSize: "26px", fontWeight: "800", color: "var(--store-text)", lineHeight: "1.3" }}>
               {product.name}
             </h1>
 
@@ -200,20 +200,20 @@ export default async function ProductDetailPage({ params }: Props) {
 
           {/* Especificações Técnicas estilo Marketplace */}
           <div style={{ marginTop: "8px", border: "1px solid var(--store-border)", borderRadius: "10px", overflow: "hidden" }}>
-            <div style={{ padding: "10px 14px", background: "rgba(255,255,255,0.03)", fontSize: "12px", fontWeight: 700, color: "#fff" }}>
+            <div style={{ padding: "10px 14px", background: "rgba(255,255,255,0.03)", fontSize: "12px", fontWeight: 700, color: "var(--store-text)" }}>
               Especificações Técnicas
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: "12px" }}>
               <div style={{ padding: "9px 14px", color: "var(--store-muted)", borderTop: "1px solid var(--store-border)" }}>Categoria</div>
-              <div style={{ padding: "9px 14px", color: "#fff", borderTop: "1px solid var(--store-border)" }}>{product.category}</div>
+              <div style={{ padding: "9px 14px", color: "var(--store-text)", borderTop: "1px solid var(--store-border)" }}>{product.category}</div>
               {product.sku && (
                 <>
                   <div style={{ padding: "9px 14px", color: "var(--store-muted)", borderTop: "1px solid var(--store-border)" }}>Código / SKU</div>
-                  <div style={{ padding: "9px 14px", color: "#fff", borderTop: "1px solid var(--store-border)" }}>{product.sku}</div>
+                  <div style={{ padding: "9px 14px", color: "var(--store-text)", borderTop: "1px solid var(--store-border)" }}>{product.sku}</div>
                 </>
               )}
               <div style={{ padding: "9px 14px", color: "var(--store-muted)", borderTop: "1px solid var(--store-border)" }}>Modalidade</div>
-              <div style={{ padding: "9px 14px", color: "#fff", borderTop: "1px solid var(--store-border)" }}>
+              <div style={{ padding: "9px 14px", color: "var(--store-text)", borderTop: "1px solid var(--store-border)" }}>
                 {isShopee ? "Compra Externa Shopee" : isDigital ? "Entrega Digital Automática" : "Produto Físico com Rastreio"}
               </div>
             </div>
@@ -221,7 +221,7 @@ export default async function ProductDetailPage({ params }: Props) {
 
           {/* Descrição */}
           <div style={{ marginTop: "12px" }}>
-            <h3 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "8px" }}>
+            <h3 style={{ fontSize: "16px", fontWeight: "700", color: "var(--store-text)", marginBottom: "8px" }}>
               Descrição do Produto
             </h3>
             <div

@@ -57,11 +57,11 @@ export default async function OrderPage({ params }: Props) {
         }}
       >
         <span style={{ fontSize: "48px" }}>{isPaid ? "🎉" : "⏳"}</span>
-        <h1 style={{ fontSize: "24px", fontWeight: "800", color: "#fff", marginTop: "12px", marginBottom: "6px" }}>
+        <h1 style={{ fontSize: "24px", fontWeight: "800", color: "var(--store-text)", marginTop: "12px", marginBottom: "6px" }}>
           {isPaid ? "Pagamento Confirmado com Sucesso!" : "Pedido Realizado — Aguardando Pagamento"}
         </h1>
         <p style={{ color: "var(--store-muted)", fontSize: "14px" }}>
-          Código do Pedido: <strong style={{ color: "#fff" }}>{order.order_code}</strong> · Realizado em{" "}
+          Código do Pedido: <strong style={{ color: "var(--store-text)" }}>{order.order_code}</strong> · Realizado em{" "}
           {new Date(order.created_at).toLocaleDateString("pt-BR")} às{" "}
           {new Date(order.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
         </p>
@@ -90,7 +90,7 @@ export default async function OrderPage({ params }: Props) {
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px" }}>
             <span style={{ fontSize: "24px" }}>💻</span>
             <div>
-              <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--store-text)" }}>
                 Seus Infoprodutos e Soluções Digitais
               </h2>
               <p style={{ fontSize: "12px", color: "var(--store-muted)" }}>
@@ -116,7 +116,7 @@ export default async function OrderPage({ params }: Props) {
                 }}
               >
                 <div>
-                  <h4 style={{ fontSize: "15px", fontWeight: "600", color: "#fff", marginBottom: "4px" }}>
+                  <h4 style={{ fontSize: "15px", fontWeight: "600", color: "var(--store-text)", marginBottom: "4px" }}>
                     {delivery.product_name}
                   </h4>
                   <div style={{ fontSize: "12px", color: "var(--store-muted)" }}>
@@ -156,7 +156,7 @@ export default async function OrderPage({ params }: Props) {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
-            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
+            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--store-text)" }}>
               📦 Status do Envio & Rastreamento
             </h2>
             {order.tracking_code && (
@@ -167,7 +167,7 @@ export default async function OrderPage({ params }: Props) {
           </div>
 
           <div style={{ fontSize: "13px", color: "var(--store-muted)", marginBottom: "16px" }}>
-            Transportadora: <strong style={{ color: "#fff" }}>{order.shipping_carrier_name}</strong> ({order.shipping_service_name || "Envio Padrão"}) · Prazo estimado: {order.shipping_estimated_days || 5} dias úteis
+            Transportadora: <strong style={{ color: "var(--store-text)" }}>{order.shipping_carrier_name}</strong> ({order.shipping_service_name || "Envio Padrão"}) · Prazo estimado: {order.shipping_estimated_days || 5} dias úteis
           </div>
 
           {order.shipment_events && order.shipment_events.length > 0 ? (
@@ -175,7 +175,7 @@ export default async function OrderPage({ params }: Props) {
               {order.shipment_events.map((evt) => (
                 <div key={evt.id} style={{ position: "relative" }}>
                   <div style={{ position: "absolute", left: "-22px", top: "3px", width: "10px", height: "10px", borderRadius: "50%", background: "var(--store-accent)" }} />
-                  <div style={{ fontSize: "13px", fontWeight: "600", color: "#fff" }}>{evt.description}</div>
+                  <div style={{ fontSize: "13px", fontWeight: "600", color: "var(--store-text)" }}>{evt.description}</div>
                   <div style={{ fontSize: "11px", color: "var(--store-muted)" }}>
                     {new Date(evt.occurred_at).toLocaleString("pt-BR")} {evt.location ? `· ${evt.location}` : ""}
                   </div>
@@ -205,7 +205,7 @@ export default async function OrderPage({ params }: Props) {
           marginBottom: "32px",
         }}
       >
-        <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>Itens Comprados</h2>
+        <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--store-text)" }}>Itens Comprados</h2>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           {order.items.map((item) => (
@@ -217,14 +217,14 @@ export default async function OrderPage({ params }: Props) {
                 style={{ width: "56px", height: "56px", borderRadius: "8px", objectFit: "cover" }}
               />
               <div style={{ flex: 1 }}>
-                <h4 style={{ fontSize: "14px", fontWeight: "600", color: "#fff", margin: 0 }}>
+                <h4 style={{ fontSize: "14px", fontWeight: "600", color: "var(--store-text)", margin: 0 }}>
                   <Link href={`/loja/produtos/${item.product_slug}`}>{item.product_name}</Link>
                 </h4>
                 <div style={{ fontSize: "12px", color: "var(--store-muted)" }}>
                   Qtd: {item.quantity} · Preço: {formatBRL(item.unit_price_cents)}
                 </div>
               </div>
-              <div style={{ fontSize: "14px", fontWeight: "700", color: "#fff" }}>
+              <div style={{ fontSize: "14px", fontWeight: "700", color: "var(--store-text)" }}>
                 {formatBRL(item.subtotal_cents)}
               </div>
             </div>
@@ -258,7 +258,7 @@ export default async function OrderPage({ params }: Props) {
               justifyContent: "space-between",
               fontWeight: "800",
               fontSize: "18px",
-              color: "#fff",
+              color: "var(--store-text)",
               borderTop: "1px solid var(--store-border)",
               paddingTop: "10px",
               marginTop: "4px",

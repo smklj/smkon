@@ -164,7 +164,7 @@ export default async function LojaHomePage() {
       <section className="store-engineering-cta">
         <div style={{ maxWidth: "620px" }}>
           <span className="store-section-kicker">SMKON Engineering Studio</span>
-          <h2 style={{ fontSize: "22px", fontWeight: 800, color: "#fff", margin: "6px 0 8px" }}>
+          <h2 style={{ fontSize: "22px", fontWeight: 800, color: "var(--store-text)", margin: "6px 0 8px" }}>
             Precisa de um site, loja virtual, API ou automação sob medida?
           </h2>
           <p style={{ fontSize: "13px", color: "var(--store-muted)", margin: 0, lineHeight: "1.6" }}>

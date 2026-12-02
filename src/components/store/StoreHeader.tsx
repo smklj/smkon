@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import gsap from "gsap";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
+import { useStoreTheme } from "@/lib/store/theme-context";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
@@ -17,8 +18,10 @@ import {
   IconCode,
   IconHeart,
   IconHistory,
+  IconMoon,
   IconPackage,
   IconSearch,
+  IconSun,
 } from "./StoreIcons";
 
 const RECENT_SEARCHES_KEY = "smkon_recent_searches_v1";
@@ -74,6 +77,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
   const { itemCount, openCart } = useCart();
   const { favorites, openWishlist, trackView } = useWishlist();
+  const { theme, toggleTheme } = useStoreTheme();
 
   const [optimisticNav, setOptimisticNav] = useState<string | null>(null);
   const [syncedRouteKey, setSyncedRouteKey] = useState(routeKey);
@@ -269,11 +273,11 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   return (
     <header ref={headerRef} className="store-header">
       <div className="store-header-container">
-        {/* Esquerda: Logo Horizontal Oficial Toda Branca */}
+        {/* Esquerda: Logo Horizontal Oficial Adaptativa ao Tema */}
         <Link href="/" className="store-logo" aria-label={settings.store_name}>
           {isDefaultLogo || !settings.logo_url ? (
             <Logo
-              variant="horizontal-white"
+              variant="horizontal-ink"
               className="store-header-official-svg"
               title={settings.store_name}
             />
@@ -418,7 +422,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                           style={{ width: 40, height: 40, borderRadius: "8px", objectFit: "cover", flexShrink: 0 }}
                         />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: "13px", fontWeight: 600, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--store-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             {prod.name}
                           </div>
                           <div style={{ fontSize: "11px", color: "var(--store-muted)" }}>
@@ -426,7 +430,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                             {prod.fulfillment_mode === "external_affiliate" ? " · Shopee" : prod.fulfillment_mode === "internal_digital" ? " · Entrega imediata" : ""}
                           </div>
                         </div>
-                        <span style={{ fontSize: "13px", fontWeight: 600, color: "#fff", flexShrink: 0 }}>
+                        <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--store-text)", flexShrink: 0 }}>
                           {formatBRL(prod.price_cents)}
                         </span>
                       </Link>
@@ -500,7 +504,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
               </div>
             </nav>
 
-            {/* Direita: Ferramentas Minimalistas (Lupa Discreta, Rastrear, Favoritos, Sacola) */}
+            {/* Direita: Ferramentas Minimalistas (Lupa, Tema, Rastrear, Favoritos, Sacola) */}
             <div className="store-header-tools">
               <button
                 type="button"
@@ -510,6 +514,16 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                 aria-label="Abrir busca"
               >
                 <IconSearch size={16} />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="store-tool-btn"
+                title={theme === "light" ? "Mudar para tema escuro" : "Mudar para tema claro"}
+                aria-label={theme === "light" ? "Ativar tema escuro" : "Ativar tema claro"}
+              >
+                {theme === "light" ? <IconMoon size={15} /> : <IconSun size={15} />}
               </button>
 
               <Link

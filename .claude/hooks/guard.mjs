@@ -11,6 +11,8 @@
  * `decide()` é puro para ser testado em tests/unit/claude-guard.test.ts.
  */
 
+import { pathToFileURL } from "node:url";
+
 const MAIN = "(?:main|master)";
 /** `git push`, também com opções globais antes do subcomando (git -C pasta push, git -c x=y push). */
 const GIT_PUSH = String.raw`\bgit(?:\s+-[cC]\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+push\b`;
@@ -136,6 +138,6 @@ async function main() {
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await main();
 }
