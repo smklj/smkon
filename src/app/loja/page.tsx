@@ -65,10 +65,10 @@ export default async function LojaHomePage() {
             marginBottom: "24px",
             padding: "10px 16px",
             borderRadius: "10px",
-            background: "rgba(212, 175, 55, 0.08)",
-            border: "1px solid rgba(212, 175, 55, 0.28)",
+            background: "rgba(184, 134, 11, 0.08)",
+            border: "1px solid rgba(184, 134, 11, 0.28)",
             fontSize: "12px",
-            color: "#e4e4e7",
+            color: "var(--store-text)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -77,7 +77,7 @@ export default async function LojaHomePage() {
           }}
         >
           <span>Vitrine em modo demonstração visual — cadastre seus produtos no painel para publicar automaticamente.</span>
-          <Link href="/admin/loja" style={{ color: "var(--store-accent)", fontWeight: 600, textDecoration: "none" }}>
+          <Link href="/admin/loja" style={{ color: "var(--store-accent)", fontWeight: 700, textDecoration: "none" }}>
             Gerenciar no Painel ↗
           </Link>
         </div>
@@ -140,12 +140,12 @@ export default async function LojaHomePage() {
           <section className="store-section store-section-shopee">
             <div className="store-section-header" style={{ borderColor: "rgba(238, 77, 45, 0.22)" }}>
               <div>
-                <span className="store-section-kicker" style={{ color: "#fdba74" }}>
+                <span className="store-section-kicker" style={{ color: "var(--store-shopee)" }}>
                   Compra Externa no Site Oficial Shopee
                 </span>
                 <h2 className="store-section-title">Achados Verificados</h2>
               </div>
-              <Link href="/loja/produtos?tipo=shopee" className="store-section-link" style={{ color: "#fdba74" }}>
+              <Link href="/loja/produtos?tipo=shopee" className="store-section-link" style={{ color: "var(--store-shopee)" }}>
                 <span>Ver todos na Shopee</span>
                 <IconArrowUpRight size={14} />
               </Link>

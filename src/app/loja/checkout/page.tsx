@@ -491,7 +491,7 @@ export default function CheckoutPage() {
                     borderRadius: "10px",
                     border: "1px solid",
                     borderColor: paymentMethod === "pix" ? "var(--store-accent)" : "var(--store-border)",
-                    background: paymentMethod === "pix" ? "rgba(0, 240, 255, 0.06)" : "transparent",
+                    background: paymentMethod === "pix" ? "rgba(184, 134, 11, 0.08)" : "transparent",
                     cursor: "pointer",
                   }}
                 >
@@ -511,7 +511,7 @@ export default function CheckoutPage() {
                       </div>
                     </div>
                   </div>
-                  <span style={{ fontSize: "11px", background: "var(--store-success)", color: "#000", fontWeight: "700", padding: "2px 8px", borderRadius: "4px" }}>
+                  <span style={{ fontSize: "11px", background: "var(--store-success)", color: "#ffffff", fontWeight: "700", padding: "2px 8px", borderRadius: "4px" }}>
                     Mais Rápido
                   </span>
                 </label>
@@ -525,7 +525,7 @@ export default function CheckoutPage() {
                     borderRadius: "10px",
                     border: "1px solid",
                     borderColor: paymentMethod === "credit_card" ? "var(--store-accent)" : "var(--store-border)",
-                    background: paymentMethod === "credit_card" ? "rgba(0, 240, 255, 0.06)" : "transparent",
+                    background: paymentMethod === "credit_card" ? "rgba(184, 134, 11, 0.08)" : "transparent",
                     cursor: "pointer",
                   }}
                 >

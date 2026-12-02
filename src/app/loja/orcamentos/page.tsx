@@ -100,11 +100,11 @@ export default function OrcamentosEngenhariaPage() {
       {/* Hero do Simulador */}
       <section
         style={{
-          background: "linear-gradient(135deg, #0c0d12 0%, #171308 65%, #050507 100%)",
+          background: "linear-gradient(135deg, #ffffff 0%, #faf6eb 65%, #f3ecda 100%)",
           border: "1px solid var(--store-border-strong)",
           borderRadius: "20px",
           padding: "36px 28px",
-          boxShadow: "0 20px 50px rgba(0, 0, 0, 0.5)",
+          boxShadow: "0 14px 36px rgba(9, 9, 11, 0.06)",
         }}
       >
         <span className="store-hero-badge" style={{ marginBottom: "12px", display: "inline-block" }}>
@@ -327,13 +327,13 @@ export default function OrcamentosEngenhariaPage() {
           style={{
             position: "sticky",
             top: "100px",
-            background: "linear-gradient(160deg, #13151d 0%, #090a0f 100%)",
+            background: "linear-gradient(160deg, #ffffff 0%, #fcf9f0 100%)",
             border: "1px solid var(--store-border-strong)",
             borderRadius: "18px",
             padding: "26px",
             display: "grid",
             gap: "18px",
-            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.45)",
+            boxShadow: "0 14px 34px rgba(9, 9, 11, 0.06)",
           }}
         >
           <div>
@@ -366,7 +366,7 @@ export default function OrcamentosEngenhariaPage() {
             <h4 style={{ fontSize: "13px", fontWeight: 700, color: "var(--store-text)", marginBottom: "8px" }}>
               Entregáveis inclusos no escopo:
             </h4>
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "7px", fontSize: "12px", color: "#d4d4d8" }}>
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "7px", fontSize: "12px", color: "var(--store-text)" }}>
               {quote.deliverables.map((item) => (
                 <li key={item}>✓ {item}</li>
               ))}
@@ -415,7 +415,7 @@ export default function OrcamentosEngenhariaPage() {
                   margin: 0,
                   whiteSpace: "pre-wrap",
                   fontSize: "11px",
-                  color: "#e4e4e7",
+                  color: "var(--store-text)",
                   fontFamily: "inherit",
                   lineHeight: "1.5",
                 }}

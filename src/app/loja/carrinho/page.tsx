@@ -271,7 +271,7 @@ export default function CartPage() {
                         borderRadius: "8px",
                         border: "1px solid",
                         borderColor: shippingOption?.serviceId === q.serviceId ? "var(--store-accent)" : "var(--store-border)",
-                        background: shippingOption?.serviceId === q.serviceId ? "rgba(0, 240, 255, 0.05)" : "transparent",
+                        background: shippingOption?.serviceId === q.serviceId ? "rgba(184, 134, 11, 0.08)" : "transparent",
                         cursor: "pointer",
                         fontSize: "13px",
                       }}

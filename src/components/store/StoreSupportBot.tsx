@@ -113,7 +113,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
             background: "var(--store-surface)",
             border: "1px solid var(--store-border)",
             borderRadius: "16px",
-            boxShadow: "0 20px 50px rgba(0, 0, 0, 0.55)",
+            boxShadow: "0 18px 44px rgba(9, 9, 11, 0.16)",
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
@@ -274,7 +274,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
               borderTop: "1px solid var(--store-border)",
               display: "flex",
               gap: "8px",
-              background: "rgba(0, 0, 0, 0.2)",
+              background: "#f8f8fa",
             }}
           >
             <input

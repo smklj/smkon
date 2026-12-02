@@ -45,7 +45,7 @@ export default function RastrearPedidoPage() {
           border: "1px solid var(--store-border-strong)",
           borderRadius: "20px",
           padding: "36px 28px",
-          boxShadow: "0 20px 50px rgba(0, 0, 0, 0.45)",
+          boxShadow: "0 16px 40px rgba(9, 9, 11, 0.08)",
         }}
       >
         <span className="store-hero-badge" style={{ marginBottom: "14px", display: "inline-block" }}>
@@ -61,7 +61,7 @@ export default function RastrearPedidoPage() {
 
         <form onSubmit={handleTrack} style={{ display: "grid", gap: "16px" }}>
           <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#cbd5e1", marginBottom: "6px" }}>
+            <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--store-text)", marginBottom: "6px" }}>
               Código do Pedido *
             </label>
             <input
@@ -76,7 +76,7 @@ export default function RastrearPedidoPage() {
           </div>
 
           <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#cbd5e1", marginBottom: "6px" }}>
+            <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--store-text)", marginBottom: "6px" }}>
               E-mail da Compra (opcional)
             </label>
             <input
@@ -94,9 +94,9 @@ export default function RastrearPedidoPage() {
               style={{
                 padding: "10px 14px",
                 borderRadius: "8px",
-                background: "rgba(239, 68, 68, 0.12)",
-                border: "1px solid rgba(239, 68, 68, 0.35)",
-                color: "#fca5a5",
+                background: "rgba(239, 68, 68, 0.08)",
+                border: "1px solid rgba(239, 68, 68, 0.28)",
+                color: "#b91c1c",
                 fontSize: "13px",
               }}
             >

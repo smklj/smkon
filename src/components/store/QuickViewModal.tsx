@@ -72,7 +72,7 @@ export function QuickViewModal({
                 {formatBRL(product.price_cents)}
               </div>
               {!isShopee && (
-                <div style={{ fontSize: "12px", color: "#34d399", fontWeight: 600 }}>
+                <div style={{ fontSize: "12px", color: "var(--store-success)", fontWeight: 600 }}>
                   em até 12x de {formatBRL(Math.round(product.price_cents / 12))} sem juros · PIX imediato
                 </div>
               )}
@@ -82,7 +82,7 @@ export function QuickViewModal({
               {product.short_description || product.description || "Produto selecionado no catálogo oficial SMKON."}
             </p>
 
-            <div style={{ fontSize: "12px", color: "#cbd5e1", display: "flex", alignItems: "center", gap: "6px" }}>
+            <div style={{ fontSize: "12px", color: "var(--store-muted)", display: "flex", alignItems: "center", gap: "6px" }}>
               {isDigital ? (
                 <>
                   <IconZap size={14} />

@@ -80,8 +80,8 @@ export default async function OrderPage({ params }: Props) {
       {isPaid && order.digital_deliveries && order.digital_deliveries.length > 0 && (
         <div
           style={{
-            background: "linear-gradient(180deg, rgba(124, 58, 237, 0.12) 0%, rgba(17, 22, 31, 0.9) 100%)",
-            border: "1px solid rgba(124, 58, 237, 0.35)",
+            background: "linear-gradient(180deg, #ffffff 0%, #fcf8ea 100%)",
+            border: "1px solid rgba(184, 134, 11, 0.32)",
             borderRadius: "16px",
             padding: "24px",
             marginBottom: "32px",
@@ -123,7 +123,7 @@ export default async function OrderPage({ params }: Props) {
                     Token de segurança: <code style={{ color: "var(--store-accent)" }}>{delivery.access_token.slice(0, 16)}...</code> · Validade até {new Date(delivery.expires_at).toLocaleDateString("pt-BR")}
                   </div>
                   {delivery.instructions && (
-                    <div style={{ fontSize: "12px", color: "#e2e8f0", marginTop: "4px" }}>
+                    <div style={{ fontSize: "12px", color: "var(--store-text)", marginTop: "4px" }}>
                       {delivery.instructions}
                     </div>
                   )}

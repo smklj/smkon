@@ -254,7 +254,7 @@ export function CartDrawer() {
                       padding: "10px 12px",
                     }}
                   >
-                    <div style={{ fontSize: "12px", color: "#f4f4f5", marginBottom: "6px", display: "flex", justifyContent: "space-between" }}>
+                    <div style={{ fontSize: "12px", color: "var(--store-text)", marginBottom: "6px", display: "flex", justifyContent: "space-between" }}>
                       {remainingCents === 0 ? (
                         <span style={{ color: "var(--store-accent)", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "5px" }}>
                           <IconCheck size={13} />
