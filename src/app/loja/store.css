@@ -1,4 +1,4 @@
-/* SMKON Storefront Styles — Light Luxury Default + Dark Black & Gold Toggle */
+/* SMKON Storefront Styles — Tema Claro Luxo Exclusivo */
 :root,
 .store-body[data-store-theme="light"] {
   --store-bg: #f5f5f7;
@@ -23,25 +23,6 @@
   --store-sidebar-compact: 74px;
 }
 
-.store-body[data-store-theme="dark"] {
-  --store-bg: #050507;
-  --store-surface: #0b0c10;
-  --store-card: #121319;
-  --store-card-hover: #191b24;
-  --store-primary: #d4af37;
-  --store-primary-hover: #f3d37a;
-  --store-accent: #f3d37a;
-  --store-secondary: #ffffff;
-  --store-success: #10b981;
-  --store-warning: #f59e0b;
-  --store-text: #ffffff;
-  --store-muted: #a1a1aa;
-  --store-border: rgba(255, 255, 255, 0.09);
-  --store-border-strong: rgba(212, 175, 55, 0.36);
-  --store-glow: 0 0 28px rgba(212, 175, 55, 0.25);
-  --store-glow-cyan: 0 0 24px rgba(243, 211, 122, 0.28);
-}
-
 .store-body {
   background-color: var(--store-bg);
   background-image:
@@ -51,11 +32,6 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-}
-.store-body[data-store-theme="dark"] {
-  background-image:
-    radial-gradient(ellipse 75% 45% at 50% -10%, rgba(212, 175, 55, 0.14), transparent 65%),
-    radial-gradient(ellipse 50% 35% at 88% 12%, rgba(255, 255, 255, 0.04), transparent 60%);
 }
 
 .store-shell {
@@ -1749,9 +1725,6 @@
 }
 .store-body[data-store-theme="light"] .store-logo {
   color: #09090b;
-}
-.store-body[data-store-theme="dark"] .store-logo {
-  color: #ffffff;
 }
 .store-body[data-store-theme="light"] .store-header-nav-pill {
   background: rgba(9, 9, 11, 0.06);

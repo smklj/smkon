@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import gsap from "gsap";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
-import { useStoreTheme } from "@/lib/store/theme-context";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
 import {
@@ -63,7 +62,6 @@ export function StoreShell({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeKey = resolveStoreKey(pathname, searchParams.get("tipo"));
-  const { theme } = useStoreTheme();
 
   const [expanded, setExpanded] = useState(false);
   const [optimisticKey, setOptimisticKey] = useState<string | null>(null);
@@ -106,7 +104,7 @@ export function StoreShell({
 
   return (
     <div
-      data-store-theme={theme}
+      data-store-theme="light"
       className={expanded ? "store-body store-shell sidebar-expanded" : "store-body store-shell"}
     >
       {/* Sidebar Inteligente Black & Gold com Sliding Pill GSAP */}
