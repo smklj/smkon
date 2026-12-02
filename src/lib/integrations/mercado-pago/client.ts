@@ -112,7 +112,7 @@ export async function createPreference({
   payer,
   accessToken,
   shippingAmountCents = 0,
-  returnBaseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.vercel.app",
+  returnBaseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev",
 }: CreatePreferenceParams): Promise<MercadoPagoPreferenceResponse> {
   const token = getMercadoPagoAccessToken(accessToken);
 

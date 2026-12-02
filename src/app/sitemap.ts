@@ -4,7 +4,7 @@ import { listStoreProducts } from "@/lib/store/repository";
 export const dynamic = "force-dynamic";
 
 function siteBaseUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.vercel.app";
+  const raw = process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev";
   return raw.replace(/\/+$/, "");
 }
 

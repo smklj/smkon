@@ -247,7 +247,7 @@ export async function POST(request: NextRequest) {
         items: mpItems,
         payer,
         shippingAmountCents,
-        returnBaseUrl: process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.vercel.app",
+        returnBaseUrl: process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev",
       });
 
       return NextResponse.json({
