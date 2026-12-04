@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -11,11 +11,28 @@ export default function RastrearPedidoPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        const codigo = new URLSearchParams(window.location.search).get("codigo");
+        if (codigo) setOrderCode(codigo.trim().toUpperCase());
+      } catch {
+        // Ignora erro de query
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
   const handleTrack = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = orderCode.trim().toUpperCase();
+    const cleanEmail = email.trim().toLowerCase();
     if (!cleanCode) {
       setError("Informe o código do pedido (ex: SMK-261125-1234).");
+      return;
+    }
+    if (!cleanEmail) {
+      setError("Informe o e-mail usado na compra para validar seu acesso.");
       return;
     }
 
@@ -23,10 +40,11 @@ export default function RastrearPedidoPage() {
     setLoading(true);
 
     try {
-      const qs = email.trim() ? `?email=${encodeURIComponent(email.trim())}` : "";
-      const res = await fetch(`/api/store/orders/${encodeURIComponent(cleanCode)}${qs}`);
+      const res = await fetch(
+        `/api/store/orders/${encodeURIComponent(cleanCode)}?email=${encodeURIComponent(cleanEmail)}`,
+      );
       if (!res.ok) {
-        setError("Pedido não encontrado. Verifique o código e o e-mail informados.");
+        setError("Pedido não encontrado ou e-mail não confere com a compra.");
         setLoading(false);
         return;
       }
@@ -77,10 +95,11 @@ export default function RastrearPedidoPage() {
 
           <div>
             <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--store-text)", marginBottom: "6px" }}>
-              E-mail da Compra (opcional)
+              E-mail da Compra *
             </label>
             <input
               type="email"
+              required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="seu@email.com"

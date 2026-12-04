@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStoreProductBySlug } from "@/lib/store/repository";
+import { safeHttpUrl } from "@/lib/security/url-safety";
 import { ProductCard } from "@/components/store/ProductCard";
 import { ProductDetailActions } from "./ProductDetailActions";
 import { ProductGallery } from "@/components/store/ProductGallery";
@@ -23,9 +24,32 @@ export async function generateMetadata({ params }: Props) {
 
   if (!product) return { title: "Produto não encontrado | SMKON" };
 
+  const title = `${product.name} | SMKON Loja Oficial`;
+  const description =
+    product.short_description ||
+    product.description?.slice(0, 160) ||
+    `${product.name} por ${formatBRL(product.price_cents)} na SMKON.`;
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "");
+  const primaryImg = product.image_urls[0] || "/brand/demo-keyboard.jpg";
+  const resolvedOgImage = primaryImg.startsWith("http") ? primaryImg : `${baseUrl}${primaryImg}`;
+
   return {
-    title: `${product.name} | SMKON Loja Oficial`,
-    description: product.short_description || product.description?.slice(0, 160) || "Detalhes do produto.",
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: "website",
+      locale: "pt_BR",
+      url: `${baseUrl}/loja/produtos/${product.slug}`,
+      images: [{ url: resolvedOgImage, alt: product.name }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [resolvedOgImage],
+    },
   };
 }
 
@@ -150,7 +174,7 @@ export default async function ProductDetailPage({ params }: Props) {
                 <strong>Produto parceiro verificado:</strong> Este item é vendido e enviado diretamente por vendedores oficiais na Shopee com garantia e proteção ao consumidor.
               </div>
               <a
-                href={product.affiliate_url || "#"}
+                href={safeHttpUrl(product.affiliate_url) || "#"}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="store-btn store-btn-shopee"

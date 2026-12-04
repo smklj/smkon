@@ -47,10 +47,10 @@ export function verifyMercadoPagoWebhook({
     return false;
   }
 
-  // Verifica timestamp para prevenir replay attacks (máximo 15 minutos)
+  // Verifica timestamp para prevenir replay attacks (máximo 15 minutos) e rejeita NaN
   const tsNum = Number(ts);
   const nowSec = Math.floor(Date.now() / 1000);
-  if (Math.abs(nowSec - tsNum) > 900) {
+  if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > 900) {
     log("warn", "mp.webhook.expired_signature", { ts, nowSec });
     return false;
   }

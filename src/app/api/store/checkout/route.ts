@@ -3,7 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
 import { createPixPayment, createPreference, getMercadoPagoAccessToken } from "@/lib/integrations/mercado-pago/client";
-import { validateCoupon } from "@/lib/store/repository";
+import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
+import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
+import { checkStoreRateLimit, getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
 
 function generateValidOrderCode(): string {
   const timePart = Date.now().toString(36).toUpperCase().slice(-5);
@@ -13,19 +15,33 @@ function generateValidOrderCode(): string {
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = getClientIp(request);
+    const rate = checkStoreRateLimit(`checkout:${clientIp}`, 15, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Muitas tentativas de checkout. Aguarde alguns instantes.", code: "rate_limited" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+      );
+    }
+
     const body = await request.json();
     const { items, customer, shippingAddress, shippingOption, couponCode, paymentMethod } = body;
 
-    if (!Array.isArray(items) || items.length === 0) {
+    if (!Array.isArray(items) || items.length === 0 || items.length > 30) {
       return NextResponse.json(
-        { error: "O carrinho está vazio.", code: "empty_cart" },
+        { error: "O carrinho está vazio ou excede o limite de 30 itens.", code: "empty_cart" },
         { status: 400 },
       );
     }
 
-    if (!customer?.name || !customer?.email || !customer?.document || !customer?.phone) {
+    const cleanName = String(customer?.name || "").trim().slice(0, 140);
+    const cleanEmail = String(customer?.email || "").trim().toLowerCase().slice(0, 160);
+    const cleanDoc = String(customer?.document || "").replace(/\D/g, "");
+    const cleanPhone = String(customer?.phone || "").replace(/\D/g, "");
+
+    if (!cleanName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanDoc.length !== 11 || cleanPhone.length < 10) {
       return NextResponse.json(
-        { error: "Dados do comprador são obrigatórios (nome, e-mail, CPF e WhatsApp).", code: "invalid_customer" },
+        { error: "Dados do comprador inválidos (informe nome, e-mail válido, CPF com 11 dígitos e WhatsApp).", code: "invalid_customer" },
         { status: 400 },
       );
     }
@@ -64,6 +80,7 @@ export async function POST(request: NextRequest) {
       id: string; name: string; slug: string; sku: string | null;
       price_cents: number; image_urls: unknown; fulfillment_mode: string;
       organization_id: string; track_inventory: boolean; stock_quantity: number;
+      weight_grams: number | null; height_cm: number | null; width_cm: number | null; length_cm: number | null;
     };
     const prodMap = new Map<string, DbProduct>(
       (dbProducts as unknown as DbProduct[]).map((p) => [p.id, p])
@@ -86,7 +103,14 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const qty = Math.max(1, Number(item.quantity) || 1);
+      const rawQty = Math.round(Number(item.quantity) || 1);
+      if (!Number.isFinite(rawQty) || rawQty <= 0 || rawQty > 100) {
+        return NextResponse.json(
+          { error: "Quantidade inválida para item do carrinho.", code: "invalid_quantity" },
+          { status: 400 },
+        );
+      }
+      const qty = rawQty;
 
       // Verificação de estoque para produtos com controle ativo
       if (prod.track_inventory && prod.stock_quantity < qty) {
@@ -134,16 +158,72 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // 2. Valida frete caso haja itens físicos
+    // 2. Valida e recalcula frete autoritativamente no servidor (nunca confia no valor enviado pelo navegador)
     let shippingAmountCents = 0;
+    let resolvedShippingOption = shippingOption as
+      | { serviceId?: string; serviceName?: string; carrierName?: string; deliveryDays?: number }
+      | undefined;
+
     if (hasPhysical) {
-      if (!shippingAddress?.postalCode || !shippingAddress?.street || !shippingAddress?.number) {
+      const cleanDestCep = String(shippingAddress?.postalCode || "").replace(/\D/g, "");
+      if (cleanDestCep.length !== 8 || !shippingAddress?.street || !shippingAddress?.number) {
         return NextResponse.json(
-          { error: "Endereço de entrega completo é obrigatório para produtos físicos.", code: "missing_shipping_address" },
+          { error: "Endereço de entrega completo (CEP de 8 dígitos, rua e número) é obrigatório.", code: "missing_shipping_address" },
           { status: 400 },
         );
       }
-      shippingAmountCents = Math.max(0, Number(shippingOption?.priceCents) || 0);
+
+      const settings = await getStoreSettings(organizationId);
+      const originPostalCode = settings.shipping_origin_cep || "01001000";
+      const physicalShippingItems = validatedOrderItems
+        .filter((i) => i.fulfillment_mode === "internal_physical")
+        .map((i) => {
+          const prod = prodMap.get(String(i.product_id));
+          return {
+            id: String(i.product_id),
+            width: Number(prod?.width_cm || 15),
+            height: Number(prod?.height_cm || 5),
+            length: Number(prod?.length_cm || 20),
+            weight: Number(prod?.weight_grams ? prod.weight_grams / 1000 : 0.3),
+            insurance_value: Number((Number(i.unit_price_cents) / 100).toFixed(2)),
+            quantity: Number(i.quantity),
+          };
+        });
+
+      const serverQuotes = await calculateShipping({
+        originPostalCode,
+        destinationPostalCode: cleanDestCep,
+        items: physicalShippingItems,
+      });
+
+      if (settings.free_shipping_min_cents && itemsSubtotalCents >= settings.free_shipping_min_cents) {
+        serverQuotes.unshift({
+          serviceId: "free-shipping-promo",
+          serviceName: "Frete Grátis Promocional",
+          carrierName: "SMKON",
+          priceCents: 0,
+          deliveryDays: 5,
+          currency: "BRL",
+          description: "Benefício de frete grátis aplicado!",
+        });
+      }
+
+      if (serverQuotes.length === 0) {
+        return NextResponse.json(
+          { error: "Nenhuma opção de entrega disponível para o CEP informado.", code: "shipping_unavailable" },
+          { status: 400 },
+        );
+      }
+
+      const requestedId = String(shippingOption?.serviceId || "").trim();
+      const matchedQuote = serverQuotes.find((q) => q.serviceId === requestedId) || serverQuotes[0];
+      shippingAmountCents = Math.max(0, Number(matchedQuote.priceCents));
+      resolvedShippingOption = {
+        serviceId: matchedQuote.serviceId,
+        serviceName: matchedQuote.serviceName,
+        carrierName: matchedQuote.carrierName,
+        deliveryDays: matchedQuote.deliveryDays,
+      };
     }
 
     // 3. Validação segura do cupom no banco
@@ -185,18 +265,18 @@ export async function POST(request: NextRequest) {
         p_organization_id: organizationId,
         p_order_code: generatedCode,
         p_access_token_hash: accessTokenHash,
-        p_customer_name: customer.name.trim(),
-        p_customer_email: customer.email.trim().toLowerCase(),
-        p_customer_phone: customer.phone.replace(/\D/g, ""),
+        p_customer_name: cleanName,
+        p_customer_email: cleanEmail,
+        p_customer_phone: cleanPhone,
         p_shipping_address: hasPhysical ? shippingAddress : null,
         p_items: rpcItems,
         p_coupon_code: appliedCouponCode,
         p_shipping_cents: shippingAmountCents,
         p_shipping_provider: hasPhysical ? "melhor_envio" : "digital",
-        p_shipping_service_id: hasPhysical ? shippingOption?.serviceId || null : null,
-        p_shipping_service_name: hasPhysical ? shippingOption?.serviceName || null : "Entrega Digital",
-        p_shipping_carrier: hasPhysical ? shippingOption?.carrierName || null : "SMKON Digital",
-        p_shipping_delivery_days: hasPhysical ? Number(shippingOption?.deliveryDays ?? 5) : 0,
+        p_shipping_service_id: hasPhysical ? resolvedShippingOption?.serviceId || null : null,
+        p_shipping_service_name: hasPhysical ? resolvedShippingOption?.serviceName || null : "Entrega Digital",
+        p_shipping_carrier: hasPhysical ? resolvedShippingOption?.carrierName || null : "SMKON Digital",
+        p_shipping_delivery_days: hasPhysical ? Number(resolvedShippingOption?.deliveryDays ?? 5) : 0,
         p_payment_provider: paymentProvider,
         p_payment_method: resolvedPaymentMethod,
       },
@@ -235,17 +315,17 @@ export async function POST(request: NextRequest) {
           order_code: generatedCode,
           access_token_hash: accessTokenHash,
           status: "pending_payment",
-          customer_name: customer.name.trim(),
-          customer_email: customer.email.trim().toLowerCase(),
-          customer_phone: customer.phone.replace(/\D/g, ""),
+          customer_name: cleanName,
+          customer_email: cleanEmail,
+          customer_phone: cleanPhone,
           shipping_address: hasPhysical ? shippingAddress : null,
           has_physical_items: hasPhysical,
           has_digital_items: hasDigital,
           shipping_provider: hasPhysical ? "melhor_envio" : "digital",
-          shipping_service_id: hasPhysical ? shippingOption?.serviceId || null : null,
-          shipping_carrier: hasPhysical ? shippingOption?.carrierName || null : "SMKON Digital",
-          shipping_service_name: hasPhysical ? shippingOption?.serviceName || null : "Entrega Digital",
-          shipping_delivery_days: hasPhysical ? Number(shippingOption?.deliveryDays ?? 5) : 0,
+          shipping_service_id: hasPhysical ? resolvedShippingOption?.serviceId || null : null,
+          shipping_carrier: hasPhysical ? resolvedShippingOption?.carrierName || null : "SMKON Digital",
+          shipping_service_name: hasPhysical ? resolvedShippingOption?.serviceName || null : "Entrega Digital",
+          shipping_delivery_days: hasPhysical ? Number(resolvedShippingOption?.deliveryDays ?? 5) : 0,
           shipping_status: hasPhysical ? "awaiting_payment" : "not_required",
           shipping_cents: shippingAmountCents,
           subtotal_cents: itemsSubtotalCents,
@@ -287,12 +367,12 @@ export async function POST(request: NextRequest) {
     const persistedTotalCents = Number(orderRecord.total_cents ?? totalAmountCents);
 
     const payer = {
-      email: customer.email.trim().toLowerCase(),
-      first_name: customer.name.split(" ")[0],
-      last_name: customer.name.split(" ").slice(1).join(" ") || "Cliente",
+      email: cleanEmail,
+      first_name: cleanName.split(" ")[0],
+      last_name: cleanName.split(" ").slice(1).join(" ") || "Cliente",
       identification: {
         type: "CPF",
-        number: customer.document.replace(/\D/g, ""),
+        number: cleanDoc,
       },
     };
 
@@ -332,7 +412,7 @@ export async function POST(request: NextRequest) {
           .eq("id", orderId);
       }
 
-      return NextResponse.json({
+      const res = NextResponse.json({
         orderCode,
         status: "pending_payment",
         paymentMethod: resolvedPaymentMethod,
@@ -341,6 +421,14 @@ export async function POST(request: NextRequest) {
         checkoutUrl,
         isSimulation: !hasMercadoPago,
       });
+      res.cookies.set(orderAccessCookieName(orderCode), rawAccessToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 14,
+      });
+      return res;
     }
 
     // PIX padrão
@@ -364,7 +452,7 @@ export async function POST(request: NextRequest) {
         .eq("id", orderId);
     }
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       orderCode,
       status: "pending_payment",
       paymentMethod: "pix",
@@ -378,10 +466,18 @@ export async function POST(request: NextRequest) {
         expiresAt: pixData.date_of_expiration,
       },
     });
+    res.cookies.set(orderAccessCookieName(orderCode), rawAccessToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 14,
+    });
+    return res;
   } catch (err) {
     log("error", "store.checkout.exception", { error: String(err) });
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Erro ao processar checkout.", code: "checkout_error" },
+      { error: "Não foi possível processar o checkout no momento. Tente novamente.", code: "checkout_error" },
       { status: 500 },
     );
   }

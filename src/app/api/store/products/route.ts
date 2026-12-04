@@ -10,8 +10,10 @@ export async function GET(request: NextRequest) {
   const newArrival = searchParams.get("novidades") === "true";
   const tipo = searchParams.get("tipo");
   const sort = (searchParams.get("ordem") as "price_asc" | "price_desc" | "newest" | "score" | null) ?? "newest";
-  const limit = Number(searchParams.get("limite") || 24);
-  const offset = Number(searchParams.get("offset") || 0);
+  const rawLimit = Number(searchParams.get("limite") || 24);
+  const rawOffset = Number(searchParams.get("offset") || 0);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(60, Math.round(rawLimit))) : 24;
+  const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.round(rawOffset)) : 0;
 
   const fulfillmentMode =
     tipo === "digital"

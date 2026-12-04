@@ -4,6 +4,7 @@ import Image from "next/image";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
 import { IconArrowUpRight, IconLock, IconPackage, IconShield, IconZap } from "./StoreIcons";
+import { safeHttpUrl } from "@/lib/security/url-safety";
 
 export function StoreFooter({ settings }: { settings: StoreSettings }) {
   const isDefaultLogo =
@@ -36,20 +37,20 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
             {settings.store_tagline || "Achados inteligentes. Escolhas melhores."} Tecnologia, periféricos selecionados, infoprodutos digitais e engenharia de software em um único ecossistema.
           </p>
           <div style={{ display: "flex", gap: "14px", marginTop: "16px", fontSize: "12px" }}>
-            {settings.social_links.instagram && (
-              <a href={settings.social_links.instagram} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+            {safeHttpUrl(settings.social_links.instagram) && (
+              <a href={safeHttpUrl(settings.social_links.instagram)!} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
                 <span>Instagram</span>
                 <IconArrowUpRight size={12} />
               </a>
             )}
-            {settings.social_links.tiktok && (
-              <a href={settings.social_links.tiktok} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+            {safeHttpUrl(settings.social_links.tiktok) && (
+              <a href={safeHttpUrl(settings.social_links.tiktok)!} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
                 <span>TikTok</span>
                 <IconArrowUpRight size={12} />
               </a>
             )}
-            {settings.social_links.youtube && (
-              <a href={settings.social_links.youtube} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+            {safeHttpUrl(settings.social_links.youtube) && (
+              <a href={safeHttpUrl(settings.social_links.youtube)!} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
                 <span>YouTube</span>
                 <IconArrowUpRight size={12} />
               </a>
@@ -112,10 +113,10 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
         <div>
           © {new Date().getFullYear()} SMKON Tecnologia e Comércio. Todos os direitos reservados.
         </div>
-        <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
-          <span>Termos de Uso</span>
-          <span>Privacidade (LGPD)</span>
-          <span>Trocas e Devoluções</span>
+        <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
+          <Link href="/loja/termos">Termos de Uso</Link>
+          <Link href="/loja/privacidade">Privacidade (LGPD)</Link>
+          <Link href="/loja/trocas">Trocas e Devoluções</Link>
           <Link
             href="/painel"
             aria-label="Acesso restrito"

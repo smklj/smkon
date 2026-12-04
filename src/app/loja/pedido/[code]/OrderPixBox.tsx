@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { formatMoney } from "@/lib/store/format";
+import { safeHttpUrl } from "@/lib/security/url-safety";
 import {
   IconArrowUpRight,
   IconCheck,
@@ -29,6 +30,7 @@ export function OrderPixBox({
   const [copied, setCopied] = useState(false);
 
   const hasValidQrImage = Boolean(qrCodeBase64 && qrCodeBase64.length > 100);
+  const safeTicketUrl = safeHttpUrl(ticketUrl);
 
   const handleCopy = async () => {
     try {
@@ -160,9 +162,9 @@ export function OrderPixBox({
               <IconZap size={14} /> Assim que pagar, esta página atualiza automaticamente.
             </span>
 
-            {ticketUrl && !ticketUrl.includes(`/loja/pedido/${orderCode}`) && (
+            {safeTicketUrl && !safeTicketUrl.includes(`/loja/pedido/${orderCode}`) && (
               <a
-                href={ticketUrl}
+                href={safeTicketUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{

@@ -214,7 +214,13 @@ export async function getMercadoPagoPayment(
   const token = getMercadoPagoAccessToken(accessToken);
   if (!token) return null;
 
-  const res = await fetch(`${MP_BASE_URL}/v1/payments/${paymentId}`, {
+  const cleanId = String(paymentId || "").trim();
+  if (!/^[0-9A-Za-z_-]{1,64}$/.test(cleanId)) {
+    log("warn", "mp.getPayment.invalid_id", { paymentId: cleanId });
+    return null;
+  }
+
+  const res = await fetch(`${MP_BASE_URL}/v1/payments/${encodeURIComponent(cleanId)}`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },

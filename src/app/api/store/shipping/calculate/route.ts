@@ -1,16 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
 import { getStoreSettings } from "@/lib/store/repository";
+import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = getClientIp(request);
+    const rate = checkStoreRateLimit(`shipping:${clientIp}`, 30, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Muitas simulações de frete em sequência. Aguarde instantes.", code: "rate_limited" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+      );
+    }
+
     const body = await request.json();
     const { destinationPostalCode, postalCode, items } = body;
     const rawDest = destinationPostalCode || postalCode;
 
-    if (!rawDest || !Array.isArray(items) || items.length === 0) {
+    if (!rawDest || !Array.isArray(items) || items.length === 0 || items.length > 30) {
       return NextResponse.json(
-        { error: "CEP de destino e itens são obrigatórios.", code: "invalid_input" },
+        { error: "CEP de destino e itens são obrigatórios (máximo 30 itens).", code: "invalid_input" },
         { status: 400 },
       );
     }
@@ -57,9 +67,9 @@ export async function POST(request: NextRequest) {
         width: Number(item.dimensions?.width || item.width || 15),
         height: Number(item.dimensions?.height || item.height || 5),
         length: Number(item.dimensions?.length || item.length || 20),
-        weight: Number((item.weightGrams ? item.weightGrams / 1000 : item.weight) || 0.3),
-        insurance_value: Number((item.priceCents ? item.priceCents / 100 : item.price) || 10),
-        quantity: Number(item.quantity || 1),
+        weight: Math.max(0.1, Math.min(50, Number((item.weightGrams ? item.weightGrams / 1000 : item.weight) || 0.3))),
+        insurance_value: Math.max(1, Number((item.priceCents ? item.priceCents / 100 : item.price) || 10)),
+        quantity: Math.max(1, Math.min(100, Math.round(Number(item.quantity || 1)))),
       })),
     });
 

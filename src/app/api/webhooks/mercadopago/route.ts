@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { log } from "@/lib/observability/log";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/validator";
-import { getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
+import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
   switch (status) {
@@ -52,9 +52,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Assinatura inválida." }, { status: 401 });
     }
 
-    // Se não for evento de pagamento, responde 200 OK (ex: merchant_order)
+    // Se não for evento de pagamento sem ID, responde 200 OK; se ID tiver formato inválido, bloqueia com 400
+    if (dataId && !/^[0-9A-Za-z_-]{1,64}$/.test(String(dataId))) {
+      return NextResponse.json({ error: "Identificador de notificação inválido." }, { status: 400 });
+    }
     if (!dataId || (topic && !topic.includes("payment"))) {
       return NextResponse.json({ received: true });
+    }
+
+    if (!getMercadoPagoAccessToken()) {
+      log("warn", "mp.webhook.token_not_configured", { dataId });
+      return NextResponse.json({ error: "Gateway não configurado." }, { status: 503 });
     }
 
     // Busca detalhes oficiais do pagamento na API do Mercado Pago
@@ -88,8 +96,11 @@ export async function POST(request: NextRequest) {
     const order = orderData as unknown as {
       id: string;
       organization_id: string;
+      order_code: string;
       status: string;
       payment_status: string;
+      payment_provider: string;
+      total_cents: number;
       has_physical_items?: boolean;
       has_digital_items?: boolean;
     } | null;
@@ -99,7 +110,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true });
     }
 
+    if (order.payment_provider === "none") {
+      log("warn", "mp.webhook.dry_run_order_ignored", { externalReference });
+      return NextResponse.json({ received: true });
+    }
+
     const mappedStatus = mapMercadoPagoStatus(paymentStatus);
+    const expectedTotalCents = Number(order.total_cents ?? 0);
+    if (mappedStatus === "approved" && amountCents < Math.max(0, expectedTotalCents - 1)) {
+      log("warn", "mp.webhook.amount_mismatch", {
+        orderCode: externalReference,
+        expectedTotalCents,
+        amountCents,
+      });
+      return NextResponse.json({ error: "Divergência no valor pago." }, { status: 400 });
+    }
     const paymentMethodId = payment.payment_method_id ? String(payment.payment_method_id) : null;
     const mappedMethod =
       paymentMethodId === "pix"

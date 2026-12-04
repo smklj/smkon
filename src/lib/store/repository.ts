@@ -662,3 +662,35 @@ export async function getStoreOrderByCode(
     return null;
   }
 }
+
+export async function getStoreOrderAccessMetadata(orderCode: string): Promise<{
+  id: string;
+  order_code: string;
+  customer_email: string;
+  access_token_hash: string | null;
+  status: string;
+  payment_status: string;
+} | null> {
+  const supabase = createServiceClient();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("store_orders")
+      .select("id, order_code, customer_email, access_token_hash, status, payment_status")
+      .eq("order_code", orderCode.trim().toUpperCase())
+      .maybeSingle();
+
+    if (error || !data) return null;
+    const row = data as unknown as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      order_code: String(row.order_code),
+      customer_email: String(row.customer_email || ""),
+      access_token_hash: row.access_token_hash ? String(row.access_token_hash) : null,
+      status: String(row.status || ""),
+      payment_status: String(row.payment_status || ""),
+    };
+  } catch {
+    return null;
+  }
+}

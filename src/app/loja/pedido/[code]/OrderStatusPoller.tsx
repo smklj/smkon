@@ -19,7 +19,7 @@ export function OrderStatusPoller({
     async (manual = false) => {
       if (manual) setChecking(true);
       try {
-        const res = await fetch(`/api/store/orders/${encodeURIComponent(orderCode)}`, {
+        const res = await fetch(`/api/store/orders/${encodeURIComponent(orderCode)}?mode=status`, {
           cache: "no-store",
         });
         if (res.ok) {

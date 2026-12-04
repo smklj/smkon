@@ -1,24 +1,30 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { validateCoupon } from "@/lib/store/repository";
+import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { code, subtotalCents, organizationId } = body;
-
-    if (!code || typeof subtotalCents !== "number") {
+    const clientIp = getClientIp(request);
+    const rate = checkStoreRateLimit(`coupon:${clientIp}`, 25, 60 * 1000);
+    if (!rate.allowed) {
       return NextResponse.json(
-        { valid: false, reason: "Código e subtotal são obrigatórios." },
+        { valid: false, reason: "Muitas tentativas de cupom. Aguarde um minuto." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+      );
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const rawCode = String(body?.code ?? "").trim().toUpperCase();
+    const subtotalCents = Number(body?.subtotalCents);
+
+    if (!rawCode || !/^[A-Z0-9_-]{3,40}$/.test(rawCode) || !Number.isFinite(subtotalCents) || subtotalCents < 0) {
+      return NextResponse.json(
+        { valid: false, reason: "Código de cupom inválido ou subtotal ausente." },
         { status: 400 },
       );
     }
 
-    const result = await validateCoupon(
-      organizationId || undefined,
-      code,
-      subtotalCents,
-    );
-
+    const result = await validateCoupon(undefined, rawCode, Math.round(subtotalCents));
     return NextResponse.json(result);
   } catch {
     return NextResponse.json(

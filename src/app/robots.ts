@@ -11,7 +11,16 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/loja", "/loja/produtos", "/loja/orcamentos", "/loja/rastrear"],
+        allow: [
+          "/",
+          "/loja",
+          "/loja/produtos",
+          "/loja/orcamentos",
+          "/loja/rastrear",
+          "/loja/termos",
+          "/loja/privacidade",
+          "/loja/trocas",
+        ],
         disallow: [
           "/painel",
           "/admin",

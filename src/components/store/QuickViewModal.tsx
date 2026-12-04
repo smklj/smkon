@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import type { StoreProduct } from "@/lib/store/types";
+import { safeHttpUrl } from "@/lib/security/url-safety";
 import { IconArrowUpRight, IconCheck, IconStar, IconZap } from "./StoreIcons";
 
 function formatBRL(cents: number): string {
@@ -101,7 +102,7 @@ export function QuickViewModal({
             <div style={{ display: "flex", gap: "10px", marginTop: "auto", paddingTop: "12px" }}>
               {isShopee ? (
                 <a
-                  href={product.affiliate_url || "#"}
+                  href={safeHttpUrl(product.affiliate_url) || "#"}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="store-btn store-btn-shopee"

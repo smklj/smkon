@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { log } from "@/lib/observability/log";
 import { getStoreSettings } from "@/lib/store/repository";
+import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
 import {
   calculateSoftwareQuote,
   type SoftwareAddonId,
@@ -17,6 +18,15 @@ function formatBRL(cents: number): string {
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = getClientIp(request);
+    const rate = checkStoreRateLimit(`quotes:${clientIp}`, 10, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Limite temporário de simulações atingido. Tente novamente em alguns minutos." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+      );
+    }
+
     const body = (await request.json().catch(() => ({}))) as {
       clientName?: string;
       clientEmail?: string;
@@ -29,8 +39,9 @@ export async function POST(request: NextRequest) {
       pagesOrEndpoints?: number;
     };
 
-    const clientName = String(body.clientName || "").trim();
-    const clientContact = String(body.clientWhatsapp || body.clientEmail || "").trim();
+    const clientName = String(body.clientName || "").trim().slice(0, 120);
+    const clientContact = String(body.clientWhatsapp || body.clientEmail || "").trim().slice(0, 120);
+    const companyName = body.companyName ? String(body.companyName).trim().slice(0, 120) : "";
 
     if (!clientName || !clientContact) {
       return NextResponse.json(
@@ -41,9 +52,9 @@ export async function POST(request: NextRequest) {
 
     const quote = calculateSoftwareQuote({
       projectType: body.projectType || "institutional_site",
-      addons: Array.isArray(body.addons) ? body.addons : [],
+      addons: Array.isArray(body.addons) ? body.addons.slice(0, 12) : [],
       urgency: body.urgency || "standard",
-      pagesOrEndpoints: Number(body.pagesOrEndpoints || 5),
+      pagesOrEndpoints: Math.max(1, Math.min(30, Math.round(Number(body.pagesOrEndpoints || 5)))),
     });
 
     const protocol = `ORC-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -59,7 +70,7 @@ export async function POST(request: NextRequest) {
 
     const summaryText = [
       `*PROPOSTA SMKON ENGINEERING (${protocol})*`,
-      `Cliente: ${clientName}${body.companyName ? ` (${body.companyName})` : ""}`,
+      `Cliente: ${clientName}${companyName ? ` (${companyName})` : ""}`,
       `Contato: ${clientContact}`,
       `Projeto: ${quote.projectLabel}`,
       `Estimativa: ${formatBRL(quote.minEstimateCents)} a ${formatBRL(quote.maxEstimateCents)}`,

@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { getStoreOrderByCode } from "@/lib/store/repository";
+import { getStoreOrderAccessMetadata, getStoreOrderByCode } from "@/lib/store/repository";
 import { formatMoney } from "@/lib/store/format";
+import { hasValidOrderAccessCookie, orderAccessCookieName, safeHttpUrl, safeOrderCode } from "@/lib/security/store-security";
 import { CheckoutStepper } from "@/components/store/CheckoutStepper";
+import { OrderAccessGate } from "./OrderAccessGate";
 import { OrderPixBox } from "./OrderPixBox";
 import { OrderStatusPoller } from "./OrderStatusPoller";
 import {
@@ -51,7 +54,30 @@ export default async function OrderPage({ params }: Props) {
     redirect("/loja/rastrear");
   }
 
-  const order = await getStoreOrderByCode(code);
+  const cleanCode = safeOrderCode(code);
+  if (!cleanCode) {
+    notFound();
+  }
+
+  const meta = await getStoreOrderAccessMetadata(cleanCode);
+  if (!meta) {
+    notFound();
+  }
+
+  const cookieStore = await cookies();
+  const tokenCookie = cookieStore.get(orderAccessCookieName(meta.order_code))?.value;
+  const isAuthorized = hasValidOrderAccessCookie({
+    orderCode: meta.order_code,
+    accessTokenHash: meta.access_token_hash,
+    customerEmail: meta.customer_email,
+    cookieValue: tokenCookie,
+  });
+
+  if (!isAuthorized) {
+    return <OrderAccessGate orderCode={meta.order_code} />;
+  }
+
+  const order = await getStoreOrderByCode(cleanCode);
   if (!order) {
     notFound();
   }
@@ -88,8 +114,11 @@ export default async function OrderPage({ params }: Props) {
     (isPaid && !order.has_physical_items && !order.shipping_address);
 
   const isPix = order.payment_method === "pix";
+  const safeCheckoutUrl = safeHttpUrl(order.payment_checkout_url);
+  const safePixTicketUrl = safeHttpUrl(order.pix_payment?.ticket_url || safeCheckoutUrl);
+  const safeTrackingUrl = safeHttpUrl(order.tracking_url);
   const hasCheckoutUrl = Boolean(
-    order.payment_checkout_url && !order.payment_checkout_url.includes(`/loja/pedido/${order.order_code}`),
+    safeCheckoutUrl && !safeCheckoutUrl.includes(`/loja/pedido/${order.order_code}`),
   );
 
   const pixCopyCode =
@@ -230,7 +259,7 @@ export default async function OrderPage({ params }: Props) {
           totalAmountCents={order.total_amount_cents}
           qrCodeCopy={pixCopyCode}
           qrCodeBase64={order.pix_payment?.qr_code_base64}
-          ticketUrl={order.pix_payment?.ticket_url || order.payment_checkout_url || undefined}
+          ticketUrl={safePixTicketUrl || undefined}
           isSimulation={isSimulationPix}
         />
       )}
@@ -276,9 +305,11 @@ export default async function OrderPage({ params }: Props) {
             </div>
           </div>
 
-          {hasCheckoutUrl && order.payment_checkout_url && (
+          {hasCheckoutUrl && safeCheckoutUrl && (
             <a
-              href={order.payment_checkout_url}
+              href={safeCheckoutUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="store-btn store-btn-primary"
               style={{ textDecoration: "none" }}
             >
@@ -520,10 +551,10 @@ export default async function OrderPage({ params }: Props) {
               >
                 Código de rastreio:{" "}
                 <strong style={{ color: "#09090b" }}>{order.tracking_code}</strong>
-                {order.tracking_url && (
+                {safeTrackingUrl && (
                   <div style={{ marginTop: "0.35rem" }}>
                     <a
-                      href={order.tracking_url}
+                      href={safeTrackingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ color: "#9a6e08", fontWeight: 700, textDecoration: "none" }}

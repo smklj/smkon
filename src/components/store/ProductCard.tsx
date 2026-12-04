@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import type { StoreProduct } from "@/lib/store/types";
+import { safeHttpUrl } from "@/lib/security/url-safety";
 import { QuickViewModal } from "./QuickViewModal";
 import { IconArrowUpRight, IconCheck, IconEye, IconHeart, IconStar, IconZap } from "./StoreIcons";
 
@@ -41,6 +42,7 @@ export function ProductCard({ product }: { product: StoreProduct }) {
   const isShopee = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
   const imageUrl = product.image_urls[0] || "/brand/demo-keyboard.jpg";
+  const safeAffiliateUrl = safeHttpUrl(product.affiliate_url) || "#";
   const fav = isFavorite(product.id);
 
   const hasDiscount =
@@ -167,7 +169,7 @@ export function ProductCard({ product }: { product: StoreProduct }) {
 
           {isShopee ? (
             <a
-              href={product.affiliate_url || "#"}
+              href={safeAffiliateUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="store-btn store-btn-shopee store-card-btn"

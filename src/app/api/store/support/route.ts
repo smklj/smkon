@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getStoreOrderByCode, getStoreSettings, listStoreProducts } from "@/lib/store/repository";
+import { getStoreSettings, listStoreProducts } from "@/lib/store/repository";
+import { checkStoreRateLimit, getClientIp, safeOrderCode } from "@/lib/security/store-security";
 
 type SupportRequestBody = {
   message?: string;
@@ -116,6 +117,18 @@ function buildRuleBasedReply(
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = getClientIp(request);
+    const rate = checkStoreRateLimit(`support:${clientIp}`, 30, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          reply: "Muitas mensagens em sequência. Aguarde alguns segundos e tente novamente.",
+          suggestions: ["Ver catálogo", "Prazo e frete"],
+        },
+        { status: 429 },
+      );
+    }
+
     const body = (await request.json().catch(() => ({}))) as SupportRequestBody;
     const message = String(body.message || "").trim();
 
@@ -128,27 +141,17 @@ export async function POST(request: NextRequest) {
 
     const settings = await getStoreSettings();
 
-    // 1. Verifica se o cliente enviou um código de pedido (ex: SMK-261125-1234)
-    const orderMatch = message.toUpperCase().match(/\bSMK-[A-Z0-9-]{4,20}\b/);
+    // 1. Direciona consultas de código SMK para a central com verificação por e-mail (proteção contra IDOR/LGPD)
+    const orderMatch = message.toUpperCase().match(/\bSMK-[A-Z0-9-]{4,24}\b/);
     if (orderMatch) {
-      const orderCode = orderMatch[0];
-      const order = await getStoreOrderByCode(orderCode);
-      if (order) {
-        const paymentLabel = order.payment_status === "approved" ? "Aprovado" : "Pendente";
-        const trackingText = order.tracking_code
-          ? `Código de rastreio: ${order.tracking_code}.`
-          : "Ainda sem código de rastreio lançado.";
+      const orderCode = safeOrderCode(orderMatch[0]);
+      if (orderCode) {
         return NextResponse.json({
-          reply: `Pedido ${order.order_code} localizado!\n• Status: ${order.status}\n• Pagamento: ${paymentLabel}\n• Total: ${formatBRL(order.total_amount_cents)}\n• ${trackingText}`,
-          suggestions: ["Ver página do pedido", "Falar com suporte"],
-          links: [{ label: `Abrir pedido ${order.order_code}`, href: `/loja/pedido/${order.order_code}` }],
+          reply: `Para proteger seus dados pessoais e endereço de entrega, o status completo do pedido ${orderCode} deve ser consultado na Central de Rastreamento informando o e-mail usado na compra.`,
+          suggestions: ["Formas de pagamento", "Prazo e frete"],
+          links: [{ label: `Consultar ${orderCode} com e-mail`, href: `/loja/rastrear?codigo=${encodeURIComponent(orderCode)}` }],
         });
       }
-
-      return NextResponse.json({
-        reply: `Não encontrei nenhum pedido com o código ${orderCode}. Confira se o código está correto ou fale com nossa equipe de atendimento.`,
-        suggestions: ["Falar com atendimento humano", "Ver catálogo"],
-      });
     }
 
     // 2. Busca produtos relevantes caso o usuário mencione algum termo
