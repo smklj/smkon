@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -120,6 +121,15 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
       }
     },
   });
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -585,73 +595,86 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
         </div>
       )}
 
-      {mobileMenuOpen && (
-        <div
-          className="store-mobile-nav-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Menu da loja"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <nav className="store-mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="store-mobile-nav-head">
-              <Logo
-                variant="horizontal-ink"
-                className="store-header-official-svg"
-                title={settings.store_name}
-              />
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Fechar menu"
-                className="store-tool-btn"
-              >
-                <IconClose size={18} />
-              </button>
-            </div>
-
-            <div className="store-mobile-nav-links">
-              {[
-                { key: "home", label: "Início da Vitrine", href: "/", icon: <IconStar size={16} /> },
-                { key: "todos", label: "Catálogo Completo", href: "/loja/produtos", icon: <IconBag size={16} /> },
-                { key: "fisico", label: "Hardware & Periféricos", href: "/loja/produtos?tipo=fisico", icon: <IconPackage size={16} /> },
-                { key: "digital", label: "Infoprodutos & Sistemas", href: "/loja/produtos?tipo=digital", icon: <IconCpu size={16} /> },
-                { key: "shopee", label: "Achados Shopee", href: "/loja/produtos?tipo=shopee", icon: <IconArrowUpRight size={16} /> },
-                { key: "orcamentos", label: "Sites, Apps & APIs", href: "/loja/orcamentos", icon: <IconCode size={16} /> },
-                { key: "rastrear", label: "Rastrear Pedido", href: "/loja/rastrear", icon: <IconShield size={16} /> },
-              ].map((item) => {
-                const isActive = activeNavKey === item.key;
-                return (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`store-mobile-nav-link ${isActive ? "active" : ""}`}
-                  >
-                    <span className="store-mobile-nav-link-left">
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </span>
-                    <IconChevronRight size={15} />
-                  </Link>
-                );
-              })}
-
-              <div style={{ marginTop: "auto", paddingTop: "14px", borderTop: "1px solid rgba(9, 9, 11, 0.08)", display: "grid", gap: "8px" }}>
-                <Link
-                  href="/loja/carrinho"
+      {mobileMenuOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="store-mobile-nav-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu da loja"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <nav className="store-mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
+              <div className="store-mobile-nav-head">
+                <Logo
+                  variant="horizontal-ink"
+                  className="store-header-official-svg"
+                  title={settings.store_name}
+                />
+                <button
+                  type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="store-btn store-btn-primary"
-                  style={{ width: "100%", textDecoration: "none" }}
+                  aria-label="Fechar menu"
+                  style={{
+                    width: "36px",
+                    height: "36px",
+                    borderRadius: "999px",
+                    border: "1px solid rgba(9, 9, 11, 0.12)",
+                    background: "#f4f4f5",
+                    color: "#09090b",
+                    display: "inline-grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                  }}
                 >
-                  <IconBag size={15} />
-                  <span>Ir para Sacola ({itemCount})</span>
-                </Link>
+                  <IconClose size={18} />
+                </button>
               </div>
-            </div>
-          </nav>
-        </div>
-      )}
+
+              <div className="store-mobile-nav-links">
+                {[
+                  { key: "home", label: "Início da Vitrine", href: "/", icon: <IconStar size={16} /> },
+                  { key: "todos", label: "Catálogo Completo", href: "/loja/produtos", icon: <IconBag size={16} /> },
+                  { key: "fisico", label: "Hardware & Periféricos", href: "/loja/produtos?tipo=fisico", icon: <IconPackage size={16} /> },
+                  { key: "digital", label: "Infoprodutos & Sistemas", href: "/loja/produtos?tipo=digital", icon: <IconCpu size={16} /> },
+                  { key: "shopee", label: "Achados Shopee", href: "/loja/produtos?tipo=shopee", icon: <IconArrowUpRight size={16} /> },
+                  { key: "orcamentos", label: "Sites, Apps & APIs", href: "/loja/orcamentos", icon: <IconCode size={16} /> },
+                  { key: "rastrear", label: "Rastrear Pedido", href: "/loja/rastrear", icon: <IconShield size={16} /> },
+                ].map((item) => {
+                  const isActive = activeNavKey === item.key;
+                  return (
+                    <Link
+                      key={item.key}
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`store-mobile-nav-link ${isActive ? "active" : ""}`}
+                    >
+                      <span className="store-mobile-nav-link-left">
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </span>
+                      <IconChevronRight size={15} />
+                    </Link>
+                  );
+                })}
+
+                <div style={{ marginTop: "auto", paddingTop: "14px", borderTop: "1px solid rgba(9, 9, 11, 0.08)", display: "grid", gap: "8px" }}>
+                  <Link
+                    href="/loja/carrinho"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="store-btn store-btn-primary"
+                    style={{ width: "100%", textDecoration: "none" }}
+                  >
+                    <IconBag size={15} />
+                    <span>Ir para Sacola ({itemCount})</span>
+                  </Link>
+                </div>
+              </div>
+            </nav>
+          </div>,
+          document.body,
+        )}
     </header>
   );
 }

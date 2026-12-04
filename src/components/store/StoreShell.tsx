@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import gsap from "gsap";
-import { useCart } from "@/lib/store/cart-context";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
@@ -63,7 +62,6 @@ export function StoreShell({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeKey = resolveStoreKey(pathname, searchParams.get("tipo"));
-  const { itemCount, openCart } = useCart();
   const isCheckoutFlow = pathname.startsWith("/loja/carrinho") || pathname.startsWith("/loja/checkout");
   const isPdpRoute = pathname.startsWith("/loja/produtos/") && pathname !== "/loja/produtos";
   const flowMode = isCheckoutFlow ? "checkout" : isPdpRoute ? "pdp" : "browse";
@@ -189,43 +187,6 @@ export function StoreShell({
 
       {overlays}
       {footer}
-
-      {/* Dock Mobile (oculto no carrinho/checkout e PDP onde há barra fixa de ação) */}
-      {flowMode === "browse" && (
-        <nav className="store-mobile-dock" aria-label="Navegação mobile">
-          {[
-            SIDEBAR_ITEMS[0],
-            SIDEBAR_ITEMS[1],
-            SIDEBAR_ITEMS[2],
-            SIDEBAR_ITEMS[3],
-          ].map((item) => {
-            const active = activeKey === item.key;
-            return (
-              <Link
-                key={item.key}
-                href={item.href}
-                draggable={false}
-                onClick={() => setOptimisticKey(item.key)}
-                className={active ? "store-mobile-dock-item active" : "store-mobile-dock-item"}
-              >
-                {item.icon}
-                <span>{item.label === "Infoprodutos" ? "Digital" : item.label}</span>
-              </Link>
-            );
-          })}
-          <button
-            type="button"
-            onClick={openCart}
-            className="store-mobile-dock-item"
-            style={{ background: "transparent", border: "none", cursor: "pointer" }}
-            aria-label="Abrir sacola de compras"
-          >
-            <IconBag size={17} />
-            <span>Sacola</span>
-            {itemCount > 0 && <span className="store-dock-bag-count">{itemCount}</span>}
-          </button>
-        </nav>
-      )}
     </div>
   );
 }
