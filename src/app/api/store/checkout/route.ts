@@ -1,8 +1,15 @@
+import { createHash, randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
-import { createPixPayment, createPreference } from "@/lib/integrations/mercado-pago/client";
+import { createPixPayment, createPreference, getMercadoPagoAccessToken } from "@/lib/integrations/mercado-pago/client";
 import { validateCoupon } from "@/lib/store/repository";
+
+function generateValidOrderCode(): string {
+  const timePart = Date.now().toString(36).toUpperCase().slice(-5);
+  const randPart = randomBytes(2).toString("hex").toUpperCase();
+  return `SMK-${timePart}${randPart}`;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -152,61 +159,103 @@ export async function POST(request: NextRequest) {
 
     const totalAmountCents = Math.max(1, itemsSubtotalCents - discountAmountCents + shippingAmountCents);
 
-    // 4. Criação do Pedido no banco (via RPC atômica ou fallback transacional)
-    let orderRecord: Record<string, unknown> | null = null;
+    // 4. Criação do Pedido no banco (via RPC atômica `store_create_order` ou fallback seguro)
+    const generatedCode = generateValidOrderCode();
+    const rawAccessToken = randomBytes(24).toString("hex");
+    const accessTokenHash = createHash("sha256").update(rawAccessToken).digest("hex");
+    const hasMercadoPago = Boolean(getMercadoPagoAccessToken());
+    const paymentProvider = hasMercadoPago ? "mercado_pago" : "none";
+    const resolvedPaymentMethod =
+      paymentMethod === "credit_card" || paymentMethod === "boleto" || paymentMethod === "checkout_pro"
+        ? paymentMethod
+        : "pix";
 
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: rpcData, error: rpcError } = await (supabase.rpc as any)("store_create_order", {
+    let orderRecord: Record<string, unknown> | null = null;
+    const rpcItems = validatedOrderItems.map((item) => ({
+      product_id: String(item.product_id),
+      quantity: Number(item.quantity),
+    }));
+
+    const { data: rpcData, error: rpcError } = await (supabase.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: Record<string, unknown> | null; error: { message?: string; code?: string } | null }>)(
+      "store_create_order",
+      {
         p_organization_id: organizationId,
+        p_order_code: generatedCode,
+        p_access_token_hash: accessTokenHash,
         p_customer_name: customer.name.trim(),
         p_customer_email: customer.email.trim().toLowerCase(),
-        p_customer_document: customer.document.replace(/\D/g, ""),
         p_customer_phone: customer.phone.replace(/\D/g, ""),
         p_shipping_address: hasPhysical ? shippingAddress : null,
-        p_shipping_service_name: hasPhysical ? shippingOption?.serviceName || null : "Entrega Digital",
-        p_shipping_carrier_name: hasPhysical ? shippingOption?.carrierName || null : "SMKON Digital",
-        p_shipping_estimated_days: hasPhysical ? Number(shippingOption?.deliveryDays || 5) : 0,
-        p_shipping_amount_cents: shippingAmountCents,
-        p_discount_amount_cents: discountAmountCents,
+        p_items: rpcItems,
         p_coupon_code: appliedCouponCode,
-        p_payment_method: paymentMethod || "pix",
-        p_items: validatedOrderItems,
-      });
+        p_shipping_cents: shippingAmountCents,
+        p_shipping_provider: hasPhysical ? "melhor_envio" : "digital",
+        p_shipping_service_id: hasPhysical ? shippingOption?.serviceId || null : null,
+        p_shipping_service_name: hasPhysical ? shippingOption?.serviceName || null : "Entrega Digital",
+        p_shipping_carrier: hasPhysical ? shippingOption?.carrierName || null : "SMKON Digital",
+        p_shipping_delivery_days: hasPhysical ? Number(shippingOption?.deliveryDays ?? 5) : 0,
+        p_payment_provider: paymentProvider,
+        p_payment_method: resolvedPaymentMethod,
+      },
+    );
 
-      if (!rpcError && rpcData) {
-        orderRecord = rpcData;
+    if (!rpcError && rpcData) {
+      orderRecord = rpcData;
+    } else if (rpcError) {
+      const msg = String(rpcError.message || "");
+      const businessErrors: Record<string, { status: number; error: string }> = {
+        insufficient_stock: { status: 409, error: "Estoque insuficiente para um ou mais produtos." },
+        product_unavailable: { status: 400, error: "Um ou mais produtos estão indisponíveis no momento." },
+        coupon_invalid: { status: 400, error: "Cupom inválido ou expirado." },
+        coupon_limit_reached: { status: 400, error: "Este cupom atingiu o limite máximo de utilizações." },
+        coupon_min_order_not_met: { status: 400, error: "O valor mínimo para uso do cupom não foi atingido." },
+        shipping_address_required: { status: 400, error: "Endereço de entrega completo é obrigatório." },
+      };
+
+      const matchedKey = Object.keys(businessErrors).find((k) => msg.includes(k));
+      if (matchedKey) {
+        return NextResponse.json(
+          { error: businessErrors[matchedKey].error, code: matchedKey },
+          { status: businessErrors[matchedKey].status },
+        );
       }
-    } catch {
-      // RPC não disponível, usa inserção direta com controle de integridade
+
+      log("warn", "store.checkout.rpc_fallback", { message: msg, code: rpcError.code });
     }
 
     if (!orderRecord) {
-      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-      const generatedCode = `SMK-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${randomSuffix}`;
-
+      const hasDigital = validatedOrderItems.some((item) => item.fulfillment_mode === "internal_digital");
       const { data: insertedOrder, error: insertError } = await supabase
         .from("store_orders")
         .insert({
           organization_id: organizationId,
           order_code: generatedCode,
-          status: "awaiting_payment",
+          access_token_hash: accessTokenHash,
+          status: "pending_payment",
           customer_name: customer.name.trim(),
           customer_email: customer.email.trim().toLowerCase(),
-          customer_document: customer.document.replace(/\D/g, ""),
           customer_phone: customer.phone.replace(/\D/g, ""),
           shipping_address: hasPhysical ? shippingAddress : null,
-          shipping_carrier_name: hasPhysical ? shippingOption?.carrierName || null : "SMKON Digital",
+          has_physical_items: hasPhysical,
+          has_digital_items: hasDigital,
+          shipping_provider: hasPhysical ? "melhor_envio" : "digital",
+          shipping_service_id: hasPhysical ? shippingOption?.serviceId || null : null,
+          shipping_carrier: hasPhysical ? shippingOption?.carrierName || null : "SMKON Digital",
           shipping_service_name: hasPhysical ? shippingOption?.serviceName || null : "Entrega Digital",
-          shipping_estimated_days: hasPhysical ? Number(shippingOption?.deliveryDays || 5) : 0,
-          shipping_amount_cents: shippingAmountCents,
-          items_subtotal_cents: itemsSubtotalCents,
-          discount_amount_cents: discountAmountCents,
-          total_amount_cents: totalAmountCents,
+          shipping_delivery_days: hasPhysical ? Number(shippingOption?.deliveryDays ?? 5) : 0,
+          shipping_status: hasPhysical ? "awaiting_payment" : "not_required",
+          shipping_cents: shippingAmountCents,
+          subtotal_cents: itemsSubtotalCents,
+          discount_cents: discountAmountCents,
+          total_cents: totalAmountCents,
           coupon_code: appliedCouponCode,
-          payment_method: paymentMethod || "pix",
+          payment_provider: paymentProvider,
+          payment_method: resolvedPaymentMethod,
           payment_status: "pending",
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } as any)
         .select()
         .single();
@@ -218,15 +267,24 @@ export async function POST(request: NextRequest) {
 
       orderRecord = insertedOrder as unknown as Record<string, unknown>;
 
-      // Insere os itens
       const orderItemsToInsert = validatedOrderItems.map((item) => ({
-        order_id: (orderRecord as Record<string, unknown>).id,
-        ...item,
+        organization_id: organizationId,
+        order_id: String((orderRecord as Record<string, unknown>).id),
+        product_id: String(item.product_id),
+        product_name: String(item.product_name),
+        fulfillment_mode: String(item.fulfillment_mode),
+        unit_price_cents: Number(item.unit_price_cents),
+        quantity: Number(item.quantity),
+        total_cents: Number(item.subtotal_cents),
       }));
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await supabase.from("store_order_items").insert(orderItemsToInsert as any);
     }
+
+    const orderId = String(orderRecord.order_id ?? orderRecord.id ?? "");
+    const orderCode = String(orderRecord.order_code || generatedCode);
+    const persistedTotalCents = Number(orderRecord.total_cents ?? totalAmountCents);
 
     const payer = {
       email: customer.email.trim().toLowerCase(),
@@ -238,37 +296,81 @@ export async function POST(request: NextRequest) {
       },
     };
 
-    const orderCode = String(orderRecord.order_code);
+    const returnBaseUrl =
+      process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev";
 
-    // 5. Integração com Provedor de Pagamentos
-    if (paymentMethod === "credit_card" || paymentMethod === "boleto") {
+    // 5. Integração com Provedor de Pagamentos + persistência no pedido
+    if (resolvedPaymentMethod === "credit_card" || resolvedPaymentMethod === "boleto" || resolvedPaymentMethod === "checkout_pro") {
+      const excludedPaymentTypes =
+        resolvedPaymentMethod === "credit_card"
+          ? ["ticket"]
+          : resolvedPaymentMethod === "boleto"
+            ? ["credit_card", "debit_card"]
+            : undefined;
+
       const preference = await createPreference({
         orderCode,
         items: mpItems,
         payer,
         shippingAmountCents,
-        returnBaseUrl: process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev",
+        returnBaseUrl,
+        excludedPaymentTypes,
       });
+
+      const checkoutUrl = preference.init_point || preference.sandbox_init_point;
+
+      if (orderId) {
+        await supabase
+          .from("store_orders")
+          .update({
+            external_payment_id: String(preference.id),
+            payment_checkout_url: checkoutUrl,
+            ...(resolvedPaymentMethod === "boleto" ? { boleto_url: checkoutUrl } : {}),
+            updated_at: new Date().toISOString(),
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          } as any)
+          .eq("id", orderId);
+      }
 
       return NextResponse.json({
         orderCode,
-        status: "awaiting_payment",
-        paymentMethod: "credit_card",
-        checkoutUrl: preference.init_point,
+        status: "pending_payment",
+        paymentMethod: resolvedPaymentMethod,
+        paymentProvider,
+        totalAmountCents: persistedTotalCents,
+        checkoutUrl,
+        isSimulation: !hasMercadoPago,
       });
     }
 
     // PIX padrão
     const pixData = await createPixPayment({
       orderCode,
-      amountCents: totalAmountCents,
+      amountCents: persistedTotalCents,
       payer,
     });
 
+    if (orderId) {
+      await supabase
+        .from("store_orders")
+        .update({
+          external_payment_id: String(pixData.id),
+          pix_qr_code: pixData.qr_code || null,
+          pix_qr_code_base64: pixData.qr_code_base64 || null,
+          payment_checkout_url: pixData.ticket_url || null,
+          updated_at: new Date().toISOString(),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any)
+        .eq("id", orderId);
+    }
+
     return NextResponse.json({
       orderCode,
-      status: "awaiting_payment",
+      status: "pending_payment",
       paymentMethod: "pix",
+      paymentProvider,
+      totalAmountCents: persistedTotalCents,
+      isSimulation: !hasMercadoPago,
       pix: {
         qrCode: pixData.qr_code,
         qrCodeBase64: pixData.qr_code_base64,

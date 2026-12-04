@@ -152,18 +152,21 @@ export type StoreOrderSummary = {
   totalAmountCents: number;
 };
 
-export type StorePaymentMethod = "pix" | "credit_card" | "boleto";
+export type StorePaymentMethod = "pix" | "credit_card" | "boleto" | "checkout_pro";
 
-export type StorePaymentStatus = "pending" | "processing" | "approved" | "rejected" | "refunded";
+export type StorePaymentStatus = "pending" | "processing" | "approved" | "rejected" | "refunded" | "cancelled";
 
 export type StoreOrderStatus =
+  | "pending_payment"
   | "awaiting_payment"
+  | "paid"
   | "payment_confirmed"
   | "preparing"
   | "shipped"
   | "delivered"
   | "completed"
-  | "cancelled";
+  | "cancelled"
+  | "refunded";
 
 export type CreateStoreOrderDraft = {
   items: Array<{ productId: string; quantity: number }>;
@@ -219,8 +222,14 @@ export type StoreOrderView = {
   id: string;
   order_code: string;
   status: StoreOrderStatus;
+  payment_provider?: string;
   payment_method: StorePaymentMethod;
   payment_status: StorePaymentStatus;
+  payment_checkout_url?: string | null;
+  boleto_url?: string | null;
+  has_physical_items?: boolean;
+  has_digital_items?: boolean;
+  shipping_status?: string;
   items_subtotal_cents: number;
   shipping_amount_cents: number;
   discount_amount_cents: number;

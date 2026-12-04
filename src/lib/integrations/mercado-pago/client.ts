@@ -104,6 +104,8 @@ export type CreatePreferenceParams = {
   accessToken?: string;
   shippingAmountCents?: number;
   returnBaseUrl?: string;
+  webhookUrl?: string;
+  excludedPaymentTypes?: string[];
 };
 
 export async function createPreference({
@@ -113,6 +115,8 @@ export async function createPreference({
   accessToken,
   shippingAmountCents = 0,
   returnBaseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev",
+  webhookUrl,
+  excludedPaymentTypes,
 }: CreatePreferenceParams): Promise<MercadoPagoPreferenceResponse> {
   const token = getMercadoPagoAccessToken(accessToken);
 
@@ -144,6 +148,12 @@ export async function createPreference({
     });
   }
 
+  const resolvedNotificationUrl =
+    webhookUrl ||
+    ((process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL)
+      ? `${process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL}/api/webhooks/mercadopago`
+      : undefined);
+
   const payload = {
     items: preferenceItems,
     payer: {
@@ -156,6 +166,13 @@ export async function createPreference({
           }
         : undefined,
     },
+    ...(excludedPaymentTypes && excludedPaymentTypes.length > 0
+      ? {
+          payment_methods: {
+            excluded_payment_types: excludedPaymentTypes.map((id) => ({ id })),
+          },
+        }
+      : {}),
     back_urls: {
       success: `${returnBaseUrl}/loja/pedido/${orderCode}?status=success`,
       pending: `${returnBaseUrl}/loja/pedido/${orderCode}?status=pending`,
@@ -164,6 +181,7 @@ export async function createPreference({
     auto_return: "approved",
     external_reference: orderCode,
     statement_descriptor: "SMKON LOJA",
+    ...(resolvedNotificationUrl ? { notification_url: resolvedNotificationUrl } : {}),
   };
 
   const res = await fetch(`${MP_BASE_URL}/checkout/preferences`, {

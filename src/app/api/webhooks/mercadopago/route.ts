@@ -1,9 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { log } from "@/lib/observability/log";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/validator";
 import { getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
+
+function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
+  switch (status) {
+    case "approved":
+    case "authorized":
+      return "approved";
+    case "refunded":
+    case "charged_back":
+      return "refunded";
+    case "cancelled":
+      return "cancelled";
+    case "rejected":
+      return "rejected";
+    default:
+      return "pending";
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -62,88 +79,114 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Banco de dados indisponível." }, { status: 503 });
     }
 
-    // Tenta confirmar via RPC atômica idempotente
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)("store_confirm_payment", {
-        p_order_code: externalReference,
-        p_payment_id: String(dataId),
-        p_provider: "mercado_pago",
-        p_status: paymentStatus === "approved" ? "approved" : "rejected",
-        p_amount_cents: amountCents,
-        p_payload: payment,
-      });
-
-      if (!rpcError && rpcResult) {
-        log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, rpcResult });
-        return NextResponse.json({ ok: true, source: "rpc" });
-      }
-    } catch {
-      // Fallback para caso a migration ainda não esteja executada no ambiente
-    }
-
-    // Fallback de confirmação direta
-    const { data: order, error: orderErr } = await supabase
+    const { data: orderData, error: orderErr } = await supabase
       .from("store_orders")
-      .select("id, organization_id, status, payment_status")
+      .select("*")
       .eq("order_code", externalReference)
       .maybeSingle();
+
+    const order = orderData as unknown as {
+      id: string;
+      organization_id: string;
+      status: string;
+      payment_status: string;
+      has_physical_items?: boolean;
+      has_digital_items?: boolean;
+    } | null;
 
     if (orderErr || !order) {
       log("warn", "mp.webhook.order_not_found_in_db", { externalReference });
       return NextResponse.json({ received: true });
     }
 
-    if (paymentStatus === "approved" && order.payment_status !== "approved") {
+    const mappedStatus = mapMercadoPagoStatus(paymentStatus);
+    const paymentMethodId = payment.payment_method_id ? String(payment.payment_method_id) : null;
+    const mappedMethod =
+      paymentMethodId === "pix"
+        ? "pix"
+        : paymentMethodId === "bolbradesco" || paymentMethodId === "pec"
+          ? "boleto"
+          : "credit_card";
+
+    // Prepara tokens de entrega digital caso seja aprovado e haja produtos digitais
+    const deliveryTokens: Array<{ order_item_id: string; token_hash: string; token_hint: string }> = [];
+    if (mappedStatus === "approved" && order.has_digital_items) {
+      const { data: items } = await supabase
+        .from("store_order_items")
+        .select("id, fulfillment_mode")
+        .eq("order_id", order.id)
+        .eq("fulfillment_mode", "internal_digital");
+
+      for (const item of items ?? []) {
+        const rawTok = randomBytes(24).toString("hex");
+        const tokenHash = createHash("sha256").update(rawTok).digest("hex");
+        deliveryTokens.push({
+          order_item_id: String(item.id),
+          token_hash: tokenHash,
+          token_hint: rawTok.slice(-6),
+        });
+      }
+    }
+
+    // Tenta confirmar via RPC atômica idempotente com assinatura oficial do banco
+    const payloadHash = createHash("sha256").update(JSON.stringify(payment)).digest("hex");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)("store_confirm_payment", {
+      p_order_id: order.id,
+      p_provider: "mercado_pago",
+      p_external_payment_id: String(dataId),
+      p_payment_status: mappedStatus,
+      p_payment_method: mappedMethod,
+      p_amount_cents: amountCents,
+      p_fee_cents: 0,
+      p_payload_hash: payloadHash,
+      p_delivery_tokens: deliveryTokens,
+    });
+
+    if (!rpcError && rpcResult) {
+      if (mappedStatus === "approved" && order.payment_status !== "approved") {
+        await supabase.from("store_shipment_events").insert({
+          organization_id: order.organization_id,
+          order_id: order.id,
+          status: "PAGAMENTO_APROVADO",
+          description: "Pagamento confirmado automaticamente via Mercado Pago.",
+          location: "Sistema Central SMKON",
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any);
+      }
+
+      log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult });
+      return NextResponse.json({ ok: true, source: "rpc" });
+    }
+
+    log("warn", "mp.webhook.rpc_fallback", { error: rpcError?.message, orderCode: externalReference });
+
+    // Fallback de confirmação direta usando colunas canônicas de store_orders
+    if (mappedStatus === "approved" && order.payment_status !== "approved") {
       const now = new Date().toISOString();
 
       await supabase
         .from("store_orders")
         .update({
           payment_status: "approved",
-          status: "payment_confirmed",
-          paid_at: now,
+          status: "paid",
+          payment_provider: "mercado_pago",
+          payment_method: mappedMethod,
+          external_payment_id: String(dataId),
+          shipping_status: order.has_physical_items ? "pending_dispatch" : "not_required",
           updated_at: now,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
         } as any)
         .eq("id", order.id);
 
-      // Registra evento de tracking/histórico
       await supabase.from("store_shipment_events").insert({
+        organization_id: order.organization_id,
         order_id: order.id,
         status: "PAGAMENTO_APROVADO",
-        description: "Pagamento aprovado com sucesso via Mercado Pago (PIX/Cartão).",
-        location: "Sistema Central",
+        description: "Pagamento aprovado com sucesso via Mercado Pago.",
+        location: "Sistema Central SMKON",
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any);
-
-      // Gera tokens de entrega digital para produtos digitais
-      const { data: items } = await supabase
-        .from("store_order_items")
-        .select("id, product_id, product_name, fulfillment_mode")
-        .eq("order_id", order.id);
-
-      if (items && items.length > 0) {
-        for (const item of items) {
-          if (item.fulfillment_mode === "internal_digital") {
-            const token = randomBytes(24).toString("hex");
-            const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(); // 30 dias
-
-            await supabase.from("store_digital_deliveries").insert({
-              order_id: order.id,
-              product_id: item.product_id,
-              product_name: item.product_name,
-              delivery_type: "file_download",
-              access_token: token,
-              expires_at: expiresAt,
-              download_count: 0,
-              max_downloads: 10,
-              instructions: "Acesse seus arquivos digitais pelo link de download seguro.",
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            } as any);
-          }
-        }
-      }
 
       log("info", "mp.webhook.payment_confirmed", { orderCode: externalReference, amountCents });
     }

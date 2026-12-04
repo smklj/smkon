@@ -496,11 +496,41 @@ export async function getStoreOrderByCode(
 
     const orderRow = orderData as unknown as Record<string, unknown>;
 
-    // Fetch items
     const { data: itemsData } = await supabase
       .from("store_order_items")
       .select("*")
       .eq("order_id", String(orderRow.id));
+
+    const itemsRows = (itemsData ?? []) as unknown as Record<string, unknown>[];
+    const productIds = Array.from(
+      new Set(itemsRows.map((i) => String(i.product_id || "")).filter(Boolean)),
+    );
+
+    const productLookup = new Map<string, { slug: string; sku: string | null; imageUrl: string | null }>();
+    if (productIds.length > 0) {
+      const { data: productsMeta } = await supabase
+        .from("products")
+        .select("id, slug, sku, image_urls")
+        .in("id", productIds);
+
+      for (const p of (productsMeta ?? []) as unknown as Array<Record<string, unknown>>) {
+        let images: string[] = [];
+        if (Array.isArray(p.image_urls)) images = p.image_urls.map(String);
+        else if (typeof p.image_urls === "string") {
+          try {
+            const parsed = JSON.parse(p.image_urls);
+            if (Array.isArray(parsed)) images = parsed.map(String);
+          } catch {
+            images = [p.image_urls];
+          }
+        }
+        productLookup.set(String(p.id), {
+          slug: String(p.slug || p.id),
+          sku: p.sku ? String(p.sku) : null,
+          imageUrl: images[0] || null,
+        });
+      }
+    }
 
     // Fetch shipment events
     const { data: eventsData } = await supabase
@@ -511,7 +541,17 @@ export async function getStoreOrderByCode(
 
     // Fetch digital deliveries (only if payment is confirmed/approved)
     let deliveries: Record<string, unknown>[] = [];
-    if (orderRow.payment_status === "approved" || orderRow.status === "payment_confirmed" || orderRow.status === "completed") {
+    const orderStatus = String(orderRow.status || "");
+    const paymentStatus = String(orderRow.payment_status || "");
+    if (
+      paymentStatus === "approved" ||
+      orderStatus === "paid" ||
+      orderStatus === "payment_confirmed" ||
+      orderStatus === "completed" ||
+      orderStatus === "preparing" ||
+      orderStatus === "shipped" ||
+      orderStatus === "delivered"
+    ) {
       const { data: delivData } = await supabase
         .from("store_digital_deliveries")
         .select("*")
@@ -519,54 +559,87 @@ export async function getStoreOrderByCode(
       deliveries = (delivData ?? []) as unknown as Record<string, unknown>[];
     }
 
-    const itemsRows = (itemsData ?? []) as unknown as Record<string, unknown>[];
     const eventsRows = (eventsData ?? []) as unknown as Record<string, unknown>[];
+    const subtotalCents = Number(orderRow.subtotal_cents ?? orderRow.items_subtotal_cents ?? 0);
+    const shippingCents = Number(orderRow.shipping_cents ?? orderRow.shipping_amount_cents ?? 0);
+    const discountCents = Number(orderRow.discount_cents ?? orderRow.discount_amount_cents ?? 0);
+    const totalCents = Number(orderRow.total_cents ?? orderRow.total_amount_cents ?? 0);
+    const pixQrCode = orderRow.pix_qr_code ? String(orderRow.pix_qr_code) : "";
+    const pixQrBase64 = orderRow.pix_qr_code_base64 ? String(orderRow.pix_qr_code_base64) : undefined;
+    const checkoutUrl = orderRow.payment_checkout_url ? String(orderRow.payment_checkout_url) : null;
 
     return {
       id: String(orderRow.id),
       order_code: String(orderRow.order_code),
-      status: orderRow.status as StoreOrderView["status"],
-      payment_method: orderRow.payment_method as StoreOrderView["payment_method"],
-      payment_status: orderRow.payment_status as StoreOrderView["payment_status"],
-      items_subtotal_cents: Number(orderRow.items_subtotal_cents),
-      shipping_amount_cents: Number(orderRow.shipping_amount_cents),
-      discount_amount_cents: Number(orderRow.discount_amount_cents),
-      total_amount_cents: Number(orderRow.total_amount_cents),
+      status: orderStatus as StoreOrderView["status"],
+      payment_provider: orderRow.payment_provider ? String(orderRow.payment_provider) : undefined,
+      payment_method: (orderRow.payment_method || "pix") as StoreOrderView["payment_method"],
+      payment_status: paymentStatus as StoreOrderView["payment_status"],
+      payment_checkout_url: checkoutUrl,
+      boleto_url: orderRow.boleto_url ? String(orderRow.boleto_url) : null,
+      has_physical_items: Boolean(orderRow.has_physical_items),
+      has_digital_items: Boolean(orderRow.has_digital_items),
+      shipping_status: orderRow.shipping_status ? String(orderRow.shipping_status) : undefined,
+      items_subtotal_cents: subtotalCents,
+      shipping_amount_cents: shippingCents,
+      discount_amount_cents: discountCents,
+      total_amount_cents: totalCents,
       customer_name: String(orderRow.customer_name),
       customer_email: String(orderRow.customer_email),
       customer_phone: String(orderRow.customer_phone),
-      shipping_address: orderRow.shipping_address as StoreOrderView["shipping_address"],
-      shipping_carrier_name: orderRow.shipping_carrier_name ? String(orderRow.shipping_carrier_name) : null,
+      shipping_address: (orderRow.shipping_address as StoreOrderView["shipping_address"]) ?? null,
+      shipping_carrier_name: orderRow.shipping_carrier
+        ? String(orderRow.shipping_carrier)
+        : orderRow.shipping_carrier_name
+          ? String(orderRow.shipping_carrier_name)
+          : null,
       shipping_service_name: orderRow.shipping_service_name ? String(orderRow.shipping_service_name) : null,
-      shipping_estimated_days: orderRow.shipping_estimated_days ? Number(orderRow.shipping_estimated_days) : null,
+      shipping_estimated_days:
+        orderRow.shipping_delivery_days !== null && orderRow.shipping_delivery_days !== undefined
+          ? Number(orderRow.shipping_delivery_days)
+          : orderRow.shipping_estimated_days !== null && orderRow.shipping_estimated_days !== undefined
+            ? Number(orderRow.shipping_estimated_days)
+            : null,
       tracking_code: orderRow.tracking_code ? String(orderRow.tracking_code) : null,
       tracking_url: orderRow.tracking_url ? String(orderRow.tracking_url) : null,
       paid_at: orderRow.paid_at ? String(orderRow.paid_at) : null,
       created_at: String(orderRow.created_at),
-      items: itemsRows.map((item) => ({
-        id: String(item.id),
-        product_id: String(item.product_id),
-        product_name: String(item.product_name),
-        product_slug: String(item.product_slug),
-        sku: item.sku ? String(item.sku) : null,
-        image_url: item.image_url ? String(item.image_url) : null,
-        fulfillment_mode: item.fulfillment_mode as StoreOrderView["items"][0]["fulfillment_mode"],
-        quantity: Number(item.quantity),
-        unit_price_cents: Number(item.unit_price_cents),
-        subtotal_cents: Number(item.subtotal_cents),
-      })),
-      digital_deliveries: deliveries.map((d) => ({
-        id: String(d.id),
-        product_id: String(d.product_id),
-        product_name: String(d.product_name),
-        delivery_type: d.delivery_type as NonNullable<StoreOrderView["digital_deliveries"]>[number]["delivery_type"],
-        access_token: String(d.access_token),
-        download_count: Number(d.download_count),
-        max_downloads: Number(d.max_downloads),
-        expires_at: String(d.expires_at),
-        external_url: d.external_url ? String(d.external_url) : null,
-        instructions: d.instructions ? String(d.instructions) : null,
-      })),
+      items: itemsRows.map((item) => {
+        const meta = productLookup.get(String(item.product_id));
+        const unitPrice = Number(item.unit_price_cents ?? 0);
+        const qty = Number(item.quantity ?? 1);
+        return {
+          id: String(item.id),
+          product_id: String(item.product_id),
+          product_name: String(item.product_name),
+          product_slug: item.product_slug ? String(item.product_slug) : meta?.slug || String(item.product_id),
+          sku: item.sku ? String(item.sku) : meta?.sku || null,
+          image_url: item.image_url ? String(item.image_url) : meta?.imageUrl || null,
+          fulfillment_mode: item.fulfillment_mode as StoreOrderView["items"][0]["fulfillment_mode"],
+          quantity: qty,
+          unit_price_cents: unitPrice,
+          subtotal_cents: Number(item.total_cents ?? item.subtotal_cents ?? unitPrice * qty),
+        };
+      }),
+      digital_deliveries: deliveries.map((d) => {
+        const matchedItem = itemsRows.find((i) => String(i.id) === String(d.order_item_id));
+        return {
+          id: String(d.id),
+          product_id: String(d.product_id),
+          product_name: d.product_name
+            ? String(d.product_name)
+            : matchedItem
+              ? String(matchedItem.product_name)
+              : "Produto Digital",
+          delivery_type: (d.delivery_type || "file_download") as NonNullable<StoreOrderView["digital_deliveries"]>[number]["delivery_type"],
+          access_token: String(d.access_token || d.delivery_token_hash || d.id),
+          download_count: Number(d.download_count ?? 0),
+          max_downloads: Number(d.max_downloads ?? 10),
+          expires_at: String(d.expires_at || ""),
+          external_url: d.external_url ? String(d.external_url) : null,
+          instructions: d.instructions ? String(d.instructions) : null,
+        };
+      }),
       shipment_events: eventsRows.map((e) => ({
         id: String(e.id),
         status: String(e.status),
@@ -574,6 +647,15 @@ export async function getStoreOrderByCode(
         location: e.location ? String(e.location) : null,
         occurred_at: String(e.occurred_at),
       })),
+      ...(pixQrCode
+        ? {
+            pix_payment: {
+              qr_code: pixQrCode,
+              qr_code_base64: pixQrBase64,
+              ticket_url: checkoutUrl || undefined,
+            },
+          }
+        : {}),
     };
   } catch (err) {
     log("error", "store.getStoreOrderByCode", { error: String(err) });

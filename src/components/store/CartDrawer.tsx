@@ -1,337 +1,382 @@
 "use client";
 
-import React, { useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { useEffect } from "react";
 import { useCart } from "@/lib/store/cart-context";
-import { IconCart, IconCheck, IconClose, IconLock } from "./StoreIcons";
-
-function formatBRL(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
+import { formatMoney } from "@/lib/store/format";
+import { CouponBox } from "@/components/store/CouponBox";
+import {
+  IconBag,
+  IconClose,
+  IconCreditCard,
+  IconLock,
+  IconPackage,
+  IconQrCode,
+  IconTruck,
+  IconZap,
+} from "@/components/store/StoreIcons";
 
 export function CartDrawer() {
   const {
     items,
     isCartOpen,
     closeCart,
-    updateQuantity,
     removeItem,
+    updateQuantity,
     subtotalCents,
     discountCents,
     shippingCents,
     totalCents,
-    coupon,
-    setCoupon,
+    shippingOption,
   } = useCart();
 
-  const [couponCode, setCouponCode] = useState("");
-  const [couponLoading, setCouponLoading] = useState(false);
-  const [couponError, setCouponError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeCart();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isCartOpen, closeCart]);
 
   if (!isCartOpen) return null;
 
-  const handleApplyCoupon = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!couponCode.trim()) return;
-
-    setCouponLoading(true);
-    setCouponError(null);
-
-    try {
-      const res = await fetch("/api/store/coupons/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: couponCode.trim(), subtotalCents }),
-      });
-
-      const data = await res.json();
-      if (data.valid && data.coupon) {
-        setCoupon(data.coupon);
-        setCouponCode("");
-      } else {
-        setCouponError(data.reason || "Cupom inválido.");
-      }
-    } catch {
-      setCouponError("Erro ao validar cupom.");
-    } finally {
-      setCouponLoading(false);
-    }
-  };
+  const freeGoalCents = 29900;
+  const hasPhysical = items.some((i) => i.fulfillmentMode === "internal_physical");
+  const hasDigital = items.some((i) => i.fulfillmentMode === "internal_digital");
+  const progressPct = Math.min(100, Math.round((subtotalCents / freeGoalCents) * 100));
+  const remainingCents = Math.max(0, freeGoalCents - subtotalCents);
 
   return (
-    <div className="store-drawer-overlay" onClick={closeCart}>
-      <aside className="store-drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="store-drawer-header">
-          <h2 className="store-drawer-title">Meu Carrinho ({items.length})</h2>
+    <div className="store-drawer-overlay" onClick={closeCart} role="dialog" aria-modal="true" aria-label="Sacola de compras">
+      <div className="store-drawer" onClick={(e) => e.stopPropagation()}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: "1.15rem 1.35rem",
+            borderBottom: "1px solid var(--store-border)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+            <IconBag size={18} />
+            <div>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--store-text)" }}>
+                Sua Sacola ({items.reduce((acc, i) => acc + i.quantity, 0)})
+              </h3>
+              {items.length > 0 && (
+                <span style={{ fontSize: "0.73rem", color: "var(--store-text-muted)" }}>
+                  {hasPhysical && hasDigital
+                    ? "Envio físico + liberação digital"
+                    : hasPhysical
+                      ? "Envio com rastreio"
+                      : "Entrega digital imediata"}
+                </span>
+              )}
+            </div>
+          </div>
           <button
             type="button"
             onClick={closeCart}
-            aria-label="Fechar carrinho"
+            aria-label="Fechar sacola"
             style={{
-              background: "none",
-              border: "none",
-              color: "var(--store-muted)",
-              cursor: "pointer",
+              width: "34px",
+              height: "34px",
+              borderRadius: "999px",
               display: "grid",
               placeItems: "center",
+              background: "rgba(9, 9, 11, 0.04)",
+              border: "1px solid var(--store-border)",
+              color: "var(--store-text)",
+              cursor: "pointer",
             }}
           >
-            <IconClose size={18} />
+            <IconClose size={16} />
           </button>
         </div>
 
-        {items.length === 0 ? (
-          <div style={{ flex: 1, display: "grid", placeContent: "center", textAlign: "center", padding: "40px" }}>
-            <div style={{ color: "var(--store-accent)", margin: "0 auto 14px" }}>
-              <IconCart size={36} />
+        <div style={{ flex: 1, overflowY: "auto", padding: "1.15rem 1.35rem" }}>
+          {items.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "3.5rem 1rem", color: "var(--store-text-muted)" }}>
+              <div
+                style={{
+                  width: "54px",
+                  height: "54px",
+                  borderRadius: "14px",
+                  margin: "0 auto 1rem",
+                  background: "rgba(184, 134, 11, 0.1)",
+                  color: "#9a6e08",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <IconBag size={24} />
+              </div>
+              <p style={{ margin: "0 0 0.45rem", fontWeight: 700, color: "var(--store-text)" }}>
+                Sua sacola está vazia
+              </p>
+              <p style={{ margin: "0 0 1.25rem", fontSize: "0.86rem", lineHeight: 1.5 }}>
+                Explore hardware, periféricos e sistemas digitais com entrega rápida e pagamento em PIX ou cartão.
+              </p>
+              <button type="button" onClick={closeCart} className="store-btn-primary">
+                Explorar Catálogo
+              </button>
             </div>
-            <h3 style={{ fontSize: "16px", color: "var(--store-text)", marginBottom: "8px" }}>Seu carrinho está vazio</h3>
-            <p style={{ fontSize: "13px", color: "var(--store-muted)", marginBottom: "20px" }}>
-              Explore nossos produtos, periféricos e infoprodutos para começar.
-            </p>
-            <Link
-              href="/loja/produtos"
-              onClick={closeCart}
-              className="store-btn store-btn-primary"
-              style={{ padding: "10px 20px" }}
-            >
-              Explorar Catálogo
-            </Link>
-          </div>
-        ) : (
-          <>
-            <div className="store-drawer-items">
-              {items.map((item) => (
-                <div key={item.productId} className="store-drawer-item">
-                  <Image
-                    src={item.imageUrl}
-                    alt={item.name}
-                    className="store-drawer-item-img"
-                    width={64}
-                    height={64}
-                    style={{ objectFit: "cover", borderRadius: "6px" }}
-                  />
-                  <div className="store-drawer-item-info">
-                    <span className="store-drawer-item-title">{item.name}</span>
-                    <span className="store-drawer-item-price">
-                      {formatBRL(item.priceCents * item.quantity)}
-                    </span>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+              {items.map((item) => {
+                const isDigital = item.fulfillmentMode === "internal_digital";
+                return (
+                  <div
+                    key={item.productId}
+                    className="store-drawer-item"
+                    style={{
+                      display: "flex",
+                      gap: "0.85rem",
+                      paddingBottom: "0.85rem",
+                      borderBottom: "1px solid var(--store-border)",
+                    }}
+                  >
+                    <Link
+                      href={`/loja/produtos/${item.slug}`}
+                      onClick={closeCart}
+                      className="store-drawer-item-img"
+                      style={{
+                        width: "70px",
+                        height: "70px",
+                        borderRadius: "10px",
+                        overflow: "hidden",
+                        flexShrink: 0,
+                        display: "grid",
+                        placeItems: "center",
+                        border: "1px solid var(--store-border)",
+                      }}
+                    >
+                      {item.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        />
+                      ) : (
+                        <IconPackage size={22} />
+                      )}
+                    </Link>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "auto" }}>
-                      <div
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          border: "1px solid var(--store-border)",
-                          borderRadius: "6px",
-                          overflow: "hidden",
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
+                        <Link
+                          href={`/loja/produtos/${item.slug}`}
+                          onClick={closeCart}
                           style={{
-                            padding: "4px 8px",
-                            background: "var(--store-surface)",
-                            border: "none",
+                            fontSize: "0.88rem",
+                            fontWeight: 700,
                             color: "var(--store-text)",
-                            cursor: "pointer",
+                            textDecoration: "none",
+                            lineHeight: 1.3,
                           }}
                         >
-                          -
-                        </button>
-                        <span style={{ padding: "0 10px", fontSize: "12px", fontWeight: "600" }}>
-                          {item.quantity}
-                        </span>
+                          {item.name}
+                        </Link>
                         <button
                           type="button"
-                          onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                          onClick={() => removeItem(item.productId)}
+                          aria-label={`Remover ${item.name}`}
                           style={{
-                            padding: "4px 8px",
-                            background: "var(--store-surface)",
+                            background: "transparent",
                             border: "none",
-                            color: "var(--store-text)",
+                            color: "var(--store-text-muted)",
                             cursor: "pointer",
+                            padding: "2px",
                           }}
                         >
-                          +
+                          <IconClose size={14} />
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item.productId)}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "var(--store-muted)",
-                          fontSize: "12px",
-                          cursor: "pointer",
-                          textDecoration: "underline",
-                        }}
-                      >
-                        Remover
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="store-drawer-footer">
-              {/* Cupom */}
-              {coupon ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    background: "rgba(34, 197, 94, 0.1)",
-                    border: "1px solid rgba(34, 197, 94, 0.3)",
-                    padding: "8px 12px",
-                    borderRadius: "8px",
-                    fontSize: "12px",
-                    color: "var(--store-success)",
-                  }}
-                >
-                  <span>Cupom <strong>{coupon.code}</strong> aplicado</span>
-                  <button
-                    type="button"
-                    onClick={() => setCoupon(null)}
-                    style={{ background: "none", border: "none", color: "var(--store-muted)", cursor: "pointer" }}
-                  >
-                    Remover
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleApplyCoupon} style={{ display: "flex", gap: "8px" }}>
-                  <input
-                    type="text"
-                    placeholder="Cupom de desconto"
-                    value={couponCode}
-                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                    style={{
-                      flex: 1,
-                      height: "36px",
-                      background: "var(--store-surface)",
-                      border: "1px solid var(--store-border)",
-                      borderRadius: "6px",
-                      padding: "0 10px",
-                      color: "var(--store-text)",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={couponLoading || !couponCode.trim()}
-                    className="store-btn store-btn-secondary"
-                    style={{ padding: "0 14px", height: "36px", fontSize: "12px" }}
-                  >
-                    {couponLoading ? "..." : "Aplicar"}
-                  </button>
-                </form>
-              )}
-
-              {couponError && (
-                <span style={{ color: "#ef4444", fontSize: "11px" }}>{couponError}</span>
-              )}
-
-              {/* Barra de Progresso de Frete Grátis */}
-              {(() => {
-                const freeGoalCents = 29900;
-                const progressPct = Math.min(100, Math.round((subtotalCents / freeGoalCents) * 100));
-                const remainingCents = Math.max(0, freeGoalCents - subtotalCents);
-                return (
-                  <div
-                    style={{
-                      background: "rgba(212, 175, 55, 0.06)",
-                      border: "1px solid rgba(212, 175, 55, 0.22)",
-                      borderRadius: "10px",
-                      padding: "10px 12px",
-                    }}
-                  >
-                    <div style={{ fontSize: "12px", color: "var(--store-text)", marginBottom: "6px", display: "flex", justifyContent: "space-between" }}>
-                      {remainingCents === 0 ? (
-                        <span style={{ color: "var(--store-accent)", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                          <IconCheck size={13} />
-                          <span>Você desbloqueou Frete Grátis</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.28rem" }}>
+                        <span
+                          style={{
+                            fontSize: "0.68rem",
+                            fontWeight: 700,
+                            padding: "0.14rem 0.45rem",
+                            borderRadius: "999px",
+                            background: isDigital ? "rgba(22, 163, 74, 0.1)" : "rgba(154, 110, 8, 0.1)",
+                            color: isDigital ? "#15803d" : "#7c5806",
+                          }}
+                        >
+                          {isDigital ? "Digital imediato" : "Entrega física"}
                         </span>
-                      ) : (
-                        <span>
-                          Falta <strong style={{ color: "var(--store-accent)" }}>{formatBRL(remainingCents)}</strong> para Frete Grátis
-                        </span>
-                      )}
-                      <span style={{ color: "var(--store-muted)", fontSize: "11px" }}>{progressPct}%</span>
-                    </div>
-                    <div style={{ width: "100%", height: "6px", background: "rgba(9, 9, 11, 0.08)", borderRadius: "999px", overflow: "hidden" }}>
+                      </div>
+
                       <div
                         style={{
-                          width: `${progressPct}%`,
-                          height: "100%",
-                          background: "linear-gradient(90deg, #b8860b, #f3d37a)",
-                          transition: "width 0.35s ease",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginTop: "0.6rem",
                         }}
-                      />
+                      >
+                        <div className="store-qty-stepper">
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                            aria-label="Diminuir quantidade"
+                          >
+                            -
+                          </button>
+                          <span>{item.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                            aria-label="Aumentar quantidade"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        <strong style={{ fontSize: "0.92rem", color: "var(--store-text)" }}>
+                          {formatMoney(item.priceCents * item.quantity)}
+                        </strong>
+                      </div>
                     </div>
                   </div>
                 );
-              })()}
+              })}
 
-              {/* Totais */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "13px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--store-muted)" }}>
-                  <span>Subtotal</span>
-                  <span>{formatBRL(subtotalCents)}</span>
+              <div style={{ marginTop: "0.25rem" }}>
+                <CouponBox compact />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {items.length > 0 && (
+          <div
+            className="store-drawer-footer"
+            style={{
+              padding: "1.1rem 1.35rem",
+              borderTop: "1px solid var(--store-border)",
+            }}
+          >
+            {hasPhysical && (
+              <div
+                style={{
+                  background: "rgba(184, 134, 11, 0.08)",
+                  border: "1px solid rgba(184, 134, 11, 0.25)",
+                  borderRadius: "10px",
+                  padding: "0.65rem 0.8rem",
+                  marginBottom: "0.85rem",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.78rem", marginBottom: "0.4rem" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", fontWeight: 700, color: "#7c5806" }}>
+                    <IconTruck size={14} />
+                    {remainingCents === 0 ? "Frete Grátis liberado!" : `Faltam ${formatMoney(remainingCents)} para Frete Grátis`}
+                  </span>
+                  <span style={{ color: "#7c5806", fontWeight: 700 }}>{progressPct}%</span>
                 </div>
-
-                {discountCents > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", color: "var(--store-success)" }}>
-                    <span>Desconto</span>
-                    <span>-{formatBRL(discountCents)}</span>
-                  </div>
-                )}
-
-                {shippingCents > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", color: "var(--store-muted)" }}>
-                    <span>Frete estimado</span>
-                    <span>{formatBRL(shippingCents)}</span>
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontWeight: "700",
-                    fontSize: "16px",
-                    color: "var(--store-text)",
-                    borderTop: "1px solid var(--store-border)",
-                    paddingTop: "8px",
-                    marginTop: "4px",
-                  }}
-                >
-                  <span>Total</span>
-                  <span style={{ color: "var(--store-accent)" }}>{formatBRL(totalCents)}</span>
+                <div style={{ height: "5px", background: "rgba(9,9,11,0.1)", borderRadius: "999px", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      width: `${progressPct}%`,
+                      height: "100%",
+                      background: remainingCents === 0 ? "#16a34a" : "#9a6e08",
+                      transition: "width 0.3s ease",
+                    }}
+                  />
                 </div>
               </div>
+            )}
 
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginBottom: "0.95rem", fontSize: "0.86rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", color: "var(--store-text-muted)" }}>
+                <span>Subtotal</span>
+                <span>{formatMoney(subtotalCents)}</span>
+              </div>
+              {discountCents > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", color: "#15803d", fontWeight: 600 }}>
+                  <span>Desconto aplicado</span>
+                  <span>-{formatMoney(discountCents)}</span>
+                </div>
+              )}
+              <div style={{ display: "flex", justifyContent: "space-between", color: "var(--store-text-muted)" }}>
+                <span>Entrega</span>
+                <span>
+                  {!hasPhysical ? (
+                    <strong style={{ color: "#15803d" }}>Grátis (Digital)</strong>
+                  ) : shippingOption ? (
+                    shippingCents === 0 ? (
+                      <strong style={{ color: "#15803d" }}>Grátis</strong>
+                    ) : (
+                      formatMoney(shippingCents)
+                    )
+                  ) : (
+                    "Calcular no próximo passo"
+                  )}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  paddingTop: "0.55rem",
+                  marginTop: "0.2rem",
+                  borderTop: "1px solid var(--store-border)",
+                  color: "var(--store-text)",
+                }}
+              >
+                <strong style={{ fontSize: "0.98rem" }}>Total</strong>
+                <strong style={{ fontSize: "1.22rem", color: "#9a6e08" }}>{formatMoney(totalCents)}</strong>
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gap: "0.55rem" }}>
               <Link
                 href="/loja/checkout"
                 onClick={closeCart}
-                className="store-btn store-btn-primary"
-                style={{ width: "100%", padding: "14px", fontSize: "15px" }}
+                className="store-btn-primary"
+                style={{ justifyContent: "center", width: "100%", textDecoration: "none", padding: "0.82rem 1rem" }}
               >
                 <IconLock size={15} />
-                <span>Finalizar Compra</span>
+                Ir para Pagamento e Entrega
+              </Link>
+              <Link
+                href="/loja/carrinho"
+                onClick={closeCart}
+                className="store-btn-secondary"
+                style={{ justifyContent: "center", width: "100%", textDecoration: "none", fontSize: "0.84rem" }}
+              >
+                Ver Sacola Completa e Calcular Frete
               </Link>
             </div>
-          </>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                gap: "1rem",
+                marginTop: "0.75rem",
+                fontSize: "0.73rem",
+                color: "var(--store-text-muted)",
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                <IconQrCode size={13} /> PIX instantâneo
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                <IconCreditCard size={13} /> Até 12x
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                <IconZap size={13} /> Mercado Pago
+              </span>
+            </div>
+          </div>
         )}
-      </aside>
+      </div>
     </div>
   );
 }

@@ -5,16 +5,17 @@ import { getStoreSettings } from "@/lib/store/repository";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { destinationPostalCode, items } = body;
+    const { destinationPostalCode, postalCode, items } = body;
+    const rawDest = destinationPostalCode || postalCode;
 
-    if (!destinationPostalCode || !Array.isArray(items) || items.length === 0) {
+    if (!rawDest || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
         { error: "CEP de destino e itens são obrigatórios.", code: "invalid_input" },
         { status: 400 },
       );
     }
 
-    const cleanDest = String(destinationPostalCode).replace(/\D/g, "");
+    const cleanDest = String(rawDest).replace(/\D/g, "");
     if (cleanDest.length !== 8) {
       return NextResponse.json(
         { error: "CEP de destino inválido.", code: "invalid_postal_code" },
