@@ -138,19 +138,19 @@ export function ProductCard({ product }: { product: StoreProduct }) {
 
           <div className="store-card-meta-line">
             {isDigital ? (
-              <span style={{ color: "#38bdf8", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <span style={{ color: "#0369a1", display: "inline-flex", alignItems: "center", gap: "4px", fontWeight: 600 }}>
                 <IconZap size={12} />
                 <span>Entrega imediata</span>
               </span>
             ) : isShopee ? (
-              <span style={{ color: "#fdba74", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <span style={{ color: "#c2410c", display: "inline-flex", alignItems: "center", gap: "4px", fontWeight: 600 }}>
                 <IconArrowUpRight size={12} />
                 <span>Compra na Shopee</span>
               </span>
             ) : product.track_inventory && product.stock_quantity <= 0 ? (
-              <span style={{ color: "#fca5a5" }}>Esgotado</span>
+              <span style={{ color: "#b91c1c", fontWeight: 600 }}>Esgotado</span>
             ) : (
-              <span style={{ color: "#34d399", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <span style={{ color: "#15803d", display: "inline-flex", alignItems: "center", gap: "4px", fontWeight: 600 }}>
                 <IconCheck size={12} />
                 <span>Envio rastreado</span>
               </span>

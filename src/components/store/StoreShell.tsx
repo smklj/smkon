@@ -186,7 +186,13 @@ export function StoreShell({
 
       {/* Dock Mobile */}
       <nav className="store-mobile-dock" aria-label="Navegação mobile">
-        {SIDEBAR_ITEMS.slice(0, 5).map((item) => {
+        {[
+          SIDEBAR_ITEMS[0],
+          SIDEBAR_ITEMS[1],
+          SIDEBAR_ITEMS[2],
+          SIDEBAR_ITEMS[3],
+          SIDEBAR_ITEMS[5],
+        ].map((item) => {
           const active = activeKey === item.key;
           return (
             <Link
@@ -197,7 +203,7 @@ export function StoreShell({
               className={active ? "store-mobile-dock-item active" : "store-mobile-dock-item"}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span>{item.label === "Infoprodutos" ? "Digital" : item.label}</span>
             </Link>
           );
         })}

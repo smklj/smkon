@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { getStoreSettings } from "@/lib/store/repository";
 import { CartProvider } from "@/lib/store/cart-context";
@@ -10,6 +10,14 @@ import { WishlistDrawer } from "@/components/store/WishlistDrawer";
 import { StoreSupportBot } from "@/components/store/StoreSupportBot";
 import { StoreShell } from "@/components/store/StoreShell";
 import "./store.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#ffffff",
+  colorScheme: "light",
+};
 
 export const metadata: Metadata = {
   title: "SMKON — Loja Oficial | Tecnologia, Infoprodutos & Engenharia",

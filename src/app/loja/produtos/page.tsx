@@ -85,8 +85,8 @@ export default async function StoreProductsPage({ searchParams }: Props) {
         <CatalogFilterBar activeTipo={tipo} />
 
         {/* Categorias Pills + Ordenação */}
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px" }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px", maxWidth: "100%" }}>
+          <div className="store-cat-scroll">
             {settings.categories_nav.map((cat) => (
               <Link
                 key={cat.id}

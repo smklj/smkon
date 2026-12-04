@@ -423,7 +423,7 @@ export default function LojaCheckoutPage() {
 
             {hasPhysical ? (
               <div>
-                <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 260px) auto", gap: "0.75rem", alignItems: "end", marginBottom: "1rem" }}>
+                <div className="store-checkout-cep-row" style={{ display: "grid", gridTemplateColumns: "minmax(180px, 260px) auto", gap: "0.75rem", alignItems: "end", marginBottom: "1rem" }}>
                   <div>
                     <label className="store-flow-label" htmlFor="chk-cep">CEP de Entrega *</label>
                     <input
@@ -772,7 +772,7 @@ export default function LojaCheckoutPage() {
         </div>
 
         {/* Coluna Direita: Resumo + Cupom + CTA Final */}
-        <aside className="store-flow-card" style={{ position: "sticky", top: "5.75rem" }}>
+        <aside className="store-flow-card store-flow-sidebar">
           <h2 style={{ fontSize: "1.1rem", fontWeight: 800, margin: "0 0 1rem", color: "#09090b" }}>
             Resumo do Pedido
           </h2>

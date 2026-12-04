@@ -207,6 +207,7 @@ export default function LojaCarrinhoPage() {
                 return (
                   <div
                     key={item.productId}
+                    className="store-cart-item-row"
                     style={{
                       display: "grid",
                       gridTemplateColumns: "82px minmax(0, 1fr) auto",
@@ -291,7 +292,7 @@ export default function LojaCarrinhoPage() {
                       </div>
                     </div>
 
-                    <div style={{ textAlign: "right" }}>
+                    <div className="store-cart-item-total" style={{ textAlign: "right" }}>
                       <strong style={{ fontSize: "1.05rem", color: "#09090b" }}>
                         {formatMoney(item.priceCents * item.quantity)}
                       </strong>
@@ -419,7 +420,7 @@ export default function LojaCarrinhoPage() {
         </div>
 
         {/* Coluna direita: Resumo + Cupom + Selos de Pagamento */}
-        <aside className="store-flow-card" style={{ position: "sticky", top: "5.75rem" }}>
+        <aside className="store-flow-card store-flow-sidebar">
           <h2 style={{ fontSize: "1.1rem", fontWeight: 800, margin: "0 0 1rem", color: "#09090b" }}>
             Resumo do Pedido
           </h2>

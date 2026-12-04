@@ -13,12 +13,17 @@ import type { StoreProduct, StoreSettings } from "@/lib/store/types";
 import {
   IconArrowUpRight,
   IconBag,
+  IconChevronRight,
   IconClose,
   IconCode,
+  IconCpu,
   IconHeart,
   IconHistory,
+  IconMenu,
   IconPackage,
   IconSearch,
+  IconShield,
+  IconStar,
 } from "./StoreIcons";
 
 const RECENT_SEARCHES_KEY = "smkon_recent_searches_v1";
@@ -85,6 +90,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   }
 
   const [searchExpanded, setSearchExpanded] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [scope, setScope] = useState<SearchScope>("todos");
   const [results, setResults] = useState<StoreProduct[]>([]);
@@ -156,11 +162,13 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
       } else if (e.key === "Escape" && searchExpanded) {
         setSearchExpanded(false);
         setSelectedIndex(-1);
+      } else if (e.key === "Escape" && mobileMenuOpen) {
+        setMobileMenuOpen(false);
       }
     };
     window.addEventListener("keydown", handleGlobalKey);
     return () => window.removeEventListener("keydown", handleGlobalKey);
-  }, [searchExpanded]);
+  }, [searchExpanded, mobileMenuOpen]);
 
   // Fecha ao clicar fora do cabeçalho quando busca expandida
   useEffect(() => {
@@ -269,24 +277,36 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   return (
     <header ref={headerRef} className="store-header">
       <div className="store-header-container">
-        {/* Esquerda: Logo Horizontal Oficial Adaptativa ao Tema */}
-        <Link href="/" className="store-logo" aria-label={settings.store_name}>
-          {isDefaultLogo || !settings.logo_url ? (
-            <Logo
-              variant="horizontal-ink"
-              className="store-header-official-svg"
-              title={settings.store_name}
-            />
-          ) : (
-            <Image
-              src={settings.logo_url}
-              alt={settings.store_name}
-              width={140}
-              height={32}
-              style={{ height: 28, width: "auto", objectFit: "contain" }}
-            />
-          )}
-        </Link>
+        {/* Esquerda: Menu Mobile (<= 1080px) + Logo Oficial */}
+        <div className="store-header-left-mobile">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="store-mobile-menu-btn"
+            aria-label="Abrir menu de navegação"
+            aria-expanded={mobileMenuOpen}
+          >
+            <IconMenu size={18} />
+          </button>
+
+          <Link href="/" className="store-logo" aria-label={settings.store_name}>
+            {isDefaultLogo || !settings.logo_url ? (
+              <Logo
+                variant="horizontal-ink"
+                className="store-header-official-svg"
+                title={settings.store_name}
+              />
+            ) : (
+              <Image
+                src={settings.logo_url}
+                alt={settings.store_name}
+                width={140}
+                height={32}
+                style={{ height: 28, width: "auto", objectFit: "contain" }}
+              />
+            )}
+          </Link>
+        </div>
 
         {searchExpanded ? (
           /* Modo Busca Expandida Limpa (Estilo Apple/Farfetch) */
@@ -546,6 +566,74 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
           </>
         )}
       </div>
+
+      {mobileMenuOpen && (
+        <div
+          className="store-mobile-nav-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu da loja"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <nav className="store-mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="store-mobile-nav-head">
+              <Logo
+                variant="horizontal-ink"
+                className="store-header-official-svg"
+                title={settings.store_name}
+              />
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Fechar menu"
+                className="store-tool-btn"
+              >
+                <IconClose size={18} />
+              </button>
+            </div>
+
+            <div className="store-mobile-nav-links">
+              {[
+                { key: "home", label: "Início da Vitrine", href: "/", icon: <IconStar size={16} /> },
+                { key: "todos", label: "Catálogo Completo", href: "/loja/produtos", icon: <IconBag size={16} /> },
+                { key: "fisico", label: "Hardware & Periféricos", href: "/loja/produtos?tipo=fisico", icon: <IconPackage size={16} /> },
+                { key: "digital", label: "Infoprodutos & Sistemas", href: "/loja/produtos?tipo=digital", icon: <IconCpu size={16} /> },
+                { key: "shopee", label: "Achados Shopee", href: "/loja/produtos?tipo=shopee", icon: <IconArrowUpRight size={16} /> },
+                { key: "orcamentos", label: "Sites, Apps & APIs", href: "/loja/orcamentos", icon: <IconCode size={16} /> },
+                { key: "rastrear", label: "Rastrear Pedido", href: "/loja/rastrear", icon: <IconShield size={16} /> },
+              ].map((item) => {
+                const isActive = activeNavKey === item.key;
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`store-mobile-nav-link ${isActive ? "active" : ""}`}
+                  >
+                    <span className="store-mobile-nav-link-left">
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                    <IconChevronRight size={15} />
+                  </Link>
+                );
+              })}
+
+              <div style={{ marginTop: "auto", paddingTop: "14px", borderTop: "1px solid rgba(9, 9, 11, 0.08)", display: "grid", gap: "8px" }}>
+                <Link
+                  href="/loja/carrinho"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="store-btn store-btn-primary"
+                  style={{ width: "100%", textDecoration: "none" }}
+                >
+                  <IconBag size={15} />
+                  <span>Ir para Sacola ({itemCount})</span>
+                </Link>
+              </div>
+            </div>
+          </nav>
+        </div>
+      )}
     </header>
   );
 }

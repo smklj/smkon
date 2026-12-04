@@ -118,14 +118,7 @@ export default function OrcamentosEngenhariaPage() {
         </p>
       </section>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-          gap: "28px",
-          alignItems: "start",
-        }}
-      >
+      <div className="store-orcamentos-grid">
         {/* Coluna Esquerda: Configurador */}
         <form
           onSubmit={handleSubmit}
@@ -214,7 +207,7 @@ export default function OrcamentosEngenhariaPage() {
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+          <div className="store-orcamentos-two-col">
             <div>
               <label style={{ display: "block", fontSize: "12px", color: "var(--store-muted)", marginBottom: "6px" }}>
                 Telas ou Endpoints estimados ({pagesOrEndpoints})
@@ -269,7 +262,7 @@ export default function OrcamentosEngenhariaPage() {
               style={{ borderRadius: "10px", height: "42px", padding: "0 14px" }}
             />
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <div className="store-orcamentos-two-col">
               <input
                 type="text"
                 required
@@ -324,13 +317,12 @@ export default function OrcamentosEngenhariaPage() {
 
         {/* Coluna Direita: Resumo em Tempo Real */}
         <aside
+          className="store-orcamentos-summary"
           style={{
-            position: "sticky",
-            top: "100px",
             background: "linear-gradient(160deg, #ffffff 0%, #fcf9f0 100%)",
             border: "1px solid var(--store-border-strong)",
             borderRadius: "18px",
-            padding: "26px",
+            padding: "24px",
             display: "grid",
             gap: "18px",
             boxShadow: "0 14px 34px rgba(9, 9, 11, 0.06)",

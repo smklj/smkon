@@ -56,18 +56,7 @@ export default async function ProductDetailPage({ params }: Props) {
       </nav>
 
       {/* Main product presentation */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-          gap: "40px",
-          background: "var(--store-surface)",
-          border: "1px solid var(--store-border)",
-          borderRadius: "18px",
-          padding: "32px",
-          marginBottom: "48px",
-        }}
-      >
+      <div className="store-pdp-card">
         {/* Gallery */}
         <ProductGallery images={product.image_urls} productName={product.name} />
 
@@ -95,7 +84,7 @@ export default async function ProductDetailPage({ params }: Props) {
               )}
             </div>
 
-            <h1 style={{ fontSize: "26px", fontWeight: "800", color: "var(--store-text)", lineHeight: "1.3" }}>
+            <h1 className="store-pdp-title" style={{ fontSize: "26px", fontWeight: "800", color: "var(--store-text)", lineHeight: "1.3" }}>
               {product.name}
             </h1>
 

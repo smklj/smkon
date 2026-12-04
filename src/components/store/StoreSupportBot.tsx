@@ -91,33 +91,12 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
   };
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        bottom: "24px",
-        right: "24px",
-        zIndex: 55,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "flex-end",
-        gap: "12px",
-      }}
-    >
+    <div className="store-support-bot-wrap">
       {isOpen && (
         <div
           role="dialog"
           aria-label={`Suporte ${storeName}`}
-          style={{
-            width: "min(370px, calc(100vw - 32px))",
-            height: "480px",
-            background: "var(--store-surface)",
-            border: "1px solid var(--store-border)",
-            borderRadius: "16px",
-            boxShadow: "0 18px 44px rgba(9, 9, 11, 0.16)",
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-          }}
+          className="store-support-bot-dialog"
         >
           {/* Cabeçalho do Bot */}
           <div
@@ -310,6 +289,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
         type="button"
         onClick={() => setIsOpen((v) => !v)}
         aria-label="Abrir suporte da loja"
+        className="store-support-bot-trigger"
         style={{
           display: "flex",
           alignItems: "center",
