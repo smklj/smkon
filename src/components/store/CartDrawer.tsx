@@ -345,14 +345,14 @@ export function CartDrawer() {
               </div>
             )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.32rem", fontSize: "0.84rem" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.28rem", fontSize: "0.84rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", color: "#52525b" }}>
-                <span>Subtotal</span>
+                <span>Subtotal · {totalCount} {totalCount === 1 ? "item" : "itens"}</span>
                 <span>{formatMoney(subtotalCents)}</span>
               </div>
               {discountCents > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", color: "#15803d", fontWeight: 600 }}>
-                  <span>Desconto</span>
+                  <span>Desconto aplicado</span>
                   <span>-{formatMoney(discountCents)}</span>
                 </div>
               )}
@@ -368,7 +368,7 @@ export function CartDrawer() {
                       formatMoney(shippingCents)
                     )
                   ) : (
-                    "Calcular no carrinho/checkout"
+                    "Calcular no carrinho"
                   )}
                 </span>
               </div>
@@ -378,7 +378,7 @@ export function CartDrawer() {
                   justifyContent: "space-between",
                   alignItems: "baseline",
                   paddingTop: "0.45rem",
-                  marginTop: "0.15rem",
+                  marginTop: "0.1rem",
                   borderTop: "1px solid rgba(9, 9, 11, 0.08)",
                 }}
               >
@@ -403,7 +403,7 @@ export function CartDrawer() {
                 className="store-btn store-btn-secondary"
                 style={{ width: "100%", padding: "0.62rem 0.9rem", fontSize: "0.82rem" }}
               >
-                Ver Sacola Completa e Calcular Frete
+                Abrir Carrinho e Simular Frete
                 <IconChevronRight size={14} />
               </Link>
             </div>

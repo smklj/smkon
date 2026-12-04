@@ -98,6 +98,9 @@ export function CouponBox({ compact = false }: { compact?: boolean }) {
           onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
           className="store-flow-input"
           style={{
+            flex: 1,
+            minWidth: 0,
+            width: "auto",
             height: compact ? "38px" : "42px",
             padding: "0 0.75rem",
             fontSize: compact ? "0.82rem" : "0.86rem",

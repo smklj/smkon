@@ -62,6 +62,7 @@ export function StoreShell({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeKey = resolveStoreKey(pathname, searchParams.get("tipo"));
+  const isCheckoutFlow = pathname.startsWith("/loja/carrinho") || pathname.startsWith("/loja/checkout");
 
   const [expanded, setExpanded] = useState(false);
   const [optimisticKey, setOptimisticKey] = useState<string | null>(null);
@@ -105,6 +106,7 @@ export function StoreShell({
   return (
     <div
       data-store-theme="light"
+      data-flow-mode={isCheckoutFlow ? "checkout" : "browse"}
       className={expanded ? "store-body store-shell sidebar-expanded" : "store-body store-shell"}
     >
       {/* Sidebar Inteligente Black & Gold com Sliding Pill GSAP */}
@@ -184,30 +186,32 @@ export function StoreShell({
       {overlays}
       {footer}
 
-      {/* Dock Mobile */}
-      <nav className="store-mobile-dock" aria-label="Navegação mobile">
-        {[
-          SIDEBAR_ITEMS[0],
-          SIDEBAR_ITEMS[1],
-          SIDEBAR_ITEMS[2],
-          SIDEBAR_ITEMS[3],
-          SIDEBAR_ITEMS[5],
-        ].map((item) => {
-          const active = activeKey === item.key;
-          return (
-            <Link
-              key={item.key}
-              href={item.href}
-              draggable={false}
-              onClick={() => setOptimisticKey(item.key)}
-              className={active ? "store-mobile-dock-item active" : "store-mobile-dock-item"}
-            >
-              {item.icon}
-              <span>{item.label === "Infoprodutos" ? "Digital" : item.label}</span>
-            </Link>
-          );
-        })}
-      </nav>
+      {/* Dock Mobile (oculto no carrinho/checkout para dar espaço ao CTA nativo de compra) */}
+      {!isCheckoutFlow && (
+        <nav className="store-mobile-dock" aria-label="Navegação mobile">
+          {[
+            SIDEBAR_ITEMS[0],
+            SIDEBAR_ITEMS[1],
+            SIDEBAR_ITEMS[2],
+            SIDEBAR_ITEMS[3],
+            SIDEBAR_ITEMS[5],
+          ].map((item) => {
+            const active = activeKey === item.key;
+            return (
+              <Link
+                key={item.key}
+                href={item.href}
+                draggable={false}
+                onClick={() => setOptimisticKey(item.key)}
+                className={active ? "store-mobile-dock-item active" : "store-mobile-dock-item"}
+              >
+                {item.icon}
+                <span>{item.label === "Infoprodutos" ? "Digital" : item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }

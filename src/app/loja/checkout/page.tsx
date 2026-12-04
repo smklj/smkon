@@ -33,6 +33,7 @@ export default function LojaCheckoutPage() {
   const router = useRouter();
   const {
     items,
+    hydrated,
     coupon,
     shippingOption,
     setShippingOption,
@@ -247,6 +248,17 @@ export default function LojaCheckoutPage() {
       setSubmitting(false);
     }
   };
+
+  if (!hydrated) {
+    return (
+      <div style={{ paddingTop: "0.75rem", paddingBottom: "2.5rem" }}>
+        <CheckoutStepper currentStep={2} />
+        <div className="store-flow-card" style={{ padding: "2rem", textAlign: "center", color: "#71717a" }}>
+          Preparando checkout...
+        </div>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (

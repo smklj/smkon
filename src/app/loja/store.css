@@ -3159,3 +3159,45 @@
     padding: 0.8rem;
   }
 }
+
+
+/* Elevação e altura 100dvh do Drawer + Barra Fixa Nativa Mobile do Carrinho */
+.store-body[data-store-theme="light"] .store-drawer {
+  height: 100dvh;
+  max-height: 100dvh;
+  border-left: 1px solid rgba(9, 9, 11, 0.1);
+  box-shadow: -12px 0 42px rgba(9, 9, 11, 0.16);
+}
+
+.store-cart-mobile-bar {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  .store-shell[data-flow-mode="checkout"] {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .store-shell[data-flow-mode="checkout"] .store-support-bot-wrap {
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+  }
+
+  .store-cart-mobile-bar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 49;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.7rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-top: 1px solid rgba(9, 9, 11, 0.1);
+    box-shadow: 0 -8px 28px rgba(9, 9, 11, 0.08);
+  }
+}

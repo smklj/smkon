@@ -29,6 +29,7 @@ export default function LojaCarrinhoPage() {
   const router = useRouter();
   const {
     items,
+    hydrated,
     removeItem,
     updateQuantity,
     clearCart,
@@ -131,6 +132,17 @@ export default function LojaCarrinhoPage() {
     e.preventDefault();
     void runShippingQuote(cep);
   };
+
+  if (!hydrated) {
+    return (
+      <div style={{ paddingTop: "0.75rem", paddingBottom: "2.5rem" }}>
+        <CheckoutStepper currentStep={1} />
+        <div className="store-flow-card" style={{ padding: "2rem", textAlign: "center", color: "#71717a" }}>
+          Carregando sua sacola...
+        </div>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (
@@ -435,6 +447,7 @@ export default function LojaCarrinhoPage() {
                       }
                     }}
                     className="store-flow-input"
+                    style={{ flex: 1, minWidth: 0, width: "auto" }}
                   />
                   <button
                     type="submit"
@@ -598,6 +611,29 @@ export default function LojaCarrinhoPage() {
             </div>
           </div>
         </aside>
+      </div>
+
+      {/* Barra Fixa Mobile Nativa (<= 980px) */}
+      <div className="store-cart-mobile-bar">
+        <div style={{ minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: "0.7rem", color: "#52525b", fontWeight: 600 }}>
+            Total ({totalCount} {totalCount === 1 ? "item" : "itens"})
+          </span>
+          <strong style={{ fontSize: "1.15rem", color: "#9a6e08", lineHeight: 1.15 }}>
+            {formatMoney(totalCents)}
+          </strong>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => router.push("/loja/checkout")}
+          className="store-btn store-btn-primary"
+          style={{ padding: "0.75rem 1.15rem", fontSize: "0.88rem", whiteSpace: "nowrap" }}
+        >
+          <IconLock size={14} />
+          Finalizar Compra
+          <IconChevronRight size={14} />
+        </button>
       </div>
     </div>
   );

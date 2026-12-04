@@ -5,6 +5,7 @@ import type { CartItem, ShippingOption, StoreCouponInfo, StoreProduct } from "./
 
 type CartContextType = {
   items: CartItem[];
+  hydrated: boolean;
   addItem: (product: StoreProduct, quantity?: number) => void;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
@@ -26,34 +27,79 @@ type CartContextType = {
 const CartContext = createContext<CartContextType | null>(null);
 
 const STORAGE_KEY = "smkon_cart_v1";
+const COUPON_STORAGE_KEY = "smkon_cart_coupon_v1";
+const SHIPPING_STORAGE_KEY = "smkon_cart_shipping_v1";
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [items, setItems] = useState<CartItem[]>([]);
   const [coupon, setCoupon] = useState<StoreCouponInfo | null>(null);
   const [shippingOption, setShippingOption] = useState<ShippingOption | null>(null);
+  const [hydrated, setHydrated] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
-  // Save to localStorage
+  // Carrega estado persistido após hidratação SSR para evitar mismatch React #418
   useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        const storedItems = window.localStorage.getItem(STORAGE_KEY);
+        if (storedItems) {
+          const parsed = JSON.parse(storedItems);
+          if (Array.isArray(parsed)) setItems(parsed);
+        }
+        const storedCoupon = window.localStorage.getItem(COUPON_STORAGE_KEY);
+        if (storedCoupon) {
+          setCoupon(JSON.parse(storedCoupon));
+        }
+        const storedShipping = window.localStorage.getItem(SHIPPING_STORAGE_KEY);
+        if (storedShipping) {
+          setShippingOption(JSON.parse(storedShipping));
+        }
+      } catch {
+        // Ignora erro de localStorage corrompido
+      } finally {
+        setHydrated(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     } catch {
-      // Fallback
+      // Ignora erro de quota
     }
-  }, [items]);
+  }, [items, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (coupon) window.localStorage.setItem(COUPON_STORAGE_KEY, JSON.stringify(coupon));
+      else window.localStorage.removeItem(COUPON_STORAGE_KEY);
+    } catch {
+      // Ignora erro de storage
+    }
+  }, [coupon, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (shippingOption) window.localStorage.setItem(SHIPPING_STORAGE_KEY, JSON.stringify(shippingOption));
+      else window.localStorage.removeItem(SHIPPING_STORAGE_KEY);
+    } catch {
+      // Ignora erro de storage
+    }
+  }, [shippingOption, hydrated]);
 
   const addItem = (product: StoreProduct, quantity = 1) => {
     // Produtos Shopee/afiliados externos abrem direto o link oficial
     if (product.fulfillment_mode === "external_affiliate" && product.affiliate_url) {
       window.open(product.affiliate_url, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    if (product.track_inventory && product.stock_quantity <= 0) {
       return;
     }
 
@@ -69,14 +115,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      const initialQty =
+        product.track_inventory && product.stock_quantity < quantity
+          ? Math.max(1, product.stock_quantity)
+          : Math.max(1, quantity);
+
       const newItem: CartItem = {
         productId: product.id,
         name: product.name,
         slug: product.slug,
         priceCents: product.price_cents,
         compareAtPriceCents: product.compare_at_price_cents,
-        imageUrl: product.image_urls[0] || "/brand/brand-identity-board.jpg",
-        quantity: Math.max(1, quantity),
+        imageUrl: product.image_urls[0] || "/brand/demo-keyboard.jpg",
+        quantity: initialQty,
         fulfillmentMode: product.fulfillment_mode,
         digitalDeliveryType: product.digital_delivery_type,
         maxStock: product.stock_quantity,
@@ -144,6 +195,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     <CartContext.Provider
       value={{
         items,
+        hydrated,
         addItem,
         removeItem,
         updateQuantity,
