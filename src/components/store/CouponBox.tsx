@@ -106,7 +106,7 @@ export function CouponBox({ compact = false }: { compact?: boolean }) {
         <button
           type="submit"
           disabled={couponLoading || !couponCode.trim()}
-          className="store-btn-secondary"
+          className="store-btn store-btn-secondary"
           style={{
             height: compact ? "38px" : "42px",
             padding: compact ? "0 0.85rem" : "0 1.05rem",

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import type { ShippingOption } from "@/lib/store/types";
@@ -23,12 +23,15 @@ import {
   IconZap,
 } from "@/components/store/StoreIcons";
 
+const LAST_CEP_STORAGE_KEY = "smkon_last_cep";
+
 export default function LojaCarrinhoPage() {
   const router = useRouter();
   const {
     items,
     removeItem,
     updateQuantity,
+    clearCart,
     shippingOption,
     setShippingOption,
     subtotalCents,
@@ -48,57 +51,90 @@ export default function LojaCarrinhoPage() {
   const freeGoalCents = 29900;
   const remainingForFree = Math.max(0, freeGoalCents - subtotalCents);
   const progressPct = Math.min(100, Math.round((subtotalCents / freeGoalCents) * 100));
+  const totalCount = items.reduce((acc, i) => acc + i.quantity, 0);
 
   const cardPreview = computeCardInstallments(totalCents, 6, 6).at(-1);
 
-  const handleCalculateShipping = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanCep = cep.replace(/\D/g, "");
-    if (cleanCep.length !== 8) {
-      setQuoteError("Digite um CEP válido com 8 dígitos.");
-      return;
-    }
-
-    setQuoteLoading(true);
-    setQuoteError(null);
-
-    try {
-      const res = await fetch("/api/store/shipping/calculate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          destinationPostalCode: cleanCep,
-          subtotalCents,
-          items: items.map((i) => ({
-            productId: i.productId,
-            quantity: i.quantity,
-            priceCents: i.priceCents,
-            weightGrams: i.weightGrams,
-            dimensions: i.dimensions,
-            fulfillmentMode: i.fulfillmentMode,
-          })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setQuoteError(data.error || "Falha ao calcular opções de envio.");
-      } else {
-        const list = (data.options || []) as ShippingOption[];
-        setQuotes(list);
-        if (list.length > 0 && !shippingOption) {
-          setShippingOption(list[0]);
-        }
+  const runShippingQuote = useCallback(
+    async (rawCep: string) => {
+      const cleanCep = rawCep.replace(/\D/g, "");
+      if (cleanCep.length !== 8) {
+        setQuoteError("Digite um CEP válido com 8 dígitos.");
+        return;
       }
-    } catch {
-      setQuoteError("Erro ao conectar com o serviço de frete.");
-    } finally {
-      setQuoteLoading(false);
-    }
+
+      try {
+        window.localStorage.setItem(LAST_CEP_STORAGE_KEY, cleanCep);
+      } catch {
+        // Ignora falha de storage
+      }
+
+      setQuoteLoading(true);
+      setQuoteError(null);
+
+      try {
+        const res = await fetch("/api/store/shipping/calculate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            destinationPostalCode: cleanCep,
+            subtotalCents,
+            items: items.map((i) => ({
+              productId: i.productId,
+              quantity: i.quantity,
+              priceCents: i.priceCents,
+              weightGrams: i.weightGrams,
+              dimensions: i.dimensions,
+              fulfillmentMode: i.fulfillmentMode,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setQuoteError(data.error || "Falha ao calcular opções de envio.");
+        } else {
+          const list = (data.options || []) as ShippingOption[];
+          setQuotes(list);
+          if (list.length > 0) {
+            const existing = shippingOption
+              ? list.find((o) => o.serviceId === shippingOption.serviceId)
+              : null;
+            setShippingOption(existing || list[0]);
+          }
+        }
+      } catch {
+        setQuoteError("Erro ao conectar com o serviço de frete.");
+      } finally {
+        setQuoteLoading(false);
+      }
+    },
+    [items, subtotalCents, shippingOption, setShippingOption],
+  );
+
+  useEffect(() => {
+    if (!hasPhysical || items.length === 0) return;
+    const t = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem(LAST_CEP_STORAGE_KEY);
+        if (saved && saved.replace(/\D/g, "").length === 8) {
+          const formatted = maskCep(saved);
+          setCep((prev) => (prev ? prev : formatted));
+        }
+      } catch {
+        // Ignora erro de leitura
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [hasPhysical, items.length]);
+
+  const handleCalculateShipping = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runShippingQuote(cep);
   };
 
   if (items.length === 0) {
     return (
-      <div className="store-container" style={{ paddingTop: "2.5rem", paddingBottom: "4rem" }}>
+      <div style={{ paddingTop: "0.75rem", paddingBottom: "2.5rem" }}>
         <CheckoutStepper currentStep={1} />
         <div
           className="store-flow-card"
@@ -106,15 +142,15 @@ export default function LojaCarrinhoPage() {
             textAlign: "center",
             maxWidth: "560px",
             margin: "1rem auto 0",
-            padding: "3.25rem 2rem",
+            padding: "2.75rem 1.5rem",
           }}
         >
           <div
             style={{
-              width: "62px",
-              height: "62px",
+              width: "60px",
+              height: "60px",
               borderRadius: "16px",
-              margin: "0 auto 1.25rem",
+              margin: "0 auto 1.15rem",
               background: "rgba(184, 134, 11, 0.1)",
               color: "#9a6e08",
               display: "grid",
@@ -123,13 +159,13 @@ export default function LojaCarrinhoPage() {
           >
             <IconBag size={28} />
           </div>
-          <h1 style={{ fontSize: "1.65rem", margin: "0 0 0.55rem", color: "#09090b" }}>
+          <h1 style={{ fontSize: "1.55rem", margin: "0 0 0.5rem", color: "#09090b" }}>
             Sua sacola de compras está vazia
           </h1>
-          <p style={{ color: "#52525b", margin: "0 0 1.75rem", fontSize: "0.95rem", lineHeight: 1.55 }}>
-            Adicione equipamentos, dispositivos de captura, servidores ou licenças digitais ao carrinho para calcular frete e finalizar com segurança.
+          <p style={{ color: "#52525b", margin: "0 0 1.65rem", fontSize: "0.94rem", lineHeight: 1.55 }}>
+            Adicione equipamentos, periféricos ou sistemas digitais ao carrinho para calcular frete e finalizar com segurança.
           </p>
-          <Link href="/loja/produtos" className="store-btn-primary" style={{ textDecoration: "none" }}>
+          <Link href="/loja/produtos" className="store-btn store-btn-primary">
             Explorar Produtos
             <IconChevronRight size={15} />
           </Link>
@@ -139,16 +175,25 @@ export default function LojaCarrinhoPage() {
   }
 
   return (
-    <div className="store-container" style={{ paddingTop: "2rem", paddingBottom: "4.5rem" }}>
+    <div style={{ paddingTop: "0.75rem", paddingBottom: "2.5rem" }}>
       <CheckoutStepper currentStep={1} />
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "1rem", flexWrap: "wrap", marginBottom: "1.5rem" }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-end",
+          gap: "0.85rem",
+          flexWrap: "wrap",
+          marginBottom: "1.25rem",
+        }}
+      >
         <div>
-          <span className="store-section-kicker" style={{ display: "inline-block", marginBottom: "0.25rem" }}>
+          <span className="store-section-kicker" style={{ display: "inline-block", marginBottom: "0.2rem" }}>
             REVISÃO DA COMPRA
           </span>
           <h1 className="store-section-title" style={{ margin: 0 }}>
-            Sua Sacola de Compras
+            Sua Sacola ({totalCount} {totalCount === 1 ? "item" : "itens"})
           </h1>
         </div>
         <div className="store-delivery-split" style={{ marginBottom: 0 }}>
@@ -168,13 +213,13 @@ export default function LojaCarrinhoPage() {
       {hasDemoItems && (
         <div
           style={{
-            marginBottom: "1.25rem",
-            padding: "0.85rem 1.1rem",
+            marginBottom: "1.15rem",
+            padding: "0.85rem 1rem",
             borderRadius: "12px",
             background: "rgba(184, 134, 11, 0.1)",
             border: "1px solid rgba(184, 134, 11, 0.3)",
             color: "#7c5806",
-            fontSize: "0.85rem",
+            fontSize: "0.84rem",
             display: "flex",
             alignItems: "center",
             gap: "0.65rem",
@@ -189,41 +234,49 @@ export default function LojaCarrinhoPage() {
 
       <div className="store-flow-grid">
         {/* Coluna esquerda: Itens + Entrega/Frete */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
           <section className="store-flow-card">
             <div className="store-flow-card-head">
               <h2 className="store-flow-card-title">
                 <IconBag size={18} />
-                Itens selecionados ({items.reduce((acc, i) => acc + i.quantity, 0)})
+                Produtos na Sacola
               </h2>
-              <Link href="/loja/produtos" style={{ fontSize: "0.82rem", color: "#9a6e08", fontWeight: 700, textDecoration: "none" }}>
-                + Adicionar mais itens
-              </Link>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.9rem" }}>
+                <button
+                  type="button"
+                  onClick={clearCart}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#71717a",
+                    fontSize: "0.78rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Limpar
+                </button>
+                <Link
+                  href="/loja/produtos"
+                  style={{ fontSize: "0.82rem", color: "#9a6e08", fontWeight: 700, textDecoration: "none" }}
+                >
+                  + Adicionar itens
+                </Link>
+              </div>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.8rem" }}>
               {items.map((item) => {
                 const isDigital = item.fulfillmentMode === "internal_digital";
                 return (
-                  <div
-                    key={item.productId}
-                    className="store-cart-item-row"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "82px minmax(0, 1fr) auto",
-                      gap: "1rem",
-                      alignItems: "center",
-                      paddingBottom: "1rem",
-                      borderBottom: "1px solid rgba(9, 9, 11, 0.07)",
-                    }}
-                  >
+                  <div key={item.productId} className="store-cart-page-item">
                     <Link
                       href={`/loja/produtos/${item.slug}`}
                       style={{
-                        width: "82px",
-                        height: "82px",
-                        borderRadius: "12px",
-                        background: "#f4f4f5",
+                        width: "100%",
+                        aspectRatio: "1 / 1",
+                        borderRadius: "10px",
+                        background: "#ffffff",
                         border: "1px solid rgba(9, 9, 11, 0.08)",
                         overflow: "hidden",
                         display: "grid",
@@ -232,7 +285,11 @@ export default function LojaCarrinhoPage() {
                     >
                       {item.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.imageUrl} alt={item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        />
                       ) : (
                         <IconPackage size={24} />
                       )}
@@ -242,34 +299,43 @@ export default function LojaCarrinhoPage() {
                       <Link
                         href={`/loja/produtos/${item.slug}`}
                         style={{
-                          fontSize: "0.98rem",
+                          fontSize: "0.95rem",
                           fontWeight: 700,
                           color: "#09090b",
                           textDecoration: "none",
                           display: "block",
+                          lineHeight: 1.35,
                         }}
                       >
                         {item.name}
                       </Link>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.3rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.3rem" }}>
                         <span
                           className={`store-mode-pill ${isDigital ? "is-digital" : "is-physical"}`}
-                          style={{ padding: "0.18rem 0.55rem", fontSize: "0.7rem" }}
+                          style={{ padding: "0.16rem 0.5rem", fontSize: "0.68rem" }}
                         >
-                          {isDigital ? "Digital · Liberação na hora" : "Físico · Envio nacional"}
+                          {isDigital ? "Digital imediato" : "Entrega física"}
                         </span>
-                        <span style={{ fontSize: "0.8rem", color: "#52525b" }}>
+                        <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
                           Unitário: {formatMoney(item.priceCents)}
                         </span>
                       </div>
 
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", marginTop: "0.7rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginTop: "0.65rem" }}>
                         <div className="store-qty-stepper">
-                          <button type="button" onClick={() => updateQuantity(item.productId, item.quantity - 1)}>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                            aria-label="Diminuir quantidade"
+                          >
                             -
                           </button>
                           <span>{item.quantity}</span>
-                          <button type="button" onClick={() => updateQuantity(item.productId, item.quantity + 1)}>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                            aria-label="Aumentar quantidade"
+                          >
                             +
                           </button>
                         </div>
@@ -293,7 +359,8 @@ export default function LojaCarrinhoPage() {
                     </div>
 
                     <div className="store-cart-item-total" style={{ textAlign: "right" }}>
-                      <strong style={{ fontSize: "1.05rem", color: "#09090b" }}>
+                      <span style={{ fontSize: "0.72rem", color: "#71717a", display: "block" }}>Subtotal</span>
+                      <strong style={{ fontSize: "1.06rem", color: "#09090b" }}>
                         {formatMoney(item.priceCents * item.quantity)}
                       </strong>
                     </div>
@@ -311,8 +378,8 @@ export default function LojaCarrinhoPage() {
                 {hasPhysical ? "Simulador de Entrega & Frete" : "Entrega Digital Imediata"}
               </h2>
               {hasPhysical && (
-                <span style={{ fontSize: "0.78rem", fontWeight: 700, color: remainingForFree === 0 ? "#15803d" : "#9a6e08" }}>
-                  {remainingForFree === 0 ? "Frete Grátis atingido!" : `Frete Grátis a partir de ${formatMoney(freeGoalCents)}`}
+                <span style={{ fontSize: "0.76rem", fontWeight: 700, color: remainingForFree === 0 ? "#15803d" : "#9a6e08" }}>
+                  {remainingForFree === 0 ? "Frete Grátis atingido!" : `Frete Grátis acima de ${formatMoney(freeGoalCents)}`}
                 </span>
               )}
             </div>
@@ -320,25 +387,25 @@ export default function LojaCarrinhoPage() {
             {!hasPhysical ? (
               <div
                 style={{
-                  padding: "1rem 1.15rem",
+                  padding: "0.95rem 1.05rem",
                   borderRadius: "12px",
                   background: "rgba(22, 163, 74, 0.06)",
                   border: "1px solid rgba(22, 163, 74, 0.22)",
                   color: "#15803d",
-                  fontSize: "0.9rem",
+                  fontSize: "0.88rem",
                   lineHeight: 1.5,
                 }}
               >
-                <strong>Sem custo de envio:</strong> todos os itens desta sacola são entregues digitalmente logo após a confirmação do pagamento (PIX aprova em segundos).
+                <strong>Sem custo de envio:</strong> todos os itens desta sacola são entregues digitalmente logo após a confirmação do pagamento.
               </div>
             ) : (
               <div>
                 <div style={{ marginBottom: "1rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "#52525b", marginBottom: "0.35rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "#52525b", marginBottom: "0.35rem", gap: "0.5rem" }}>
                     <span>
                       {remainingForFree === 0
-                        ? "Parabéns! Seu pedido atingiu o valor mínimo para Frete Econômico Grátis."
-                        : `Adicione mais ${formatMoney(remainingForFree)} para liberar Frete Grátis`}
+                        ? "Parabéns! Seu pedido atingiu o valor mínimo para Frete Grátis."
+                        : `Faltam ${formatMoney(remainingForFree)} para liberar Frete Grátis`}
                     </span>
                     <strong>{progressPct}%</strong>
                   </div>
@@ -354,20 +421,26 @@ export default function LojaCarrinhoPage() {
                   </div>
                 </div>
 
-                <form onSubmit={handleCalculateShipping} style={{ display: "flex", gap: "0.65rem", maxWidth: "420px" }}>
+                <form onSubmit={handleCalculateShipping} style={{ display: "flex", gap: "0.55rem", maxWidth: "430px" }}>
                   <input
                     type="text"
                     inputMode="numeric"
-                    placeholder="Digite seu CEP (00000-000)"
+                    placeholder="CEP (00000-000)"
                     value={cep}
-                    onChange={(e) => setCep(maskCep(e.target.value))}
+                    onChange={(e) => {
+                      const masked = maskCep(e.target.value);
+                      setCep(masked);
+                      if (masked.replace(/\D/g, "").length === 8) {
+                        void runShippingQuote(masked);
+                      }
+                    }}
                     className="store-flow-input"
                   />
                   <button
                     type="submit"
                     disabled={quoteLoading}
-                    className="store-btn-secondary"
-                    style={{ whiteSpace: "nowrap" }}
+                    className="store-btn store-btn-secondary"
+                    style={{ whiteSpace: "nowrap", padding: "0 18px" }}
                   >
                     {quoteLoading ? "Calculando..." : "Calcular"}
                   </button>
@@ -392,15 +465,15 @@ export default function LojaCarrinhoPage() {
                           <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
                             <input type="radio" checked={selected} onChange={() => setShippingOption(opt)} />
                             <div>
-                              <strong style={{ display: "block", fontSize: "0.9rem", color: "#09090b" }}>
+                              <strong style={{ display: "block", fontSize: "0.88rem", color: "#09090b" }}>
                                 {opt.carrierName} — {opt.serviceName}
                               </strong>
-                              <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
+                              <span style={{ fontSize: "0.76rem", color: "#52525b" }}>
                                 Prazo estimado: {opt.deliveryDays} {opt.deliveryDays === 1 ? "dia útil" : "dias úteis"}
                               </span>
                             </div>
                           </div>
-                          <strong style={{ color: opt.priceCents === 0 ? "#15803d" : "#09090b", fontSize: "0.95rem" }}>
+                          <strong style={{ color: opt.priceCents === 0 ? "#15803d" : "#09090b", fontSize: "0.94rem", flexShrink: 0 }}>
                             {opt.priceCents === 0 ? "Grátis" : formatMoney(opt.priceCents)}
                           </strong>
                         </label>
@@ -410,7 +483,7 @@ export default function LojaCarrinhoPage() {
                 )}
 
                 {hasDigital && (
-                  <p style={{ margin: "0.9rem 0 0", fontSize: "0.8rem", color: "#15803d", fontWeight: 600 }}>
+                  <p style={{ margin: "0.85rem 0 0", fontSize: "0.79rem", color: "#15803d", fontWeight: 600 }}>
                     + Os itens digitais do pedido são liberados automaticamente sem custo de frete.
                   </p>
                 )}
@@ -425,13 +498,13 @@ export default function LojaCarrinhoPage() {
             Resumo do Pedido
           </h2>
 
-          <div style={{ marginBottom: "1.1rem" }}>
+          <div style={{ marginBottom: "1.05rem" }}>
             <CouponBox />
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", fontSize: "0.9rem", marginBottom: "1.25rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", fontSize: "0.9rem", marginBottom: "1.2rem" }}>
             <div style={{ display: "flex", justifyContent: "space-between", color: "#52525b" }}>
-              <span>Subtotal dos itens</span>
+              <span>Subtotal ({totalCount} {totalCount === 1 ? "item" : "itens"})</span>
               <span>{formatMoney(subtotalCents)}</span>
             </div>
             {discountCents > 0 && (
@@ -452,7 +525,7 @@ export default function LojaCarrinhoPage() {
                     formatMoney(shippingCents)
                   )
                 ) : (
-                  "A definir no checkout"
+                  "A calcular no checkout"
                 )}
               </span>
             </div>
@@ -462,8 +535,8 @@ export default function LojaCarrinhoPage() {
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "baseline",
-                paddingTop: "0.85rem",
-                marginTop: "0.35rem",
+                paddingTop: "0.8rem",
+                marginTop: "0.3rem",
                 borderTop: "1px solid rgba(9, 9, 11, 0.1)",
               }}
             >
@@ -473,7 +546,7 @@ export default function LojaCarrinhoPage() {
                   {formatMoney(totalCents)}
                 </strong>
                 {cardPreview && (
-                  <span style={{ fontSize: "0.75rem", color: "#52525b" }}>
+                  <span style={{ fontSize: "0.74rem", color: "#52525b" }}>
                     ou em até {cardPreview.label}
                   </span>
                 )}
@@ -481,24 +554,33 @@ export default function LojaCarrinhoPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => router.push("/loja/checkout")}
-            className="store-btn-primary"
-            style={{ width: "100%", justifyContent: "center", padding: "0.92rem 1.1rem", fontSize: "0.96rem" }}
-          >
-            <IconLock size={16} />
-            Ir para Dados e Pagamento
-          </button>
+          <div style={{ display: "grid", gap: "0.55rem" }}>
+            <button
+              type="button"
+              onClick={() => router.push("/loja/checkout")}
+              className="store-btn store-btn-primary"
+              style={{ width: "100%", padding: "0.92rem 1.1rem", fontSize: "0.95rem" }}
+            >
+              <IconLock size={16} />
+              Ir para Dados e Pagamento
+            </button>
+            <Link
+              href="/loja/produtos"
+              className="store-btn store-btn-secondary"
+              style={{ width: "100%", padding: "0.7rem 1rem", fontSize: "0.84rem" }}
+            >
+              Continuar Comprando
+            </Link>
+          </div>
 
           <div
             style={{
               marginTop: "1.1rem",
-              paddingTop: "1rem",
+              paddingTop: "0.95rem",
               borderTop: "1px solid rgba(9, 9, 11, 0.08)",
               display: "grid",
-              gap: "0.55rem",
-              fontSize: "0.77rem",
+              gap: "0.5rem",
+              fontSize: "0.76rem",
               color: "#52525b",
             }}
           >

@@ -3051,3 +3051,111 @@
     font-size: 21px !important;
   }
 }
+
+
+/* =========================================================================
+   CART DRAWER, STEPPER COMPACT & CARRINHO POLISH
+   ========================================================================= */
+
+/* Garante que CartDrawer / WishlistDrawer fiquem acima de dock e suporte bot */
+.store-drawer-overlay {
+  z-index: 75 !important;
+}
+
+.store-qty-stepper {
+  height: 32px;
+  border-radius: 8px;
+}
+
+.store-qty-stepper button {
+  width: 30px;
+  height: 32px;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  transition: background-color 0.14s ease;
+}
+
+.store-qty-stepper button:hover {
+  background: rgba(9, 9, 11, 0.06);
+}
+
+.store-qty-stepper span {
+  min-width: 26px;
+  text-align: center;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+.store-drawer-item-card {
+  display: flex;
+  gap: 0.85rem;
+  padding: 0.8rem;
+  border-radius: 12px;
+  background: #f9f9fb;
+  border: 1px solid rgba(9, 9, 11, 0.07);
+}
+
+.store-cart-page-item {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.95rem;
+  border-radius: 14px;
+  background: #f9f9fb;
+  border: 1px solid rgba(9, 9, 11, 0.07);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.store-cart-page-item:hover {
+  background: #ffffff;
+  border-color: rgba(154, 110, 8, 0.25);
+}
+
+@media (max-width: 640px) {
+  .store-stepper {
+    padding: 0.55rem 0.65rem;
+    margin-bottom: 1rem;
+    border-radius: 12px;
+  }
+
+  .store-stepper-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+
+  .store-stepper-item {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.28rem;
+    padding: 0.35rem 0.2rem;
+  }
+
+  .store-stepper-circle {
+    width: 24px;
+    height: 24px;
+    font-size: 0.72rem;
+  }
+
+  .store-stepper-text strong {
+    font-size: 0.68rem;
+    line-height: 1.15;
+  }
+
+  .store-stepper-text span {
+    display: none;
+  }
+
+  .store-drawer {
+    max-width: 100%;
+  }
+
+  .store-cart-page-item {
+    grid-template-columns: 68px minmax(0, 1fr) !important;
+    gap: 0.75rem !important;
+    padding: 0.8rem;
+  }
+}

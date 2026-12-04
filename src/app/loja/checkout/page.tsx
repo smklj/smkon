@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useCart } from "@/lib/store/cart-context";
 import type { ShippingOption, StorePaymentMethod } from "@/lib/store/types";
 import {
@@ -81,6 +81,12 @@ export default function LojaCheckoutPage() {
       const cleanCep = rawCep.replace(/\D/g, "");
       if (cleanCep.length !== 8) return;
 
+      try {
+        window.localStorage.setItem("smkon_last_cep", cleanCep);
+      } catch {
+        // Ignora falha de storage
+      }
+
       setCepLoading(true);
       setCepNotice(null);
       try {
@@ -136,6 +142,24 @@ export default function LojaCheckoutPage() {
     },
     [hasPhysical, items, subtotalCents, shippingOption, setShippingOption],
   );
+
+  useEffect(() => {
+    if (!hasPhysical) return;
+    const t = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem("smkon_last_cep");
+        if (saved && saved.replace(/\D/g, "").length === 8) {
+          const masked = maskCep(saved);
+          setPostalCode(masked);
+          void fetchShippingAndAddress(saved);
+        }
+      } catch {
+        // Ignora erro de leitura
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasPhysical]);
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -252,7 +276,7 @@ export default function LojaCheckoutPage() {
           <p style={{ color: "#52525b", margin: "0 0 1.5rem", fontSize: "0.94rem" }}>
             Adicione produtos ao carrinho antes de prosseguir para o pagamento.
           </p>
-          <Link href="/loja/produtos" className="store-btn-primary" style={{ textDecoration: "none" }}>
+          <Link href="/loja/produtos" className="store-btn store-btn-primary" style={{ textDecoration: "none" }}>
             Ir para o Catálogo
             <IconChevronRight size={15} />
           </Link>
@@ -447,7 +471,7 @@ export default function LojaCheckoutPage() {
                     type="button"
                     onClick={() => void fetchShippingAndAddress(postalCode)}
                     disabled={cepLoading || postalCode.replace(/\D/g, "").length !== 8}
-                    className="store-btn-secondary"
+                    className="store-btn store-btn-secondary"
                     style={{ height: "45px" }}
                   >
                     {cepLoading ? "Buscando..." : "Buscar CEP"}
@@ -912,7 +936,7 @@ export default function LojaCheckoutPage() {
           <button
             type="submit"
             disabled={submitting || hasDemoItems}
-            className="store-btn-primary"
+            className="store-btn store-btn-primary"
             style={{
               width: "100%",
               justifyContent: "center",

@@ -142,7 +142,7 @@ export function OrderPixBox({
             <button
               type="button"
               onClick={handleCopy}
-              className="store-btn-primary"
+              className="store-btn store-btn-primary"
               style={{
                 background: copied ? "#15803d" : "#09090b",
                 color: "#ffffff",

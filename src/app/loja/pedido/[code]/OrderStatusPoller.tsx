@@ -78,7 +78,7 @@ export function OrderStatusPoller({
         type="button"
         onClick={() => void checkStatus(true)}
         disabled={checking}
-        className="store-btn-secondary"
+        className="store-btn store-btn-secondary"
         style={{ padding: "0.45rem 0.9rem", fontSize: "0.8rem" }}
       >
         <IconRefresh size={14} />

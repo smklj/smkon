@@ -279,7 +279,7 @@ export default async function OrderPage({ params }: Props) {
           {hasCheckoutUrl && order.payment_checkout_url && (
             <a
               href={order.payment_checkout_url}
-              className="store-btn-primary"
+              className="store-btn store-btn-primary"
               style={{ textDecoration: "none" }}
             >
               Pagar no Mercado Pago
@@ -333,7 +333,7 @@ export default async function OrderPage({ params }: Props) {
                 </div>
                 <a
                   href={`/api/store/download/${deliv.access_token}`}
-                  className="store-btn-primary"
+                  className="store-btn store-btn-primary"
                   style={{ textDecoration: "none", fontSize: "0.84rem" }}
                 >
                   Baixar Arquivo
@@ -584,7 +584,7 @@ export default async function OrderPage({ params }: Props) {
             <div style={{ display: "grid", gap: "0.55rem", marginTop: "1.1rem" }}>
               <Link
                 href="/loja/rastrear"
-                className="store-btn-secondary"
+                className="store-btn store-btn-secondary"
                 style={{ justifyContent: "center", textDecoration: "none", fontSize: "0.84rem" }}
               >
                 <IconShield size={14} /> Consultar em Meus Pedidos
