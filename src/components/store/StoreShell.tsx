@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import gsap from "gsap";
+import { useCart } from "@/lib/store/cart-context";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
@@ -62,7 +63,10 @@ export function StoreShell({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeKey = resolveStoreKey(pathname, searchParams.get("tipo"));
+  const { itemCount, openCart } = useCart();
   const isCheckoutFlow = pathname.startsWith("/loja/carrinho") || pathname.startsWith("/loja/checkout");
+  const isPdpRoute = pathname.startsWith("/loja/produtos/") && pathname !== "/loja/produtos";
+  const flowMode = isCheckoutFlow ? "checkout" : isPdpRoute ? "pdp" : "browse";
 
   const [expanded, setExpanded] = useState(false);
   const [optimisticKey, setOptimisticKey] = useState<string | null>(null);
@@ -106,7 +110,7 @@ export function StoreShell({
   return (
     <div
       data-store-theme="light"
-      data-flow-mode={isCheckoutFlow ? "checkout" : "browse"}
+      data-flow-mode={flowMode}
       className={expanded ? "store-body store-shell sidebar-expanded" : "store-body store-shell"}
     >
       {/* Sidebar Inteligente Black & Gold com Sliding Pill GSAP */}
@@ -186,15 +190,14 @@ export function StoreShell({
       {overlays}
       {footer}
 
-      {/* Dock Mobile (oculto no carrinho/checkout para dar espaço ao CTA nativo de compra) */}
-      {!isCheckoutFlow && (
+      {/* Dock Mobile (oculto no carrinho/checkout e PDP onde há barra fixa de ação) */}
+      {flowMode === "browse" && (
         <nav className="store-mobile-dock" aria-label="Navegação mobile">
           {[
             SIDEBAR_ITEMS[0],
             SIDEBAR_ITEMS[1],
             SIDEBAR_ITEMS[2],
             SIDEBAR_ITEMS[3],
-            SIDEBAR_ITEMS[5],
           ].map((item) => {
             const active = activeKey === item.key;
             return (
@@ -210,6 +213,17 @@ export function StoreShell({
               </Link>
             );
           })}
+          <button
+            type="button"
+            onClick={openCart}
+            className="store-mobile-dock-item"
+            style={{ background: "transparent", border: "none", cursor: "pointer" }}
+            aria-label="Abrir sacola de compras"
+          >
+            <IconBag size={17} />
+            <span>Sacola</span>
+            {itemCount > 0 && <span className="store-dock-bag-count">{itemCount}</span>}
+          </button>
         </nav>
       )}
     </div>

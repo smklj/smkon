@@ -120,7 +120,7 @@ export function QuickViewModal({
                   <button
                     type="button"
                     onClick={() => {
-                      addItem(product, qty);
+                      addItem(product, qty, { openDrawer: true });
                       onClose();
                     }}
                     className="store-btn store-btn-primary"

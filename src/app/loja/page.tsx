@@ -127,7 +127,7 @@ export default async function LojaHomePage() {
               </Link>
             </div>
 
-            <div className="store-grid">
+            <div className="store-grid store-grid-scroll-mobile">
               {digitalRes.products.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
@@ -151,7 +151,7 @@ export default async function LojaHomePage() {
               </Link>
             </div>
 
-            <div className="store-grid">
+            <div className="store-grid store-grid-scroll-mobile">
               {shopeeRes.products.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}

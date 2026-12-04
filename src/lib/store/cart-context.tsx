@@ -3,10 +3,17 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import type { CartItem, ShippingOption, StoreCouponInfo, StoreProduct } from "./types";
 
+type CartToastPayload = {
+  name: string;
+  imageUrl: string;
+  quantity: number;
+  nonce: number;
+};
+
 type CartContextType = {
   items: CartItem[];
   hydrated: boolean;
-  addItem: (product: StoreProduct, quantity?: number) => void;
+  addItem: (product: StoreProduct, quantity?: number, options?: { openDrawer?: boolean }) => void;
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
@@ -22,6 +29,8 @@ type CartContextType = {
   isCartOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
+  lastAdded: CartToastPayload | null;
+  dismissToast: () => void;
 };
 
 const CartContext = createContext<CartContextType | null>(null);
@@ -36,6 +45,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [shippingOption, setShippingOption] = useState<ShippingOption | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [lastAdded, setLastAdded] = useState<CartToastPayload | null>(null);
 
   // Carrega estado persistido após hidratação SSR para evitar mismatch React #418
   useEffect(() => {
@@ -92,7 +102,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [shippingOption, hydrated]);
 
-  const addItem = (product: StoreProduct, quantity = 1) => {
+  useEffect(() => {
+    if (!lastAdded) return;
+    const t = window.setTimeout(() => setLastAdded(null), 3600);
+    return () => window.clearTimeout(t);
+  }, [lastAdded]);
+
+  const addItem = (
+    product: StoreProduct,
+    quantity = 1,
+    options?: { openDrawer?: boolean },
+  ) => {
     // Produtos Shopee/afiliados externos abrem direto o link oficial
     if (product.fulfillment_mode === "external_affiliate" && product.affiliate_url) {
       window.open(product.affiliate_url, "_blank", "noopener,noreferrer");
@@ -102,6 +122,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (product.track_inventory && product.stock_quantity <= 0) {
       return;
     }
+
+    const imageUrl = product.image_urls[0] || "/brand/demo-keyboard.jpg";
 
     setItems((prev) => {
       const existing = prev.find((i) => i.productId === product.id);
@@ -126,7 +148,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         slug: product.slug,
         priceCents: product.price_cents,
         compareAtPriceCents: product.compare_at_price_cents,
-        imageUrl: product.image_urls[0] || "/brand/demo-keyboard.jpg",
+        imageUrl,
         quantity: initialQty,
         fulfillmentMode: product.fulfillment_mode,
         digitalDeliveryType: product.digital_delivery_type,
@@ -143,7 +165,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return [...prev, newItem];
     });
 
-    setIsCartOpen(true);
+    if (options?.openDrawer) {
+      setIsCartOpen(true);
+    } else {
+      setLastAdded({
+        name: product.name,
+        imageUrl,
+        quantity: Math.max(1, quantity),
+        nonce: Date.now(),
+      });
+    }
   };
 
   const removeItem = (productId: string) => {
@@ -170,8 +201,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setShippingOption(null);
   };
 
-  const openCart = () => setIsCartOpen(true);
+  const openCart = () => {
+    setLastAdded(null);
+    setIsCartOpen(true);
+  };
   const closeCart = () => setIsCartOpen(false);
+  const dismissToast = () => setLastAdded(null);
 
   const subtotalCents = items.reduce((acc, i) => acc + i.priceCents * i.quantity, 0);
 
@@ -212,6 +247,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         isCartOpen,
         openCart,
         closeCart,
+        lastAdded,
+        dismissToast,
       }}
     >
       {children}

@@ -275,7 +275,11 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const hasQuery = searchTerm.trim().length >= 2;
 
   return (
-    <header ref={headerRef} className="store-header">
+    <header
+      ref={headerRef}
+      className="store-header"
+      data-search-expanded={searchExpanded ? "true" : "false"}
+    >
       <div className="store-header-container">
         {/* Esquerda: Menu Mobile (<= 1080px) + Logo Oficial */}
         <div className="store-header-left-mobile">
@@ -566,6 +570,20 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
           </>
         )}
       </div>
+
+      {!searchExpanded && (
+        <div className="store-mobile-search-bar">
+          <button
+            type="button"
+            onClick={() => setSearchExpanded(true)}
+            className="store-mobile-search-trigger"
+            aria-label="Buscar produtos, sistemas PDV ou achados na SMKON"
+          >
+            <IconSearch size={15} />
+            <span>Buscar hardware, PDV, Shopee...</span>
+          </button>
+        </div>
+      )}
 
       {mobileMenuOpen && (
         <div

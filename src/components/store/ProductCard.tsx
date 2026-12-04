@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
@@ -29,6 +29,14 @@ export function ProductCard({ product }: { product: StoreProduct }) {
   const { addItem } = useCart();
   const { isFavorite, toggleFavorite, trackView } = useWishlist();
   const [quickViewOpen, setQuickViewOpen] = useState(false);
+  const [justAdded, setJustAdded] = useState(false);
+  const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    };
+  }, []);
 
   const isShopee = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
@@ -170,10 +178,29 @@ export function ProductCard({ product }: { product: StoreProduct }) {
           ) : (
             <button
               type="button"
-              onClick={() => addItem(product)}
-              className="store-btn store-card-btn-luxury store-card-btn"
+              disabled={product.track_inventory && product.stock_quantity <= 0}
+              onClick={() => {
+                addItem(product);
+                setJustAdded(true);
+                if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+                addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1600);
+              }}
+              className={
+                justAdded
+                  ? "store-btn store-card-btn-added store-card-btn"
+                  : "store-btn store-card-btn-luxury store-card-btn"
+              }
             >
-              Adicionar ao Carrinho
+              {justAdded ? (
+                <>
+                  <IconCheck size={13} />
+                  <span>Adicionado</span>
+                </>
+              ) : product.track_inventory && product.stock_quantity <= 0 ? (
+                "Indisponível"
+              ) : (
+                "Adicionar ao Carrinho"
+              )}
             </button>
           )}
         </div>

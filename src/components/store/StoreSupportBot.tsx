@@ -305,8 +305,8 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           fontSize: "13px",
         }}
       >
-        <IconMessage size={16} />
-        <span>{isOpen ? "Fechar Suporte" : "Suporte SMKON"}</span>
+        <IconMessage size={17} />
+        <span className="store-support-bot-label">{isOpen ? "Fechar Suporte" : "Suporte SMKON"}</span>
       </button>
     </div>
   );
