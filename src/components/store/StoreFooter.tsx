@@ -3,7 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
-import { IconArrowUpRight, IconPackage, IconShield, IconZap } from "./StoreIcons";
+import { IconArrowUpRight, IconLock, IconPackage, IconShield, IconZap } from "./StoreIcons";
 
 export function StoreFooter({ settings }: { settings: StoreSettings }) {
   const isDefaultLogo =
@@ -86,7 +86,6 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
               </li>
             )}
             <li><Link href="/loja/rastrear">Rastrear Pedido</Link></li>
-            <li><Link href="/painel">Painel Administrativo</Link></li>
           </ul>
         </div>
 
@@ -113,10 +112,24 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
         <div>
           © {new Date().getFullYear()} SMKON Tecnologia e Comércio. Todos os direitos reservados.
         </div>
-        <div style={{ display: "flex", gap: "16px" }}>
+        <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
           <span>Termos de Uso</span>
           <span>Privacidade (LGPD)</span>
           <span>Trocas e Devoluções</span>
+          <Link
+            href="/painel"
+            aria-label="Acesso restrito"
+            title="Acesso restrito"
+            style={{
+              opacity: 0.22,
+              color: "inherit",
+              display: "inline-flex",
+              alignItems: "center",
+              padding: "2px",
+            }}
+          >
+            <IconLock size={11} />
+          </Link>
         </div>
       </div>
     </footer>

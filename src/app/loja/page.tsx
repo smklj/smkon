@@ -32,8 +32,6 @@ export default async function LojaHomePage() {
     ).values(),
   );
 
-  const isDemoMode = allProducts.some((p) => p.id.startsWith("demo-"));
-
   return (
     <>
       {/* 1. Hero Principal */}
@@ -58,30 +56,6 @@ export default async function LojaHomePage() {
           <span>Compra segura e curadoria verificada</span>
         </div>
       </section>
-
-      {isDemoMode && (
-        <div
-          style={{
-            marginBottom: "24px",
-            padding: "10px 16px",
-            borderRadius: "10px",
-            background: "rgba(184, 134, 11, 0.08)",
-            border: "1px solid rgba(184, 134, 11, 0.28)",
-            fontSize: "12px",
-            color: "var(--store-text)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "8px",
-          }}
-        >
-          <span>Vitrine em modo demonstração visual — cadastre seus produtos no painel para publicar automaticamente.</span>
-          <Link href="/admin/loja" style={{ color: "var(--store-accent)", fontWeight: 700, textDecoration: "none" }}>
-            Gerenciar no Painel ↗
-          </Link>
-        </div>
-      )}
 
       {/* 3. Barra Deslizante Inteligente + Vitrine Principal */}
       <SmartDiscoveryShelf products={allProducts}>

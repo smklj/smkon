@@ -14,7 +14,6 @@ import {
   IconCode,
   IconCpu,
   IconPackage,
-  IconShield,
   IconStar,
 } from "./StoreIcons";
 
@@ -164,19 +163,6 @@ export function StoreShell({
             </ul>
           </div>
         </nav>
-
-        <div className="store-sidebar-footer">
-          <Link
-            href="/painel"
-            draggable={false}
-            data-tooltip="Painel Admin"
-            className="store-sidebar-item"
-            title="Painel Administrativo"
-          >
-            <span className="store-sidebar-icon"><IconShield size={16} /></span>
-            <span className="store-sidebar-label">Painel Admin</span>
-          </Link>
-        </div>
       </aside>
 
       {header}
