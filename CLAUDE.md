@@ -22,8 +22,8 @@ Plataforma de Social Commerce Intelligence & Growth do owner Samuel (`smklj`). V
 | GitHub | `smklj/smkon` (PRs via `gh api repos/smklj/smkon/pulls`; GraphQL pode estar bloqueado) |
 | Supabase produção | `hpplboyysmfcjsnjrdmw` |
 | Supabase staging | `xoyasrizivadxnpmzzno` (migration vai primeiro aqui) |
-| Vercel | projetos `smkon` e `smkonlj` |
-| Stack | Next.js 16 (leia `node_modules/next/dist/docs/` antes de código Next), TypeScript, Supabase Postgres 17 + RLS, Vercel, GitHub Actions |
+| Hospedagem | **Cloudflare Workers**, worker `smkon` (vinext + `cf`; `cloudflare.config.ts`, `cloudflare/worker.ts`). Vercel desativada desde 05/12/2026 (ADR-001) |
+| Stack | Next.js 16 (leia `node_modules/next/dist/docs/` antes de código Next), TypeScript, Supabase Postgres 17 + RLS, Cloudflare Workers (vinext), GitHub Actions |
 
 ## Comandos
 ```bash
@@ -33,6 +33,8 @@ npm run test:db       # migrations + testes SQL em banco descartável (precisa d
 npm run typecheck
 npm run lint
 npm run build
+npm run build:vinext   # build do Worker da Cloudflare
+npm run check:worker  # guarda: sem WASM/ONNX no servidor, orçamento gzip
 npx playwright test   # E2E (tests/e2e); no CI roda "Playwright · Build local"
 ```
 
@@ -52,6 +54,9 @@ Commits terminam com `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - `src/lib/publication/*`: fila com aprovação por `content_hash`. `src/lib/integrations/*`: Metricool, Mercado Livre, Hotmart, Kiwify, Mercado Pago, Melhor Envio.
 - `src/lib/agents/*`: agentes (allowlist, limites, kill switch, missões S24).
 - `supabase/migrations/` e `supabase/tests/`: banco versionado e testado. `docs/`: um doc por fase.
+
+## Três frentes agendadas (desde 05/12/2026)
+Antes de codar em qualquer rodada, leia `docs/STATUS_AGENDAMENTOS.md` e `docs/ARCHITECTURE_DECISIONS.md` (boot sequence). O que depende do owner vai só em `docs/PENDENCIAS_MANUAIS.md`.
 
 ## Decisões em vigor
 - Preço ligado a evidência vale até **7 dias** antes da publicação; preço digitado sem vínculo é só aviso.

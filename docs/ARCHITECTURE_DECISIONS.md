@@ -1,0 +1,100 @@
+# Decisões de arquitetura (ADR) — SMKON
+
+Fonte única das decisões estruturais que os três agendamentos (Loja, Painel, Content Studio) **não podem desfazer** sozinhos. Mudar uma decisão aceita exige um ADR novo que a substitua, com o motivo, e aviso ao owner.
+
+Formato: contexto → decisão → consequências → como verificar. Status: `Aceita`, `Proposta` (aguarda o owner) ou `Substituída por ADR-NNN`.
+
+---
+
+## ADR-001 — Hospedagem: Cloudflare Workers (vinext); Vercel desativada
+**Status:** Aceita (05/12/2026, diretriz do owner)
+
+**Contexto.** O projeto saiu da Vercel. Já existia no repositório uma base Cloudflare: `vinext` (reimplementação da API do Next.js 16 sobre Vite, mantida pela Cloudflare, MIT, 1.0 em 28/09/2026), `cloudflare.config.ts` (CLI `cf`), `cloudflare/worker.ts` (fetch + `scheduled`) e o workflow `.github/workflows/cloudflare-deploy.yml`. O worker `smkon` existe na conta (criado em 02/12/2026, último deploy em 04/12/2026).
+
+**Decisão.**
+- Produção = Cloudflare Worker `smkon`, build `npm run build:vinext`, deploy `npx cf deploy --prebuilt` pelo workflow "Cloudflare Deploy" no push da `main`.
+- `compatibilityDate: 2026-12-02`. Para datas ≥ 2026-08-04, `nodejs_compat` e `nodejs_compat_v2` já vêm ligados por padrão (changelog Cloudflare de 04/08/2026), então `node:crypto` (usado em `src/lib/agents/worker/auth.ts` e no rate limit) funciona sem flag.
+- `next build` continua no CI como verificação de compatibilidade com o Next.js real (o código é escrito contra a API do Next 16), mas **não** é o artefato de produção.
+- Cron diário do worker de agentes: Cron Trigger do Worker (`17 11 * * *`), não mais Vercel Cron. `vercel.json` removido.
+- Logs: `console` estruturado (Workers Observability, `traces.headSamplingRate = 0.1`) + `LOG_DRAIN_URL` opcional; `waitUntil` vem do `ExecutionContext` publicado pelo vinext em `globalThis[Symbol.for("__cloudflare-context__")]`.
+- IP do cliente: `CF-Connecting-IP` (definido pela borda) antes de `X-Forwarded-For`.
+
+**Consequências.** Nada de `@vercel/*`, Vercel KV/Blob/Analytics/Speed Insights/Cron/Image Optimization. Bindings (R2/KV/D1) só entram por ADR. Limite do plano Free: 3 MB gzip por Worker (ver ADR-002).
+
+**Verificar.** `npm run build:vinext && npm run check:worker`; `grep -ri vercel src` só pode achar o adaptador de modelo (ADR-005).
+
+## ADR-002 — Bundle do servidor sem WASM/ONNX e sem libs de navegador do Studio
+**Status:** Aceita (05/12/2026)
+
+**Contexto.** Antes desta decisão o SSR do Worker levava o worker do Whisper (transformers.js + ONNX Runtime, ~536 KB) e o Mediabunny (~746 KB): 1,25 MB gzip. Não executavam no servidor, mas pesavam no upload e no limite do Worker.
+
+**Decisão.**
+1. Todo módulo do Content Studio que depende de API de navegador (WebCodecs, OffscreenCanvas, WebGPU, Web Workers, WASM) é carregado com `next/dynamic(..., { ssr: false })` a partir de um Client Component.
+2. Como o Vite ainda compila o alvo do import dinâmico no ambiente de servidor, `vite.config.ts` (plugin `smkon:stub-client-only-studio-on-server`) troca esses módulos por stubs nos ambientes `rsc`/`ssr`. Lista em `CLIENT_ONLY_STUDIO_MODULES`. **Todo novo motor do Studio entra nessa lista.**
+3. Modelos e WASM são baixados sob demanda pelo navegador: do próprio app (`public/vendor/*`, até 25 MiB por arquivo no Workers Assets), de R2 com CORS (`NEXT_PUBLIC_ORT_CDN_URL`) ou de CDN confiável (jsDelivr, Hugging Face) como fallback.
+4. Guarda automático: `scripts/check-worker-bundle.mjs` (`npm run check:worker`), no CI e antes do deploy. Falha se houver `.wasm` no bundle do servidor, runtime ONNX, FFmpeg.wasm ou `@imgly/background-removal` no código do servidor, ou gzip acima de 3 MB (`WORKER_GZIP_BUDGET_BYTES`).
+
+**Resultado medido (05/12/2026).** Worker de 1,25 MB → **0,90 MB gzip**, sem ONNX e sem Mediabunny no servidor; o cliente continua com o chunk do Mediabunny e o worker do Whisper.
+
+**Verificar.** `npm run build:vinext && npm run check:worker` → "Guarda do bundle do Worker: OK."
+
+## ADR-003 — Isolamento de origem (COOP/COEP) só no Content Studio
+**Status:** Aceita (05/12/2026)
+
+**Contexto.** `SharedArrayBuffer` (WASM multithread: ONNX com threads, FFmpeg.wasm `core-mt`) exige `crossOriginIsolated`. Antes, `Cross-Origin-Opener-Policy: same-origin` era aplicado **a todas as rotas**, inclusive loja e checkout, o que pode quebrar popups de pagamento (Mercado Pago/Stripe), login social e pixels.
+
+**Decisão.**
+- Global (`securityHeaders()`): **sem** COOP e **sem** COEP.
+- `/studio`, `/studio/*`, `/admin/studio`, `/admin/studio/*`: `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: credentialless` (`studioIsolationHeaders()`, `STUDIO_ISOLATED_SOURCES`).
+- `credentialless` e não `require-corp`: imagens e mídia de terceiros sem CORP continuam carregando (sem cookies); URLs assinadas do Supabase Storage não dependem de cookie.
+- Scripts em `/_next/static/*` recebem `COEP: credentialless` + `CORP: same-origin` (`next.config.ts` e `public/_headers`, porque no Workers os estáticos saem direto do binding ASSETS). Um Web Worker criado por página isolada é recusado se o script dele não tiver COEP compatível. COEP não tem efeito em JS/CSS comum: nenhuma página da loja fica isolada por isso.
+- CSP sem `vercel.live`; `frame-src 'none'`.
+
+**Verificado no workerd (`vite preview`, 05/12/2026):** `/loja` e `/loja/checkout` sem COOP/COEP; `/studio` e `/admin/studio` com os dois; `/_next/static/workers/*.js` com COEP + CORP.
+
+**Verificar.** `tests/unit/studio-isolation-headers.test.ts`; no navegador, em `/studio`: `crossOriginIsolated === true`; em `/loja`: `false`.
+
+## ADR-004 — Content Studio: evoluir o motor próprio, não começar do zero
+**Status:** Proposta (aguarda confirmação do owner)
+
+**Contexto.** A diretriz de 05/12/2026 pede "reconstruir do zero arquiteturalmente". O repositório já tem, testado e em produção: documento de cena serializável (`SceneDocument v1`, `src/lib/scene/*`, F1), editor de camadas (F2), templates (F3), editor de vídeo com WebCodecs + Mediabunny 1.66.5 (F4), ajustes automáticos Planner → Executor → Verifier (F5) e a Fábrica R1–R6. As regras permanentes do projeto mandam preservar o que funciona.
+
+**Proposta.** Tratar "do zero" como **refundação do núcleo**, não como descarte: o Marco 1 do Agendamento 3 define o `StudioDocument v2` (camadas com buffer, máscara, pilha de ajustes não destrutivos, grupos, keyframes; matriz única tela↔canvas; histórico por Command Pattern) com **migração automática v1 → v2** e testes de ida e volta. As telas atuais seguem funcionando até a v2 cobrir o mesmo escopo.
+
+**Restrições que não mudam:** motor próprio (sem SDK licenciado, sem Remotion, sem CapCut como motor, CLAUDE.md regra 8); custo zero (regra 9); licenças só permissivas (MIT/Apache/BSD/MPL para dependência; AGPL e Elastic nunca).
+
+## ADR-005 — Modelo de IA sem dependência de runtime da Vercel
+**Status:** Aceita em parte (05/12/2026); remoção do adaptador fica para o Agendamento 2
+
+**Contexto.** `src/lib/agents/executor/*` e `src/lib/ai/*` falam com o Vercel AI Gateway (`ai-gateway.vercel.sh`). Com `AGENT_MODEL_AUTH=oidc` dependiam do token OIDC que só a Vercel injeta (`x-vercel-oidc-token`): **isso não existe na Cloudflare**. Com `GEMINI_API_KEY`, o código já chama o Gemini direto na conta Google (decisão do owner de 22/11/2026).
+
+**Decisão.** Na Cloudflare o caminho suportado é `GEMINI_API_KEY` (direto). O adaptador do AI Gateway continua só como cliente HTTP OpenAI-compatível com `AI_GATEWAY_API_KEY` (não é acoplamento de hospedagem), mas o modo OIDC está documentado como indisponível. O Agendamento 2 (Central de Integrações) troca o rótulo "Vercel AI Gateway" por "gateway OpenAI-compatível" e avalia o Cloudflare AI Gateway (tem camada grátis) como substituto, por ADR.
+
+## ADR-006 — Contratos compartilhados entre as três frentes
+**Status:** Aceita (05/12/2026)
+
+| Contrato | Dono | Quem consome | Regra |
+|---|---|---|---|
+| Banco (`supabase/migrations`, RLS) | quem cria a tabela | todas | Migration nova só em arquivo + teste SQL; aplicar remoto só com autorização (skill `smkon-migration`) |
+| Catálogo/estoque/pedidos/cupons (`src/lib/store/*`, `src/lib/commerce/*`) | Agendamento 1 (Loja) | Painel (CRUD), Studio (preço/produto no criativo) | Mudança de schema retrocompatível; o Painel não cria segunda fonte de dados |
+| Integrações e segredos (`src/lib/integrations/*`, `src/lib/readiness/*`) | Agendamento 2 (Painel) | Loja e Studio | Toda integração nova aparece na Central de Integrações com status honesto e "Testar conexão" |
+| Documento de cena/estúdio (`src/lib/scene/*`) | Agendamento 3 (Studio) | Fábrica, publicação | Versão no documento; migração automática entre versões |
+| Publicação (`src/lib/publication/*`) | — (congelado) | Studio, agentes | Nunca publica sem aprovação da versão exata (`content_hash`) |
+| Headers/CSP (`src/lib/http/security-headers.ts`) | Fase 0 | todas | COOP/COEP só via ADR-003 |
+| `package.json`, `.env.example`, `next.config.ts`, `vite.config.ts` | compartilhado | todas | Mudanças mínimas e aditivas; `.env.example` sempre em dia com o que vai para Cloudflare Secrets |
+
+## ADR-007 — Bibliotecas candidatas do Content Studio (pesquisa de 05/12/2026)
+**Status:** Proposta — cada uma é confirmada (licença, tamanho, desempenho medido) no marco em que entrar
+
+| Área | Candidata | Licença | Situação |
+|---|---|---|---|
+| Canvas 2D / cena interativa | Konva (+ `react-konva`) | MIT | Candidata principal para o Marco 1 (bindings oficiais de React; melhor para UI interativa) |
+| Canvas / filtros | Fabric.js 7 | MIT | Alternativa (filtros, pincéis, exportação SVG) |
+| Composição GPU | PixiJS 8 (WebGL/WebGPU) | MIT | Para ajustes/efeitos em tempo real e preview de vídeo |
+| Vídeo (demux/mux/encode) | Mediabunny 1.66.5 + WebCodecs | MPL-2.0 | **Já em uso** (F4/R6). Mantido |
+| Vídeo (fallback de formatos) | FFmpeg.wasm (`@ffmpeg/core-mt`) | LGPL/GPL conforme build | Só se WebCodecs não cobrir; conferir licença do build e exige ADR-003 |
+| Transcrição | transformers.js 4 + Whisper (ONNX) | Apache-2.0 | **Já em uso** (R3) |
+| Recorte de fundo | `@imgly/background-removal` | **AGPL-3.0** | **Vetada** (regra de licença) |
+| Recorte de fundo | BiRefNet / MODNet em ONNX via transformers.js | MIT / Apache-2.0 (confirmar por modelo) | Candidatas do Marco 2. RMBG-1.4/2.0 da Bria: licença não comercial, **vetada** |
+| Inpainting | LaMa ONNX + fallback local (Telea/PatchMatch em WASM/TS) | Apache-2.0 (LaMa; confirmar o export ONNX) | Candidata do Marco 2; API externa só como conector opcional desligado (custo zero) |
+| Referência de arquitetura de editor de vídeo | OpenCut (reescrita em andamento; versão clássica arquivada em 17/05/2026) | MIT | Só referência de arquitetura (timeline, plugins) |
