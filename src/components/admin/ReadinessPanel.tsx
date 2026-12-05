@@ -46,7 +46,7 @@ export async function ReadinessPanel() {
       <p className="readiness-summary">
         <strong>{summary.ready} de {summary.total}</strong> recursos prontos neste ambiente
         {summary.pending ? ` · ${summary.pending} ${summary.pending === 1 ? "pendente" : "pendentes"}` : " · tudo configurado"}.
-        Variáveis são cadastradas na Vercel (Settings → Environment Variables) e valem no próximo deploy.
+        Segredos ficam no Worker da Cloudflare (Workers &amp; Pages → smkon → Settings → Variables and Secrets) e valem no próximo deploy.
       </p>
       <ul className="rows">
         {checks.map((check) => (

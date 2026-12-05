@@ -55,4 +55,5 @@ jobs:
           NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
         run: |
           npm run build:vinext
+          npm run check:worker
           npx cf deploy --prebuilt --force

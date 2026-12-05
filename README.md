@@ -17,7 +17,7 @@ Plataforma interna da SMKON para curadoria de produtos, gestão de conteúdo, di
 
 - Next.js App Router + TypeScript
 - Supabase (Postgres, Auth, RLS) — integração de leitura/escrita via `/api/content`
-- Vercel — projeto ainda não vinculado para produção
+- Cloudflare Workers — worker `smkon` (deploy pelo workflow "Cloudflare Deploy" no push da `main`)
 
 ## Princípios operacionais
 

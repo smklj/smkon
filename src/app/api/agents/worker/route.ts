@@ -1,7 +1,7 @@
 /**
  * S14 etapa 6 — worker do executor de agentes (Planner → Executor → Verifier).
  *
- * Disparado por Vercel Cron (GET com Authorization: Bearer CRON_SECRET). Desligado por padrão:
+ * Disparado pelo Cron Trigger do Worker da Cloudflare (cloudflare/worker.ts) (GET com Authorization: Bearer CRON_SECRET). Desligado por padrão:
  * sem AGENT_EXECUTOR_ENABLED=true responde 503 sem efeito. Toda a lógica e as barreiras estão em
  * src/lib/agents/worker/handler.ts. O cron e as variáveis NÃO são configurados por este código —
  * ver docs/S14_PROGRESS.md (autorizações do Owner).

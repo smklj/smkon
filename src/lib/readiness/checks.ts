@@ -51,8 +51,8 @@ function result(
 }
 
 const SERVICE_HINT =
-  "Supabase → Project Settings → API Keys → crie uma secret key e cadastre na Vercel como SUPABASE_SECRET_KEY (tipo Sensitive).";
-const KEY_HINT = "Gere com `openssl rand -base64 32` e cadastre na Vercel como Sensitive. O _ID é um rótulo curto (ex.: k2026).";
+  "Supabase → Project Settings → API Keys → crie uma secret key e cadastre no Worker da Cloudflare como secret SUPABASE_SECRET_KEY (`npx wrangler secret put`).";
+const KEY_HINT = "Gere com `openssl rand -base64 32` e cadastre como secret no Worker da Cloudflare (`npx wrangler secret put`). O _ID é um rótulo curto (ex.: k2026).";
 
 /** De onde sai a cobrança do modelo, em uma frase. */
 function destination(env: Env, model: string, oidc: boolean): string {
@@ -84,7 +84,7 @@ export function readinessChecks(env: Env): ReadinessCheck[] {
         id: "site-url",
         title: "Links em e-mails",
         unlocks: "Confirmação de conta e convites apontando para o endereço certo.",
-        hint: "Use o domínio público de produção, por exemplo https://smkon.vercel.app.",
+        hint: "Use o domínio público de produção, por exemplo https://smkon.smkonlj.workers.dev ou o domínio próprio.",
       },
       has(env, "NEXT_PUBLIC_SITE_URL") ? [] : ["NEXT_PUBLIC_SITE_URL"],
     ),

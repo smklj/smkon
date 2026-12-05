@@ -7,8 +7,10 @@
  *   `Content-Security-Policy` da requisição e o aplica aos seus scripts e estilos inline.
  *
  * Decisões (docs/S6_1_PROGRESS.md):
- * - script-src sem 'unsafe-inline' e sem 'strict-dynamic': os chunks do Next vêm de 'self';
- *   'strict-dynamic' desligaria a allowlist de host (https://vercel.live, barra dos Previews).
+ * - script-src sem 'unsafe-inline' e sem 'strict-dynamic': os chunks do Next vêm de 'self'.
+ * - COOP/COEP (isolamento de origem, exigido por SharedArrayBuffer/WASM multithread) valem SÓ nas
+ *   rotas do Content Studio (`studioIsolationHeaders`). Na loja e no painel eles quebrariam popups de
+ *   pagamento, pixels, fontes e imagens de terceiros (docs/ARCHITECTURE_DECISIONS.md, ADR-003).
  * - style-src: elementos <style> só com nonce; atributos style="" liberados em style-src-attr
  *   (usados em gráficos e acentos; não executam código e não aceitam nonce).
  */
@@ -47,15 +49,15 @@ export function contentSecurityPolicy({ nonce, supabaseUrl, isDev = false }: Csp
   const nonceSource = `'nonce-${nonce}'`;
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", nonceSource, ...(isDev ? ["'unsafe-eval'"] : []), "https://vercel.live"],
+    "script-src": ["'self'", nonceSource, ...(isDev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", nonceSource],
     "style-src-attr": ["'unsafe-inline'"],
     // Mídia do workspace vem do Storage por URL assinada; imagens de catálogo externo (ex.: Shopee) usam HTTPS.
     "img-src": ["'self'", "data:", "blob:", supabase.http, "https:"],
     "media-src": ["'self'", "blob:", supabase.http],
     "font-src": ["'self'", "data:"],
-    "connect-src": ["'self'", supabase.http, supabase.ws, "https://vercel.live", ...(isDev ? ["ws:"] : [])],
-    "frame-src": ["https://vercel.live"],
+    "connect-src": ["'self'", supabase.http, supabase.ws, ...(isDev ? ["ws:"] : [])],
+    "frame-src": ["'none'"],
     "frame-ancestors": ["'none'"],
     "form-action": ["'self'"],
     "base-uri": ["'self'"],
@@ -73,7 +75,48 @@ export function securityHeaders(): Array<{ key: string; value: string }> {
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
-    { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
     { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
   ];
+}
+
+/**
+ * Rotas do Content Studio que recebem isolamento de origem (COOP + COEP). Padrões do `headers()`
+ * do next.config. Nada fora daqui (loja, checkout, painel) recebe COOP/COEP.
+ */
+export const STUDIO_ISOLATED_SOURCES = [
+  "/studio",
+  "/studio/:path*",
+  "/admin/studio",
+  "/admin/studio/:path*",
+] as const;
+
+/**
+ * Scripts de Web Worker (transcritor, encoders) criados por uma página isolada precisam vir com COEP
+ * compatível, senão o navegador recusa o worker. O caminho do worker muda entre `next build` e vinext,
+ * então o header vai em todo `/_next/static/*`: COEP só tem efeito em documentos e workers, e esses
+ * arquivos são JS/CSS do próprio app; nenhuma página da loja ganha isolamento por isso.
+ */
+export const STUDIO_WORKER_SCRIPT_SOURCES = ["/_next/static/:path*"] as const;
+
+/**
+ * COEP `credentialless` (e não `require-corp`): libera imagens/mídia de terceiros sem CORP,
+ * carregadas sem cookies (ex.: URLs assinadas do Supabase Storage continuam funcionando).
+ */
+export function studioIsolationHeaders(): Array<{ key: string; value: string }> {
+  return [
+    { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+    { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+  ];
+}
+
+export function workerScriptHeaders(): Array<{ key: string; value: string }> {
+  return [
+    { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+    { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+  ];
+}
+
+/** O caminho recebe isolamento de origem? (espelha STUDIO_ISOLATED_SOURCES; usado em testes e no proxy). */
+export function isStudioIsolatedPath(pathname: string): boolean {
+  return /^\/(admin\/)?studio(\/|$)/.test(pathname);
 }

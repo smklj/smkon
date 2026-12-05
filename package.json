@@ -16,7 +16,9 @@
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "vite build",
     "start:vinext": "vite preview",
-    "deploy:vinext": "vinext-cloudflare deploy"
+    "deploy:vinext": "vinext-cloudflare deploy",
+    "check:worker": "node scripts/check-worker-bundle.mjs",
+    "prebuild:vinext": "node scripts/copy-ort-wasm.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
@@ -47,5 +49,8 @@
   "engines": {
     "node": ">=22.18 <23"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "ws": "^8.23.1"
+  }
 }
