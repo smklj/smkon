@@ -49,5 +49,8 @@
   "engines": {
     "node": ">=22.18 <23"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "ws": "^8.23.1"
+  }
 }
