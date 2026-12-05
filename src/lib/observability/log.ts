@@ -1,5 +1,5 @@
 /**
- * Log estruturado (JSON em uma linha), legível nos Runtime Logs da Vercel.
+ * Log estruturado (JSON em uma linha), legível nos logs do Workers (Observability / `wrangler tail`).
  * Campos com nomes sensíveis são substituídos por "[redacted]".
  *
  * Destinos ("sinks"): o console é sempre o padrão. Um destino HTTP genérico é ligado só quando
@@ -55,7 +55,7 @@ export type HttpSinkOptions = {
   /** Metadados fixos anexados a cada registro (ex.: serviço e ambiente). */
   meta?: Record<string, string>;
   fetchImpl?: FetchLike;
-  /** Mantém a função viva até o envio terminar (Vercel `waitUntil`), sem bloquear a resposta. */
+  /** Mantém o Worker vivo até o envio terminar (`ctx.waitUntil`), sem bloquear a resposta. */
   waitUntil?: (promise: Promise<unknown>) => void;
 };
 
@@ -63,15 +63,19 @@ const DEFAULT_TIMEOUT_MS = 1500;
 const MAX_TIMEOUT_MS = 5000;
 const FAILURE_NOTICE_INTERVAL_MS = 60_000;
 
-/** `waitUntil` do runtime da Vercel, se existir (mesmo contexto usado por @vercel/functions). */
-function vercelWaitUntil(promise: Promise<unknown>): void {
+/**
+ * `ctx.waitUntil` da requisição atual no Cloudflare Workers. O vinext publica o ExecutionContext em
+ * `globalThis[Symbol.for("__cloudflare-context__")]` (ponte compatível com OpenNext), sem import
+ * específico de runtime, então o mesmo código roda no `next build` (Node), onde não há contexto.
+ */
+export function platformWaitUntil(promise: Promise<unknown>): void {
   try {
-    const store = (globalThis as Record<symbol, { get?: () => { waitUntil?: (p: Promise<unknown>) => void } } | undefined>)[
-      Symbol.for("@vercel/request-context")
+    const bridge = (globalThis as Record<symbol, { ctx?: { waitUntil?: (p: Promise<unknown>) => void } } | undefined>)[
+      Symbol.for("__cloudflare-context__")
     ];
-    store?.get?.()?.waitUntil?.(promise);
+    bridge?.ctx?.waitUntil?.(promise);
   } catch {
-    // Fora da Vercel: o envio segue em segundo plano sem garantia de conclusão.
+    // Fora do Workers: o envio segue em segundo plano sem garantia de conclusão.
   }
 }
 
@@ -84,7 +88,7 @@ export function createHttpSink(options: HttpSinkOptions): LogSink {
   const minRank = LEVEL_RANK[options.minLevel ?? "warn"];
   const timeoutMs = Math.min(Math.max(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, 100), MAX_TIMEOUT_MS);
   const doFetch: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init));
-  const keepAlive = options.waitUntil ?? vercelWaitUntil;
+  const keepAlive = options.waitUntil ?? platformWaitUntil;
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   let lastFailureNotice = 0;
@@ -140,7 +144,7 @@ export function sinksFromEnv(env: Record<string, string | undefined> = process.e
         token: env.LOG_DRAIN_TOKEN?.trim() || undefined,
         minLevel: parseLevel(env.LOG_DRAIN_LEVEL?.trim()),
         timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : undefined,
-        meta: { service: "smkon", ...(env.VERCEL_ENV ? { env: env.VERCEL_ENV } : {}) },
+        meta: { service: "smkon", ...(env.SMKON_ENV ? { env: env.SMKON_ENV } : {}) },
       }),
     );
   } catch (error) {

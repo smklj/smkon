@@ -18,8 +18,13 @@ export function rateLimitSubject(value: string): string {
   return createHash("sha256").update(value.trim().toLowerCase(), "utf8").digest("hex");
 }
 
-/** Primeiro IP do X-Forwarded-For (definido pela Vercel) ou "unknown". */
+/**
+ * IP do cliente. Na Cloudflare, `CF-Connecting-IP` é definido pela borda e não pode ser forjado
+ * pelo cliente; fora dela (dev/CI), cai para o primeiro X-Forwarded-For, depois X-Real-IP.
+ */
 export function clientIp(headers: Headers): string {
+  const cf = headers.get("cf-connecting-ip")?.trim();
+  if (cf) return cf;
   const forwarded = headers.get("x-forwarded-for");
   const first = forwarded?.split(",")[0]?.trim();
   return first || headers.get("x-real-ip") || "unknown";

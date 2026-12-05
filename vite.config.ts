@@ -44,8 +44,35 @@ function stripOversizedCloudflareWasm(): Plugin {
   };
 }
 
+/**
+ * Módulos do Content Studio que só existem no navegador (Mediabunny, WebCodecs, worker do
+ * Whisper/ONNX). Já são carregados com `dynamic(..., { ssr: false })`, mas o Vite ainda os compila
+ * nos ambientes de servidor; aqui viram stubs vazios em rsc/ssr, então nada disso entra no Worker.
+ * ADR-002 em docs/ARCHITECTURE_DECISIONS.md. Guarda: `npm run check:worker`.
+ */
+const CLIENT_ONLY_STUDIO_MODULES: Record<string, string[]> = {
+  "/src/components/studio/video-editor/VideoEditor.tsx": ["VideoEditor"],
+  "/src/components/studio/video-editor/VideoStudio.tsx": ["VideoStudio"],
+};
+
+function stubClientOnlyStudioOnServer(): Plugin {
+  return {
+    name: "smkon:stub-client-only-studio-on-server",
+    enforce: "pre",
+    load(id) {
+      if (this.environment?.name === "client") return null;
+      const clean = id.split("?")[0].replace(/\\/g, "/");
+      const entry = Object.entries(CLIENT_ONLY_STUDIO_MODULES).find(([suffix]) => clean.endsWith(suffix));
+      if (!entry) return null;
+      const exports = entry[1].map((name) => `export function ${name}() { return null; }`).join("\n");
+      return `"use client";\n${exports}\n`;
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
+    stubClientOnlyStudioOnServer(),
     vinext({
       cache: { cdn: workersCacheCdnAdapter() },
     }),

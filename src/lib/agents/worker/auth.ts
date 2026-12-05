@@ -2,7 +2,7 @@
  * S14 etapa 6 — proteção da rota do worker.
  *
  * - Desligado por padrão: só roda com AGENT_EXECUTOR_ENABLED === "true" (exatamente).
- * - Segredo do cron (CRON_SECRET) no header Authorization: Bearer <segredo>. A Vercel envia esse header nas
+ * - Segredo do cron (CRON_SECRET) no header Authorization: Bearer <segredo>. O Cron Trigger do Worker (cloudflare/worker.ts) envia esse header nas
  *   chamadas de Cron Jobs quando CRON_SECRET existe no projeto.
  * - Comparação em tempo constante: compara os SHA-256 dos dois lados com timingSafeEqual, então nem o conteúdo
  *   nem o tamanho do segredo influenciam o tempo da comparação.

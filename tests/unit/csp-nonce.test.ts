@@ -31,8 +31,9 @@ test("script-src usa o nonce, sem 'unsafe-inline' e sem 'strict-dynamic'", () =>
   assert.equal(script.includes("'unsafe-inline'"), false);
   assert.equal(script.includes("'strict-dynamic'"), false);
   assert.equal(script.includes("'unsafe-eval'"), false);
-  // A allowlist de host continua valendo (sem strict-dynamic) para a barra da Vercel nos Previews.
-  assert.ok(script.includes("https://vercel.live"));
+  // Sem resíduo da Vercel (barra de Preview) após a migração para a Cloudflare.
+  assert.equal(script.some((v) => v.includes("vercel")), false);
+  assert.deepEqual(d.get("frame-src"), ["'none'"]);
 });
 
 test("style-src: <style> só com nonce; 'unsafe-inline' restrito a atributos", () => {

@@ -56,6 +56,10 @@ test("sujeito do rate limit é hash normalizado (nunca o valor real)", () => {
   assert.notEqual(a, rateLimitSubject("outra@empresa.com"));
 });
 
+test("IP do cliente: CF-Connecting-IP da borda tem prioridade sobre X-Forwarded-For", () => {
+  assert.equal(clientIp(new Headers({ "cf-connecting-ip": "198.51.100.9", "x-forwarded-for": "203.0.113.7" })), "198.51.100.9");
+});
+
 test("IP do cliente vem do primeiro X-Forwarded-For", () => {
   assert.equal(clientIp(new Headers({ "x-forwarded-for": "203.0.113.7, 10.0.0.1" })), "203.0.113.7");
   assert.equal(clientIp(new Headers({ "x-real-ip": "198.51.100.2" })), "198.51.100.2");

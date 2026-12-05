@@ -24,8 +24,7 @@ import { PostCarouselStudio } from "./PostCarouselStudio";
 import { SceneSaveControl, type SavedScene, type ScenePiece } from "./SceneSaveControl";
 import { SceneEditor } from "./scene-editor/SceneEditor";
 import { OfferStudio } from "./OfferStudio";
-import { VideoEditor } from "./video-editor/VideoEditor";
-import { VideoStudio } from "./video-editor/VideoStudio";
+import dynamic from "next/dynamic";
 import type { SmartPostPackage } from "@/lib/content/smart-post-generator";
 import type { SceneDocument } from "@/lib/scene/types";
 import { bannerConfigFromScene, bannerConfigToScene } from "@/lib/scene/templates/smkon-banner";
@@ -41,6 +40,24 @@ import {
   type BannerTemplateArchetype,
   type MascotExpression,
 } from "@/lib/media/brand-system";
+
+// Editor de vídeo (Mediabunny, WebCodecs, worker do Whisper/ONNX) só existe no navegador: fora do
+// bundle do servidor (Cloudflare Worker). Ver docs/ARCHITECTURE_DECISIONS.md, ADR-002.
+function VideoModuleLoading() {
+  return (
+    <p className="scene-save-hint" role="status" aria-live="polite">
+      Carregando o editor de vídeo…
+    </p>
+  );
+}
+const VideoEditor = dynamic(() => import("./video-editor/VideoEditor").then((m) => m.VideoEditor), {
+  ssr: false,
+  loading: VideoModuleLoading,
+});
+const VideoStudio = dynamic(() => import("./video-editor/VideoStudio").then((m) => m.VideoStudio), {
+  ssr: false,
+  loading: VideoModuleLoading,
+});
 
 type StudioViewTab = "smkon-brand" | "post-carousel" | "product-offer" | "video" | "mockup-3d" | "banner-promo" | "infoproduct-factory";
 

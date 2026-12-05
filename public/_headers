@@ -1,0 +1,8 @@
+# Cloudflare Workers Static Assets: headers dos arquivos servidos direto pelo binding ASSETS
+# (o Worker não passa por /_next/static/*, então o headers() do next.config não vale aqui).
+# Web Workers do Content Studio rodam dentro de páginas isoladas (COOP/COEP) e precisam de COEP
+# compatível. COEP não tem efeito em JS/CSS comum: nenhum documento da loja ganha isolamento.
+# Ver docs/ARCHITECTURE_DECISIONS.md (ADR-003). Não adicione COOP a este arquivo.
+/_next/static/*
+  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Resource-Policy: same-origin
