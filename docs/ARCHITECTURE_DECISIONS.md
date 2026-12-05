@@ -98,3 +98,13 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 | Recorte de fundo | BiRefNet / MODNet em ONNX via transformers.js | MIT / Apache-2.0 (confirmar por modelo) | Candidatas do Marco 2. RMBG-1.4/2.0 da Bria: licença não comercial, **vetada** |
 | Inpainting | LaMa ONNX + fallback local (Telea/PatchMatch em WASM/TS) | Apache-2.0 (LaMa; confirmar o export ONNX) | Candidata do Marco 2; API externa só como conector opcional desligado (custo zero) |
 | Referência de arquitetura de editor de vídeo | OpenCut (reescrita em andamento; versão clássica arquivada em 17/05/2026) | MIT | Só referência de arquitetura (timeline, plugins) |
+
+## ADR-008 — Contrato de funil e atribuição entre Loja, Studio e Painel
+**Status:** Aceita (05/12/2026, plano v2 aprovado pelo owner)
+
+**Decisão.**
+- Módulo compartilhado `src/lib/analytics` (dono: Loja; consumidor: Painel). Eventos com nome fixo: `view_item`, `add_to_cart`, `begin_checkout`, `purchase`, cada um com `occurred_at`, `session_id`, `product_id`/`order_id` quando houver, `revenue_channel` ∈ {`own`, `affiliate`, `media`} e as UTMs da visita.
+- UTMs (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`) capturadas na primeira página, guardadas na sessão do visitante e gravadas no pedido. Peças do Studio usam `utm_medium=social` e `utm_content=<id da peça>`.
+- Consentimento LGPD antes de qualquer pixel/analytics de terceiros. Eventos próprios para operação (funil interno, sem terceiros) seguem a base legal registrada pela Loja no L5.
+- Receita nunca mistura estados (prevista, aprovada, liquidada, cancelada, paga) nem canais (`own`, `affiliate`, `media`).
+- Mudança de nome de evento ou de campo exige ADR novo e migração retrocompatível; o Integrador bloqueia PR que quebre o contrato.
