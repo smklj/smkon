@@ -49,7 +49,7 @@ Horários escalonados (~2 h) para não disputar o mesmo `main` nem a cota de uso
 ---
 
 ## Fase 0 — Vercel → Cloudflare
-**Estado:** implementada na branch `chore/cf-fase0-migracao` (PR aberto, aguardando merge autorizado).
+**Estado:** implementada na branch `chore/cf-fase0-migracao` (PR #143, aguardando merge autorizado).
 
 Encontrado no repositório (05/12/2026):
 - `vercel.json` com Vercel Cron (`/api/agents/worker`, `17 11 * * *`) → **removido**; o Cron Trigger do Worker já fazia o mesmo (`cloudflare.config.ts` + `cloudflare/worker.ts`).

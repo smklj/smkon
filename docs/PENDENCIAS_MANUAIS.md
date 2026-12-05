@@ -14,7 +14,7 @@ Onde colar cada tipo de valor (Cloudflare):
 ---
 
 ## Autorizações (regras do projeto)
-- [ ] Fase 0 | GitHub | Merge do PR da Fase 0 (Vercel → Cloudflare) na `main` | GitHub → PR "chore(cf): Fase 0" | — | CI verde no PR; depois do merge, workflow "Cloudflare Deploy" verde
+- [ ] Fase 0 | GitHub | Merge do PR da Fase 0 (Vercel → Cloudflare) na `main` | GitHub → PR #143 | — | CI verde no PR; depois do merge, workflow "Cloudflare Deploy" verde
 - [ ] Fase 0 | Agendamentos | Os agendamentos antigos "SMKON — Relatório da manhã" e "SMKON — Auditoria semanal" **continuam ativos**: a pausa automática foi bloqueada pelo controle de permissões desta sessão | claude.ai → Scheduled tasks (ou peça ao Claude e aprove a ação) | — | Os dois aparecem como pausados na lista de tarefas agendadas
 
 ## Infraestrutura Cloudflare
