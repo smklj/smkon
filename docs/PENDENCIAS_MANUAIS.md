@@ -14,8 +14,7 @@ Onde colar cada tipo de valor (Cloudflare):
 ---
 
 ## Autorizações (regras do projeto)
-- [ ] Fase 0 | GitHub | Merge do PR da Fase 0 (Vercel → Cloudflare) na `main` | GitHub → PR #143 | — | CI verde no PR; depois do merge, workflow "Cloudflare Deploy" verde
-- [ ] Fase 0 | Agendamentos | Os agendamentos antigos "SMKON — Relatório da manhã" e "SMKON — Auditoria semanal" **continuam ativos**: a pausa automática foi bloqueada pelo controle de permissões desta sessão | claude.ai → Scheduled tasks (ou peça ao Claude e aprove a ação) | — | Os dois aparecem como pausados na lista de tarefas agendadas
+- [x] Fase 0 | GitHub | Merge do PR da Fase 0 (Vercel → Cloudflare) na `main` | GitHub → PR #143 | — | CI verde no PR; depois do merge, workflow "Cloudflare Deploy" verde
 
 ## Infraestrutura Cloudflare
 - [ ] Fase 0 | Cloudflare R2 | Hospedar o runtime ONNX do transcritor (WASM asyncify de ~27 MB, acima do limite de 25 MiB por arquivo do Workers Assets) e, depois, modelos do Studio | Dashboard → R2 → "Enable R2" (camada grátis: 10 GB) → criar bucket `smkon-studio-assets` → domínio público ou `r2.dev` → CORS `GET, HEAD` para o domínio do site | GitHub Secret `NEXT_PUBLIC_ORT_CDN_URL` (repassar no build do deploy) | Hoje a API responde "Please enable R2 through the Cloudflare Dashboard". Validar: `curl -I $NEXT_PUBLIC_ORT_CDN_URL/vendor/ort/ort-wasm-simd-threaded.asyncify.wasm` → 200 com `access-control-allow-origin`
@@ -47,4 +46,4 @@ Onde colar cada tipo de valor (Cloudflare):
 ---
 
 ## Concluídas
-- (vazio)
+- [x] Fase 0 | Agendamentos | Pausar "Relatório da manhã" e "Auditoria semanal" (autorizado e feito em 05/12/2026)

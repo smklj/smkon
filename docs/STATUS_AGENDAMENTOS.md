@@ -10,20 +10,20 @@ Memória persistente das três frentes agendadas. Cada rodada começa do zero: *
 | Agendamento antigo | Situação |
 |---|---|
 | SMKON — Fábrica de Reels (madrugada) | **Pausado** em 05/12/2026 |
-| SMKON — Relatório da manhã | Ainda ativo: a pausa foi bloqueada pelo controle de permissões da sessão (ver PENDENCIAS_MANUAIS) |
-| SMKON — Auditoria semanal | Ainda ativo: idem |
+| SMKON — Relatório da manhã | **Pausado** em 05/12/2026 (autorizado pelo owner) |
+| SMKON — Auditoria semanal | **Pausado** em 05/12/2026 (autorizado pelo owner) |
 | SMKON — S4 camada de domínio e frentes S* antigas | Já estavam pausados desde 21/11/2026 |
 
 Trabalho anterior **não retomado** sem autorização do owner: PRs abertos #137 (Fábrica R4), #138 (R5), #139 (R6), #135 (auditoria), #131, #126, #113, #142 (Dependabot). As frentes novas não mexem nesses PRs; se um marco depender de um deles, registra aqui e pede autorização.
 
-## Cadência (America/Sao_Paulo, todos os dias)
-| Agendamento | Horário | Prefixo de branch | Prefixo de commit |
+## Cadência (America/Sao_Paulo) — de hora em hora desde 05/12/2026 (pedido do owner)
+| Agendamento | Minuto de cada hora | Prefixo de branch | Prefixo de commit |
 |---|---|---|---|
-| 3 — Content Studio | 23:17 | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
-| 1 — Loja Virtual | 01:23 | `feature/store-*` | `feat(store):` / `fix(store):` |
-| 2 — Painel de Controle | 03:29 | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
+| 3 — Content Studio | :07 | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
+| 1 — Loja Virtual | :27 | `feature/store-*` | `feat(store):` / `fix(store):` |
+| 2 — Painel de Controle | :47 | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
 
-Horários escalonados (~2 h) para não disputar o mesmo `main` nem a cota de uso; minutos fora de :00/:30 para evitar fila.
+Escalonados 20 min para não disputarem o mesmo `main`. Com rodadas a cada hora, **uma rodada pode começar enquanto a anterior da mesma frente ainda está aberta**: antes de criar branch, confira se já existe `feature/<frente>-*` com commit há menos de 90 min e, se existir, continue nela (sem force-push) em vez de abrir outra; nunca abra dois PRs para o mesmo marco.
 
 ## Boot sequence (obrigatório em toda rodada)
 1. Ler este arquivo e `docs/ARCHITECTURE_DECISIONS.md`.
