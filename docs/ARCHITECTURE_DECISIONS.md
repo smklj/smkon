@@ -61,6 +61,8 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 
 **Proposta.** Tratar "do zero" como **refundação do núcleo**, não como descarte: o Marco 1 do Agendamento 3 define o `StudioDocument v2` (camadas com buffer, máscara, pilha de ajustes não destrutivos, grupos, keyframes; matriz única tela↔canvas; histórico por Command Pattern) com **migração automática v1 → v2** e testes de ida e volta. As telas atuais seguem funcionando até a v2 cobrir o mesmo escopo.
 
+**Desenho entregue no Marco S0 (05/12/2026, segue Proposta).** `src/lib/studio/document/` define o `StudioDocument v2`: página como árvore de nós (camadas v1 inalteradas + grupos), `blendMode` real (16 modos CSS/Canvas), pilha de ajustes não destrutivos e máscara como bitmap da biblioteca. A validação reaproveita o `parseSceneDocument` do v1 (grupos abertos em ordem de pintura), então as regras do v1 continuam únicas. `migrateSceneToStudio` (v1 → v2, sem perda), `projectStudioToScene` (v2 → v1 só quando visualmente idêntico, senão lista os motivos), `openStudioDocument`/`parseStudioJson` (abre v1 ou v2) e `serializeStudioDocument` (texto canônico). Detalhes e o que fica para M1–M4: `docs/STUDIO_S0_PESQUISA_E_DOCUMENTO_V2.md`. A publicação continua recebendo a projeção v1 (`content_hash` inalterado).
+
 **Restrições que não mudam:** motor próprio (sem SDK licenciado, sem Remotion, sem CapCut como motor, CLAUDE.md regra 8); custo zero (regra 9); licenças só permissivas (MIT/Apache/BSD/MPL para dependência; AGPL e Elastic nunca).
 
 ## ADR-005 — Modelo de IA sem dependência de runtime da Vercel
@@ -83,18 +85,22 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 | Headers/CSP (`src/lib/http/security-headers.ts`) | Fase 0 | todas | COOP/COEP só via ADR-003 |
 | `package.json`, `.env.example`, `next.config.ts`, `vite.config.ts` | compartilhado | todas | Mudanças mínimas e aditivas; `.env.example` sempre em dia com o que vai para Cloudflare Secrets |
 
-## ADR-007 — Bibliotecas candidatas do Content Studio (pesquisa de 05/12/2026)
-**Status:** Proposta — cada uma é confirmada (licença, tamanho, desempenho medido) no marco em que entrar
+## ADR-007 — Bibliotecas candidatas do Content Studio (pesquisa de 05/12/2026, medida no Marco S0)
+**Status:** Proposta — cada uma é confirmada (licença, tamanho, desempenho medido) no marco em que entrar. Medições (npm + esbuild min/gzip, API do Hugging Face) e método em `docs/STUDIO_S0_PESQUISA_E_DOCUMENTO_V2.md`.
 
-| Área | Candidata | Licença | Situação |
-|---|---|---|---|
-| Canvas 2D / cena interativa | Konva (+ `react-konva`) | MIT | Candidata principal para o Marco 1 (bindings oficiais de React; melhor para UI interativa) |
-| Canvas / filtros | Fabric.js 7 | MIT | Alternativa (filtros, pincéis, exportação SVG) |
-| Composição GPU | PixiJS 8 (WebGL/WebGPU) | MIT | Para ajustes/efeitos em tempo real e preview de vídeo |
-| Vídeo (demux/mux/encode) | Mediabunny 1.66.5 + WebCodecs | MPL-2.0 | **Já em uso** (F4/R6). Mantido |
-| Vídeo (fallback de formatos) | FFmpeg.wasm (`@ffmpeg/core-mt`) | LGPL/GPL conforme build | Só se WebCodecs não cobrir; conferir licença do build e exige ADR-003 |
-| Transcrição | transformers.js 4 + Whisper (ONNX) | Apache-2.0 | **Já em uso** (R3) |
-| Recorte de fundo | `@imgly/background-removal` | **AGPL-3.0** | **Vetada** (regra de licença) |
-| Recorte de fundo | BiRefNet / MODNet em ONNX via transformers.js | MIT / Apache-2.0 (confirmar por modelo) | Candidatas do Marco 2. RMBG-1.4/2.0 da Bria: licença não comercial, **vetada** |
-| Inpainting | LaMa ONNX + fallback local (Telea/PatchMatch em WASM/TS) | Apache-2.0 (LaMa; confirmar o export ONNX) | Candidata do Marco 2; API externa só como conector opcional desligado (custo zero) |
-| Referência de arquitetura de editor de vídeo | OpenCut (reescrita em andamento; versão clássica arquivada em 17/05/2026) | MIT | Só referência de arquitetura (timeline, plugins) |
+| Área | Candidata | Licença | Medido em 05/12/2026 | Situação |
+|---|---|---|---|---|
+| Canvas 2D / cena interativa | Konva 10.13 Core seletivo (+ `react-konva` 19.3) | MIT | 44 KB gzip seletivo; 59 KB completo; 103 KB com react-konva | M1: Canvas 2D próprio + Konva Core só para hit-test/transformer |
+| Canvas / filtros | Fabric.js 7.4 | MIT | 90 KB gzip | **Não entra** (modelo de objetos duplicado) |
+| Composição GPU | PixiJS 8.23 (WebGL/WebGPU) | MIT | 275 KB gzip | Só se o preview de vídeo do M4 exigir; ajustes do M3 em WebGL2 próprio |
+| Vídeo (demux/mux/encode) | Mediabunny 1.66.5 + WebCodecs | MPL-2.0 | já em uso | **Mantido** |
+| Vídeo (fallback) | FFmpeg.wasm (`@ffmpeg/core` 0.12.10) | **GPL-2.0-or-later** | WASM 30,7 MiB | **Não usar** (licença e > 25 MiB) |
+| Runtime ONNX | onnxruntime-web 1.31.1 | MIT | JS 111 KB gzip; WASM 14,2 MiB (simd-threaded), 28,2 MiB (jsep/WebGPU) | jsep vai para R2/CDN |
+| Segmentação leve | MediaPipe tasks-vision 1.3.0 | Apache-2.0 | JS 44 KB gzip; WASM 14,2 MiB | Alternativa ao MODNet para pessoa |
+| Transcrição | transformers.js 4.3.2 + Whisper (ONNX) | Apache-2.0 | já em uso | **Mantido** (R3) |
+| Recorte de fundo | MODNet (`Xenova/modnet`, quantizado) | Apache-2.0 | 6 MiB | **Candidato principal M2** |
+| Recorte de fundo | BiRefNet lite (`onnx-community/BiRefNet_lite-ONNX`, fp16) | MIT | 109 MiB | Qualidade alta, só sob demanda do CDN |
+| Recorte de fundo | `@imgly/background-removal`; ISNet ONNX; RMBG-1.4/2.0 (Bria) | AGPL-3.0; AGPL-3.0; não comercial | — | **Vetados** |
+| Inpainting | Telea/PatchMatch próprios em TS (padrão); LaMa int4/int8 (`othytenk/lama-int4-int8`) | — ; Apache-2.0 | 0 ; 35 MiB | M2; LaMa fp32 (198 MiB) só opcional; `opencv/inpainting_lama` sem licença declarada → não usar |
+| Seleção por clique | SlimSAM (`Xenova/slimsam-77-uniform`) | Apache-2.0 | — | Candidato M2 |
+| Referência de arquitetura | OpenCut, OmniClip, WebCut, MiniPaint, Filerobot, DiffusionStudio | variadas | — | Só ideias; nenhum código copiado |
