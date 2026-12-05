@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { sceneAssetIds, sceneFormatOf, SCENE_FORMATS, isSceneFormat } from "@/lib/scene/geometry";
 import { WHISPER_LANGUAGES, WHISPER_MODELS, isWhisperLanguage, isWhisperModel, type WhisperLanguage, type WhisperModel } from "@/lib/factory/whisper-models";
 import { captionHasUnboundPrice } from "@/lib/scene/bindings";
+import { canEditBrand } from "@/lib/scene/locks";
 import { createDurationProbe, loadVideoDuration } from "@/lib/scene/media-probe";
 import { reformatScene } from "@/lib/scene/templates";
 import { rebuildReelsOverlay, reelsTexts } from "@/lib/scene/templates/smkon-reels";
@@ -16,6 +17,7 @@ import { NumberField, SelectField, TextField } from "../scene-editor/fields";
 import { MediaPicker, type PickedMedia } from "../scene-editor/MediaPicker";
 import { useSceneEditor } from "../scene-editor/useSceneEditor";
 import { runAutoCaptions, WhisperClient, type AutoCaptionsProgress } from "./auto-captions";
+import { AutoCutsPanel } from "./AutoCutsPanel";
 import { exportVideo, type VideoExportProgress } from "./export-video";
 import { VideoPreview } from "./VideoPreview";
 
@@ -55,7 +57,8 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
   const editor = useSceneEditor(initialScene);
   const { doc, run } = editor;
   const timeline = doc.video!;
-  const canWrite = role === null || role === "owner" || role === "admin";
+  const canBrand = canEditBrand(role);
+  const canWrite = role === null || canBrand;
 
   const [savedDoc, setSavedDoc] = useState<SceneDocument | null>(unsaved ? null : initialScene);
   const dirty = doc !== savedDoc;
@@ -505,6 +508,23 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
               </>
             )}
           </section>
+
+          <AutoCutsPanel
+            doc={doc}
+            canBrand={canBrand}
+            onSeek={(t) => {
+              setPlaying(false);
+              setTime(Math.min(t, timeline.duration - 0.01));
+            }}
+            onApply={(next, summary) => {
+              editor.replaceDoc(next);
+              setPlaying(false);
+              setTime((current) => Math.min(current, next.video!.duration - 0.01));
+              setSelectedClip(next.video!.clips[0]?.id ?? null);
+              setSelectedWord(null);
+              setNotice(summary);
+            }}
+          />
 
           <section className="scene-panel" aria-label="Legenda">
             <h3 className="scene-panel-title">Legenda</h3>
