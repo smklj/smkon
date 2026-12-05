@@ -72,10 +72,25 @@ Verificado nesta rodada (saída real): `typecheck` ok; `lint` ok; `test:unit` 63
 ---
 
 ## Agendamento 1 — Loja Virtual
-**Estado:** não iniciado. **Próximo passo exato:** Marco L0 — pesquisa de CRO/UX de e-commerce BR (PDP, checkout, PIX/parcelamento/frete, SEO técnico) registrada nesta seção + auditoria "anti-cara-de-IA" de `src/app/loja/**` com lista priorizada (arquivo:linha). Depois, um marco por rodada nesta ordem sugerida: L1 PDP (galeria com zoom, variações ligadas a estoque/preço/imagem, frete por CEP, CTA fixo no mobile) → L2 card de produto e listagem com filtros combináveis em drawer → L3 carrinho em drawer (trava de estoque, barra de frete grátis, cupom) → L4 checkout enxuto → L5 SEO (metadata, OG, canonical, JSON-LD `Product`/`Offer`/`BreadcrumbList`, sitemap) → L6 busca com sugestões e histórico local → L7 área do cliente e rastreio → L8 camadas de e-mail transacional e analytics (status honesto sem chave).
+**Estado:** L0 entregue em 05/12/2026 (branch `feature/store-l0-pesquisa-auditoria`, PR aberto como rascunho, aguardando revisão). **Próximo passo exato:** Marco **L1 — PDP + verdade comercial**, em `feature/store-l1-pdp`. Ordem:
+1. P0-1: o catálogo demo só aparece fora de produção (`SMKON_ENV !== "production"`) e com selo "Demonstração". Em produção, estado vazio e estado de erro honestos (`src/lib/store/repository.ts`).
+2. P0-3/P0-4: `src/lib/commerce/pricing.ts` vira a fonte única de preço Pix, parcelas e formatação BRL, com testes. Parcelas sem juros e desconto Pix vêm da configuração; sem configuração, nada é anunciado. Para isso entra uma migration nova **só como arquivo** com `pix_discount_percent`/`max_interest_free_installments`/`min_installment_cents` em `store_settings`, com teste SQL.
+3. P0-5: a resposta de frete sem token sai marcada como estimativa na loja.
+4. PDP: galeria com zoom e miniaturas, variações (se o schema tiver), troca/garantia no bloco de compra, CTA fixo sem cobrir o preço, estoque sem número exato, breadcrumb semântico e "Score" sem estrela.
 
-Decisões de pesquisa: (vazio)
-Marcos concluídos: (vazio)
+Lista completa (P0/P1/P2 com arquivo:linha) e plano por marco em `docs/LOJA_L0_PESQUISA_E_AUDITORIA.md`.
+
+Decisões de pesquisa (L0, fontes no doc):
+- Abandono médio de 70,22%. A causa nº 1 é custo extra inesperado (40%), então frete e custo total ficam perto do CTA desde a PDP (Baymard).
+- Pix em 42% das compras online de 2025. O desconto Pix é legal se estiver informado de forma visível (Lei 13.455/2017). Decreto 7.962/2013: CNPJ, endereço, SAC, custo total e prazo em destaque. Arrependimento de 7 dias (CDC art. 49).
+- Merchant listing: `Offer` com `shippingDetails` e `hasMerchantReturnPolicy`. `aggregateRating` só com avaliação real. Variações em `ProductGroup`.
+- Filtros em drawer, com chips aplicados e "Ver N resultados". Card com 2 ou mais imagens no hover. Busca tolerante a erro de digitação e "sem resultados" útil.
+- Direção visual: cromo preto/grafite, superfície de produto em neutro claro, dourado só para foco/ativo e logo, sem gradiente nem blur decorativo, copy factual.
+
+Achado crítico: **a produção (`smkon.smkonlj.workers.dev/loja/produtos`) exibe hoje o catálogo demo**, com produtos, descontos e notas inventados (P0-1).
+
+Marcos concluídos:
+- L0 (05/12/2026): pesquisa + auditoria + screenshots de referência (`docs/loja/l0/`) + script de captura (`tests/e2e/store/store-audit-screens.mjs`). Verificação: `typecheck` ok, `lint` ok, `test:unit` 634/634, `build` ok, `build:vinext` ok, `check:worker` OK (0,89 MB gzip).
 
 ## Agendamento 2 — Painel de Controle
 **Estado:** não iniciado. **Próximo passo exato:** Marco A0 — inventário tela a tela de `src/app/(app)/painel/**` e `src/app/(app)/admin/**` (rota, estados loading/empty/error presentes ou não, ações destrutivas sem confirmação, botões sem handler real, dados mockados) registrado nesta seção como checklist. Depois: A1 Central de Integrações & Contas (status real por conector, "Testar conexão", indicação da variável da Cloudflare; inclui trocar o rótulo "Vercel AI Gateway", ADR-005) → A2 padronização de tabela (busca, filtro, ordenação, paginação, números à direita em `pt-BR`/R$) → A3 formulários com validação inline e prevenção de duplo clique → CRUDs ligados à mesma fonte da loja (produtos/variações/estoque, pedidos/status, clientes, cupons, banners, configurações), um por rodada.
