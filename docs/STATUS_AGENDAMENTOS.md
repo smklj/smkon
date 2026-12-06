@@ -91,18 +91,25 @@ Verificado nesta rodada (saída real): `typecheck` ok; `lint` ok; `test:unit` 63
 ---
 
 ## Agendamento 1 — Loja Virtual
-**Estado:** não iniciado. **Próximo passo exato:** Marco L0 — pesquisa de CRO/UX de e-commerce BR (PDP, checkout, PIX/parcelamento/frete, SEO técnico) registrada nesta seção + auditoria "anti-cara-de-IA" de `src/app/loja/**` com lista priorizada (arquivo:linha). Depois, um marco por rodada nesta ordem sugerida: L1 PDP (galeria com zoom, variações ligadas a estoque/preço/imagem, frete por CEP, CTA fixo no mobile) → L2 card de produto e listagem com filtros combináveis em drawer → L3 carrinho em drawer (trava de estoque, barra de frete grátis, cupom) → L4 checkout enxuto → L5 SEO (metadata, OG, canonical, JSON-LD `Product`/`Offer`/`BreadcrumbList`, sitemap) → L6 busca com sugestões e histórico local → L7 área do cliente e rastreio → L8 camadas de e-mail transacional e analytics (status honesto sem chave).
+**Estado:** L0 entregue em 05/12/2026 (branch `feature/store-l0-pesquisa-auditoria`, PR aberto como rascunho, aguardando revisão). **Próximo passo exato:** Marco **L1 — PDP + verdade comercial**, em `feature/store-l1-pdp`. Ordem:
+1. P0-1: o catálogo demo só aparece fora de produção (`SMKON_ENV !== "production"`) e com selo "Demonstração". Em produção, estado vazio e estado de erro honestos (`src/lib/store/repository.ts`).
+2. P0-3/P0-4: `src/lib/commerce/pricing.ts` vira a fonte única de preço Pix, parcelas e formatação BRL, com testes. Parcelas sem juros e desconto Pix vêm da configuração; sem configuração, nada é anunciado. Para isso entra uma migration nova **só como arquivo** com `pix_discount_percent`/`max_interest_free_installments`/`min_installment_cents` em `store_settings`, com teste SQL.
+3. P0-5: a resposta de frete sem token sai marcada como estimativa na loja.
+4. PDP: galeria com zoom e miniaturas, variações (se o schema tiver), troca/garantia no bloco de compra, CTA fixo sem cobrir o preço, estoque sem número exato, breadcrumb semântico e "Score" sem estrela.
 
-Decisões de pesquisa: (vazio)
-Decisões do M2.2 (`docs/STUDIO_M2_2_NUVEM.md`, ADR-011):
-- Local primeiro: IndexedDB grava em ms; a nuvem espelha 2,5 s depois com versão otimista. A fila é o próprio IndexedDB (`rev` ≠ `syncedRev`), então offline/recarga não perdem nada.
-- Escrita na nuvem só por funções security definer (papel owner/admin/analyst, organização, versão, taxa, limites); viewer só lê. Server Action revalida documento e travas de marca contra o que está na nuvem.
-- Duas abas do mesmo navegador: linhagem por aba (`TabLineage`) faz a segunda gravação virar conflito em vez de sobrescrever (achado da revisão). Marca também conferida dentro da função do banco.
-- Conflito: painel com as duas versões no canvas; "manter a minha", "usar a da nuvem" (desfazível) ou "manter as duas"; a que sai vira versão "conflito".
-- Sem a migration aplicada, o editor mostra "Nuvem pausada" (tabela inexistente = `nao_configurado`) e segue local.
-- Mídia da biblioteca nas camadas de imagem adiada para o M2.3 (não cabia inteira nesta rodada).
+Lista completa (P0/P1/P2 com arquivo:linha) e plano por marco em `docs/LOJA_L0_PESQUISA_E_AUDITORIA.md`.
 
-Marcos concluídos: (vazio)
+Decisões de pesquisa (L0, fontes no doc):
+- Abandono médio de 70,22%. A causa nº 1 é custo extra inesperado (40%), então frete e custo total ficam perto do CTA desde a PDP (Baymard).
+- Pix em 42% das compras online de 2025. O desconto Pix é legal se estiver informado de forma visível (Lei 13.455/2017). Decreto 7.962/2013: CNPJ, endereço, SAC, custo total e prazo em destaque. Arrependimento de 7 dias (CDC art. 49).
+- Merchant listing: `Offer` com `shippingDetails` e `hasMerchantReturnPolicy`. `aggregateRating` só com avaliação real. Variações em `ProductGroup`.
+- Filtros em drawer, com chips aplicados e "Ver N resultados". Card com 2 ou mais imagens no hover. Busca tolerante a erro de digitação e "sem resultados" útil.
+- Direção visual: cromo preto/grafite, superfície de produto em neutro claro, dourado só para foco/ativo e logo, sem gradiente nem blur decorativo, copy factual.
+
+Achado crítico: **a produção (`smkon.smkonlj.workers.dev/loja/produtos`) exibe hoje o catálogo demo**, com produtos, descontos e notas inventados (P0-1).
+
+Marcos concluídos:
+- L0 (05/12/2026): pesquisa + auditoria + screenshots de referência (`docs/loja/l0/`) + script de captura (`tests/e2e/store/store-audit-screens.mjs`). Verificação: `typecheck` ok, `lint` ok, `test:unit` 634/634, `build` ok, `build:vinext` ok, `check:worker` OK (0,89 MB gzip).
 
 ## Agendamento 2 — Painel de Controle
 **Estado:** A0 entregue (inventário, branch `feature/admin-a0-inventario`). **Próximo passo exato:** Marco **A0.1 — integridade e segurança dos endpoints da loja no painel** (só servidor + regra pura, sem redesenho de tela): (1) confirmar em staging, por consulta de leitura ao `information_schema`, o schema real de `store_orders`/`store_shipment_events` (ver divergência D1 abaixo; a consulta foi bloqueada nesta rodada sem autorização do owner) e alinhar `GET/PATCH /api/admin/store/orders` ao contrato do repositório (`src/lib/store/repository.ts`, que já mapeia `total_cents → total_amount_cents`); (2) `src/lib/admin/order-status.ts` com a máquina de transições de pedido (`pending_payment → paid → preparing → shipped → delivered`, `cancelled`/`refunded` só nos estados válidos; `paid` manual exige motivo e gera evento auditável) + testes; (3) allowlist e validação no `PATCH /api/admin/store/products` (hoje espalha o corpo inteiro com service role); (4) remover `score: 9.0`/"Verificado pela curadoria" e a imagem de marca usada como foto de produto. Depois: A1 Central de Integrações → A2 tabelas → A3 formulários → CRUDs, um por rodada.
@@ -181,6 +188,14 @@ Decisões do M2 (`docs/STUDIO_M2_WORKSPACE.md`, ADR-010):
 - Persistência local primeiro (IndexedDB `smkon-studio`); nuvem no M2.2 com migration só em arquivo.
 - Teclas B, E, C, M, L, W, I, S, [ ] reservadas até a ferramenta existir (sem botão pela metade).
 - Verificação de interação do editor: `node tests/gpu/workspace.mjs` (Chromium do contêiner; WebKit/Firefox não instalados aqui).
+
+Decisões do M2.2 (`docs/STUDIO_M2_2_NUVEM.md`, ADR-011):
+- Local primeiro: IndexedDB grava em ms; a nuvem espelha 2,5 s depois com versão otimista. A fila é o próprio IndexedDB (`rev` ≠ `syncedRev`), então offline/recarga não perdem nada.
+- Escrita na nuvem só por funções security definer (papel owner/admin/analyst, organização, versão, taxa, limites); viewer só lê. Server Action revalida documento e travas de marca contra o que está na nuvem.
+- Duas abas do mesmo navegador: linhagem por aba (`TabLineage`) faz a segunda gravação virar conflito em vez de sobrescrever (achado da revisão). Marca também conferida dentro da função do banco.
+- Conflito: painel com as duas versões no canvas; "manter a minha", "usar a da nuvem" (desfazível) ou "manter as duas"; a que sai vira versão "conflito".
+- Sem a migration aplicada, o editor mostra "Nuvem pausada" (tabela inexistente = `nao_configurado`) e segue local.
+- Mídia da biblioteca nas camadas de imagem adiada para o M2.3 (não cabia inteira nesta rodada).
 
 Marcos concluídos:
 - **S0** (05/12/2026) — pesquisa medida (ADR-007) + `StudioDocument v2` com migração v1 → v2, projeção v2 → v1 estrita, abrir/salvar JSON canônico; 9 testes novos em `tests/unit/studio-document.test.ts`. Branch `feature/studio-s0-documento-v2`.
