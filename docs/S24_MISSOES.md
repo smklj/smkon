@@ -1,6 +1,6 @@
 # S24 — Missões de agentes (execuções recorrentes por agenda)
 
-**Branch:** `feature/s24-agent-missions` · **Base:** `main` em `22c24e0` · **Plano:** `PLANO_AUTONOMIA` (Centro de Comando Autônomo, fase 1)
+**PR:** #122 (`da82039`) · **Correção de rotas:** #124 · **Plano:** `PLANO_AUTONOMIA` (Centro de Comando Autônomo, fase 1)
 
 ## O que muda
 
@@ -37,35 +37,18 @@ Missões não publicam nada. Elas só criam execuções, e nenhum agente tem fer
 - E2E no preview contra o staging: 42/42, incluindo o teste das missões.
 - Duas missões de teste ficaram pausadas no workspace QA, criadas pelas tentativas que falharam antes da correção do teste.
 
+## Produção (28/11/2026, autorizado pelo Owner)
+
+- PRs #124 (rotas → `/painel`) e #122 (missões) na `main` (`da82039`), deploy de produção READY.
+- Migration aplicada na produção (`hpplboyysmfcjsnjrdmw`), versão alinhada para `20261124100000`. As 5 funções conferem por MD5 com o staging e com o Git; RLS e privilégios iguais.
+- **Agendamento (S23) pelo Supabase, escolhido pelo Owner:** `pg_cron` e `pg_net` instalados; job `smkon-agent-worker` (`*/15 * * * *`) chama `https://smkon.vercel.app/api/agents/worker` com o segredo do Vault `agent_worker_cron_secret`. O job só faz a chamada quando esse segredo existe (≥ 32 caracteres); desde 28/11 ele existe e o job chama o worker a cada 15 min.
+- `pg_net`: as funções `net.http_*` têm EXECUTE para PUBLIC concedido pelo `supabase_admin` (padrão da plataforma, não revogável pelo `postgres`). O schema `net` não é exposto pela API REST.
+
 ## Pendências do Owner 🔐
 
-1. **Aplicar a migration** `20261124100000_agent_missions.sql` na produção.
-2. **Worker mais frequente (S23).** Hoje o cron da Vercel roda uma vez por dia (`17 11 * * *`, limite do plano Hobby). Com isso, uma missão das 08h só entra na fila às 08:17 e só uma missão por workspace avança por dia. Duas saídas:
-   - **Vercel Pro:** trocar o cron em `vercel.json` para `*/15 * * * *`. É o caminho mais simples.
-   - **Supabase `pg_cron` + `pg_net` (sem custo extra):** as duas extensões estão disponíveis, mas não instaladas. O agendamento abaixo chama o mesmo endpoint com o `CRON_SECRET` guardado no Vault. Ele **não** está nas migrations porque cria segredo e chamada de rede no banco remoto.
-
-```sql
--- Rodar uma vez, no SQL Editor do projeto, depois de autorizado. Substituir os dois valores entre <>.
-create extension if not exists pg_cron;
-create extension if not exists pg_net;
-select vault.create_secret('<CRON_SECRET da Vercel>', 'agent_worker_cron_secret');
-select cron.schedule(
-  'smkon-agent-worker',
-  '*/15 * * * *',
-  $$
-  select net.http_get(
-    url := 'https://<domínio de produção>/api/agents/worker',
-    headers := jsonb_build_object(
-      'Authorization',
-      'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'agent_worker_cron_secret')
-    ),
-    timeout_milliseconds := 290000
-  );
-  $$
-);
-```
-
-3. As pendências anteriores continuam valendo para o worker rodar de verdade: `SUPABASE_SECRET_KEY`, `AGENT_EXECUTOR_ENABLED=true`, modelo e teto mensal (`docs/S14_PROGRESS.md`, `docs/S18_HANDOFF.md`).
+1. ~~Segredo do agendamento~~ **feito em 28/11/2026, com autorização do Owner:** `CRON_SECRET` de Production rotacionado (64 caracteres hex) e gravado também no Vault (`agent_worker_cron_secret`); produção publicada de novo (`dpl_Ap6iczzufXgmYV7mvPVbv13pyGbz`, READY). Teste pelo próprio pg_net: o worker aceitou o Bearer e respondeu `503 service_not_configured`.
+2. **`SUPABASE_SECRET_KEY` em Production.** Não existe; é o que falta para o worker rodar (hoje responde `503 service_not_configured` a cada 15 min).
+3. Opções avaliadas para o worker frequente (S23): Vercel Pro (cron `*/15`) ou `pg_cron` + `pg_net` no Supabase. **O Owner escolheu o Supabase** (registro acima). O cron diário da Vercel (`17 11 * * *`) continua ativo, com o mesmo segredo.
 
 ## Próximo passo (S25)
 
