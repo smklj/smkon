@@ -104,3 +104,19 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 | Inpainting | Telea/PatchMatch próprios em TS (padrão); LaMa int4/int8 (`othytenk/lama-int4-int8`) | — ; Apache-2.0 | 0 ; 35 MiB | M2; LaMa fp32 (198 MiB) só opcional; `opencv/inpainting_lama` sem licença declarada → não usar |
 | Seleção por clique | SlimSAM (`Xenova/slimsam-77-uniform`) | Apache-2.0 | — | Candidato M2 |
 | Referência de arquitetura | OpenCut, OmniClip, WebCut, MiniPaint, Filerobot, DiffusionStudio | variadas | — | Só ideias; nenhum código copiado |
+
+## ADR-009 — Motor de render do Studio: compositor WebGL2 próprio
+**Status:** Aceita (05/12/2026, Marco M1 do Studio PRO; decisão de rodada agendada, registrada no PR)
+
+**Contexto.** O plano "Studio PRO" pede compositor WebGL2 (PixiJS 8 ou próprio) com camadas em textura, os 16 modos de mesclagem em shader, luz linear, sRGB/Display P3, blocos até 8K e OffscreenCanvas em Worker. O S0 mediu o PixiJS 8 em 275 KB gzip e propunha Canvas 2D + Konva para o M1 (plano anterior, substituído pelo plano v2).
+
+**Decisão.**
+- Compositor **próprio** em WebGL2 (`src/lib/studio/render/*`), sem dependência nova: os 16 modos não existem prontos no PixiJS (só via filtros extras) e a composição pré-multiplicada, o cache do fundo e a exportação em blocos precisam de controle fino. Custo: 23,6 KB gzip + Worker 7,4 KB gzip, só no cliente.
+- **Uma fonte de verdade das fórmulas**: `blend.ts`/`color.ts` (referência em CPU) e `shaders.ts` (GLSL) espelhados; a folha dourada sai da referência e o teste de GPU (`npm run test:gpu`) compara o WebGL2 com ela.
+- Camadas rasterizadas pelo **mesmo SVG do editor v1** (`renderPageSvg` com `viewBox`/`pixelSize` aditivos): paridade medida com os templates oficiais.
+- Espaço de trabalho padrão **sRGB** (paridade com CSS/editor v1/Photoshop); luz linear opcional (exige `EXT_color_buffer_float`).
+- Worker + `OffscreenCanvas` quando houver; senão thread principal, mesma interface. Entra por `dynamic(ssr:false)` e `CLIENT_ONLY_STUDIO_MODULES` (ADR-002).
+
+**Consequências.** M2 (workspace) usa `RenderEngine` e a matriz de `affine.ts`; M3 (máscaras) e M6 (ajustes) entram como passes no mesmo shader/plano — até lá o plano emite aviso honesto. Mudança de fórmula exige regravar a folha (`node tests/golden/studio/generate.ts`) e explicar no PR.
+
+**Verificar.** `npm run test:unit` (folha dourada na CPU) e `npm run test:gpu` (WebGL2 num navegador real: 72 cenas, paridade com os templates oficiais).

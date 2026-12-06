@@ -42,6 +42,8 @@ Onde colar cada tipo de valor (Cloudflare):
 
 ## Content Studio (Agendamento 3)
 - [ ] Studio | Cloudflare R2 (mesmo bucket `smkon-studio-assets` da linha da Fase 0) | A partir do M2: servir do próprio domínio o WASM WebGPU do ONNX Runtime (28,2 MiB) e modelos acima de 25 MiB (BiRefNet lite fp16 109 MiB, LaMa int4/int8 35 MiB); sem isso o Studio baixa do CDN do Hugging Face/jsDelivr, que funciona mas depende de terceiro | mesmo passo da linha R2 da Fase 0 (camada grátis) | GitHub Secret `NEXT_PUBLIC_ORT_CDN_URL` | `curl -I $NEXT_PUBLIC_ORT_CDN_URL/vendor/ort/ort-wasm-simd-threaded.jsep.wasm` → 200 com `access-control-allow-origin`
+- [ ] Studio | Motor de render (M1) | Confirmar a meta de 60 fps arrastando 50 camadas em hardware real (a rodada agendada não tem GPU; mediu 46 quadros/s em software) | Abrir `/studio/motor` no notebook de trabalho (Chrome e Safari), "Cena de carga" com 50 camadas | Tela `/studio/motor` → "Medir arrasto (5 s)" | Tabela de medições mostra FPS ≥ 60 e p95 ≤ 16,7 ms; se ficar abaixo, mandar a linha da tabela (FPS, GPU p50/p95, resolução mínima) para a próxima rodada
+- [ ] Studio | Firefox | Conferir o motor no Firefox (o headless do contêiner não tem WebGL) | Abrir `/studio/motor` no Firefox atual | Tela `/studio/motor` | Selo verde "WebGL2" + exportar 4K PNG sem erro
 - [ ] Studio | Agendamento 3 (configuração da tarefa agendada) | Permitir ler repositórios públicos de referência no GitHub (MiniPaint, OpenCut, OmniClip etc.) para conferir licença na fonte; hoje a sessão agendada só acessa `smklj/smkon` | claude.ai → recriar a tarefa agendada numa conversa que adicione os repositórios de referência | — | Rodada seguinte consegue `GET /repos/<dono>/<repo>` sem "access is not enabled"
 
 ---

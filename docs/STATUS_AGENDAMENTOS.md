@@ -84,15 +84,23 @@ Decisões de pesquisa: (vazio)
 Marcos concluídos: (vazio)
 
 ## Agendamento 3 — Content Studio
-**Estado:** S0 entregue em `feature/studio-s0-documento-v2` (PR aberto, aguardando autorização de merge do owner). **Próximo passo exato:** Marco M1 — motor core + workspace sobre o `StudioDocument v2` (`src/lib/studio/document/*`), em branch empilhada sobre a do S0 enquanto ela não estiver na `main`: (1) `src/lib/studio/viewport.ts` com matriz afim única tela↔canvas (zoom no cursor, pan, `screenToCanvas`/`canvasToScreen`, testes de ida e volta); (2) `src/lib/studio/commands/*` com histórico por Command Pattern (do/undo, mesclagem de arrastos contínuos, histórico ilimitado com teto de memória) e operações sobre a árvore (adicionar, remover, mover, agrupar, desagrupar, reordenar, duplicar, ocultar, travar, opacidade, mesclagem), todas validadas por `parseStudioDocument`; (3) só então a tela nova em `/studio` (Canvas 2D próprio + Konva Core seletivo via `dynamic(ssr:false)` e `CLIENT_ONLY_STUDIO_MODULES`), réguas/guias/snapping, painel de camadas com arrastar e soltar, painel de histórico, exportação PNG/JPG/WEBP com qualidade e escala, projeto abrir/salvar `.json`. Se não couber numa rodada, entregar (1)+(2) testados e a tela na rodada seguinte.
+**Estado:** S0 entregue (PR #146, aguarda merge). **M1 — motor de render WebGL2** entregue em `feature/studio-m1-compositor` (PR empilhado sobre o #146, aguarda merge). Plano em vigor: "Studio PRO" (M1 a M12) do plano v2.
 
-Regras fixas da frente: todo motor novo entra por `dynamic(ssr:false)` e em `CLIENT_ONLY_STUDIO_MODULES`; `npm run check:worker` precisa continuar OK; COOP/COEP já ativos em `/studio` e `/admin/studio` (confira `crossOriginIsolated` no navegador antes de usar `SharedArrayBuffer`); `@imgly/background-removal`, ISNet (AGPL) e modelos RMBG da Bria vetados por licença; FFmpeg.wasm (`@ffmpeg/core`, GPL) fora.
+**Próximo passo exato:** Marco **M2 — workspace profissional** sobre o `RenderEngine` (`src/lib/studio/render/engine.ts`), em branch empilhada sobre a do M1 enquanto ela não estiver na `main`: (1) `src/lib/studio/viewport.ts` estendendo `affine.ts` com zoom ancorado no cursor (Ctrl+scroll/pinça), pan com Espaço e `screenToCanvas`/`canvasToScreen` testados; o `RenderEngine` passa a aceitar `view` ≠ documento inteiro (o compositor já recebe `view`); (2) `src/lib/studio/commands/*` (Command Pattern: do/undo, mesclagem de arrastos, histórico ilimitado com teto de memória) com operações na árvore v2 validadas por `parseStudioDocument`; (3) réguas, guias, snapping com medidas, paleta de comandos (Ctrl+K), atalhos (V B E C M L W T I [ ] Espaço S Delete) e menus de contexto; (4) autosave em IndexedDB + nuvem e histórico de versões (persistência da v2 decidida aqui, migration só em arquivo). Se não couber numa rodada: (1)+(2) testados e a tela na seguinte.
+
+Regras fixas da frente: todo motor novo entra por `dynamic(ssr:false)` e em `CLIENT_ONLY_STUDIO_MODULES`; `npm run check:worker` precisa continuar OK; COOP/COEP já ativos em `/studio` e `/admin/studio` (confira `crossOriginIsolated` no navegador antes de usar `SharedArrayBuffer`); `@imgly/background-removal`, ISNet (AGPL) e modelos RMBG da Bria vetados por licença; FFmpeg.wasm (`@ffmpeg/core`, GPL) fora. Mudança em `blend.ts`/`color.ts`/`shaders.ts` exige `npm run test:gpu` verde (ADR-009).
 
 Decisões de pesquisa (S0, medidas em 05/12/2026 — detalhes em ADR-007 e `docs/STUDIO_S0_PESQUISA_E_DOCUMENTO_V2.md`):
-- Estado do editor = `StudioDocument v2` puro; motor de desenho substituível. M1: Canvas 2D próprio + Konva Core seletivo (44 KB gzip). Fabric (90 KB) não entra; PixiJS (275 KB) só se o preview de vídeo exigir.
-- M2: MODNet quantizado (Apache-2.0, 6 MiB) para recorte; BiRefNet lite fp16 (MIT, 109 MiB) opcional sob demanda; inpainting padrão em TS (Telea/PatchMatch), LaMa int4/int8 (Apache-2.0, 35 MiB) opcional.
+- Estado do editor = `StudioDocument v2` puro; motor de desenho substituível.
+- M4 (seleção/recorte): MODNet quantizado (Apache-2.0, 6 MiB) para recorte; BiRefNet lite fp16 (MIT, 109 MiB) opcional sob demanda; inpainting padrão em TS (Telea/PatchMatch), LaMa int4/int8 (Apache-2.0, 35 MiB) opcional.
 - WASM do ORT: `simd-threaded` (14,2 MiB) cabe em `public/vendor`; `jsep` WebGPU (28,2 MiB) e `asyncify` (27,4 MiB) exigem R2/CDN.
-- Persistência da v2 decidida no M1 (a publicação segue recebendo a projeção v1 e o `content_hash` não muda).
+
+Decisões do M1 (ADR-009, `docs/STUDIO_M1_MOTOR_DE_RENDER.md`):
+- Compositor WebGL2 **próprio** (sem PixiJS): 23,6 KB gzip + Worker 7,4 KB gzip; fórmulas W3C em CPU (referência) e GLSL espelhados.
+- Mesclagem padrão em sRGB (paridade com o editor v1); luz linear opcional com acumulador meio-float.
+- Medido sem GPU (llvmpipe): 50 camadas no pior caso = 46 quadros/s no Worker; 8K PNG em 8,9 s. A meta de 60 fps em notebook comum depende da medição do owner em `/studio/motor` (pendência manual).
+- Firefox não verificado (headless do contêiner sem WebGL); Chromium e WebKit verificados.
 
 Marcos concluídos:
 - **S0** (05/12/2026) — pesquisa medida (ADR-007) + `StudioDocument v2` com migração v1 → v2, projeção v2 → v1 estrita, abrir/salvar JSON canônico; 9 testes novos em `tests/unit/studio-document.test.ts`. Branch `feature/studio-s0-documento-v2`.
+- **M1** (05/12/2026) — motor de render: compositor WebGL2 (16 modos em shader, luz linear, sRGB/P3, grupos isolados, cache do fundo, resolução adaptativa), Worker com OffscreenCanvas e queda para a thread principal, exportação em blocos até 8K (PNG/JPG/WEBP), fotos até 8K, tela `/studio/motor` com medição na máquina do usuário; 22 testes unitários + `npm run test:gpu` (72 cenas douradas, paridade com 10 templates oficiais). Branch `feature/studio-m1-compositor`.
