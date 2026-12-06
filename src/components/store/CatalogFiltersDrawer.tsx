@@ -148,6 +148,7 @@ export function CatalogFiltersDrawer({ filters, categories, total }: Props) {
       next = { ...next, minPriceCents: next.maxPriceCents, maxPriceCents: next.minPriceCents };
     }
     setOpen(false);
+    openerRef.current?.focus();
     router.push(catalogHref({ ...next, page: 1 }));
   };
 
@@ -307,10 +308,15 @@ export function CatalogFiltersDrawer({ filters, categories, total }: Props) {
                 className="cdrawer-apply"
                 onClick={apply}
                 disabled={count.status === "ready" && count.total === 0}
-                aria-live="polite"
               >
                 {applyLabel}
               </button>
+              {/* Anuncia só o resultado final, não cada "Contando…" enquanto se digita o preço. */}
+              <span className="sr-only" aria-live="polite">
+                {count.status === "ready" && count.total !== null && draftKey !== appliedKey
+                  ? `${resultCountLabel(count.total)} com esses filtros`
+                  : ""}
+              </span>
             </footer>
           </div>
         </div>

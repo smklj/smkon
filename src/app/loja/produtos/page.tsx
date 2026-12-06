@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { listStoreProducts, getStoreSettings } from "@/lib/store/repository";
 import { ProductCard } from "@/components/store/ProductCard";
 import { CatalogSortSelect } from "@/components/store/CatalogSortSelect";
@@ -9,12 +10,15 @@ import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
 import { StoreBreadcrumbs } from "@/components/store/StoreBreadcrumbs";
 import {
   KIND_LABELS,
+  CATALOG_PAGE_SIZE,
+  MAX_CATALOG_PAGE,
   activeFilterChips,
   catalogBreadcrumbs,
   catalogHeading,
   catalogHref,
   clearFiltersHref,
   hasAnyFilter,
+  isRejectedQuery,
   paginate,
   parseCatalogFilters,
   resultCountLabel,
@@ -61,14 +65,28 @@ async function relaxations(filters: CatalogFilters, chips: FilterChip[]) {
 }
 
 export default async function StoreProductsPage({ searchParams }: Props) {
-  const filters = parseCatalogFilters(await searchParams);
+  const params = await searchParams;
+  const filters = parseCatalogFilters(params);
   const settings = await getStoreSettings();
   const categories: CategoryRef[] = settings.categories_nav.map((c) => ({ name: c.name, slug: c.slug }));
+  // "((" ou "%%" não viram "sem busca" (que mostraria tudo): é uma busca sem resultado.
+  const rejectedQuery = isRejectedQuery(Array.isArray(params.q) ? params.q[0] : params.q);
 
-  const { products, total, source } = await listStoreProducts(toListOptions(filters));
+  const { products, total, source } = rejectedQuery
+    ? { products: [], total: 0, source: "live" as const }
+    : await listStoreProducts(toListOptions(filters));
+
+  // Página além do fim (link antigo, produto despublicado): leva para a última página que existe,
+  // em vez de "Catálogo em preparação" ou "Nenhum produto".
+  if (!rejectedQuery && filters.page > 1 && products.length === 0 && source !== "unavailable") {
+    const probe = await listStoreProducts(toListOptions({ ...filters, page: 1 }, 1));
+    const lastPage = Math.max(1, Math.min(MAX_CATALOG_PAGE, Math.ceil(probe.total / CATALOG_PAGE_SIZE)));
+    redirect(catalogHref({ ...filters, page: probe.total > 0 ? lastPage : 1 }));
+  }
+
   const pagination = paginate(filters, total);
   const chips = activeFilterChips(filters, categories);
-  const filtered = hasAnyFilter(filters);
+  const filtered = hasAnyFilter(filters) || rejectedQuery;
   const noResults = products.length === 0 && (source === "live" || source === "demo" || (source === "empty" && filtered));
   const suggestions = noResults && chips.length > 0 ? await relaxations(filters, chips) : [];
   const pageHref = catalogHref(filters);
@@ -83,7 +101,7 @@ export default async function StoreProductsPage({ searchParams }: Props) {
       <StoreBreadcrumbs crumbs={catalogBreadcrumbs(filters, categories)} />
 
       <header className="catalog-head">
-        <h1>{catalogHeading(filters, categories)}</h1>
+        <h1>{rejectedQuery ? "Busca sem resultado" : catalogHeading(filters, categories)}</h1>
         {(source === "live" || source === "demo") && (
           <p className="catalog-count" aria-live="polite">
             {resultCountLabel(total)}
@@ -108,7 +126,7 @@ export default async function StoreProductsPage({ searchParams }: Props) {
           })}
         </nav>
         <div className="catalog-toolbar-actions">
-          <CatalogFiltersDrawer key={pageHref} filters={filters} categories={categories} total={total} />
+          <CatalogFiltersDrawer filters={filters} categories={categories} total={total} />
           <CatalogSortSelect filters={filters} />
         </div>
       </div>
@@ -140,9 +158,13 @@ export default async function StoreProductsPage({ searchParams }: Props) {
       ) : noResults ? (
         <section className="catalog-empty" aria-labelledby="catalog-empty-title">
           <h2 id="catalog-empty-title">
-            {filters.query ? `Nada encontrado para “${filters.query}”` : "Nenhum produto com esses filtros"}
+            {rejectedQuery
+              ? "Nada encontrado para essa busca"
+              : filters.query
+                ? `Nada encontrado para “${filters.query}”`
+                : "Nenhum produto com esses filtros"}
           </h2>
-          {filters.query && (
+          {(filters.query || rejectedQuery) && (
             <p>Confira a grafia ou tente um termo mais curto, como o tipo do produto (“teclado”, “planilha”).</p>
           )}
           {suggestions.length > 0 && (

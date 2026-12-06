@@ -44,9 +44,20 @@ Branch `feature/store-l2-listagem` (06/12/2026). Base: `main` com L0, L1 e L1b i
 - Filtro "com desconto" ficou fora do drawer: o PostgREST não compara duas colunas (`compare_at_price_cents > price_cents`) sem view/RPC; entra junto com uma migration futura se o owner quiser.
 - Contagem ao vivo usa a API pública existente em vez de rota nova; a resposta tem `Cache-Control: public, max-age=30, s-maxage=60`.
 
+## Revisão independente (`revisor-smkon`) e correções no mesmo PR
+- **Preço falso com variações de preço igual entre si e diferente do base** (bloqueava): o card mostrava o preço base com "-N%". Agora, com resumo de variações, o preço é o das variações e o "De/Por" só vale se ele for o próprio preço base. Testes novos.
+- **Trilha da PDP** mandava o nome da categoria (`?categoria=Tecnologia%20%26%20Setup`), que o filtro novo rejeita: agora usa o slug do menu (`categoryHrefFor`) e, sem categoria no menu, uma busca pelo nome.
+- **Página além do fim** mostrava "Catálogo em preparação": agora redireciona para a última página existente.
+- **Busca que some no saneamento** (`((`, `%%`) listava tudo: agora é "Nada encontrado para essa busca" na página e lista vazia na API.
+- Drawer devolve o foco ao botão "Filtros" ao aplicar; leitor de tela anuncia só a contagem final (não cada "Contando…").
+- API só põe em cache resposta de catálogo real (falha do banco = `no-store`).
+- Teste que trava interpolação de busca/categoria sem saneamento no repositório.
+
+Limitações conhecidas (não bloqueiam): a faixa de preço filtra pelo preço base do produto, não pelo das variações; o script E2E da loja é manual (o CI só roda `*.spec.mjs`); a combinação de dois `or()` (estoque + busca) foi verificada no código do postgrest-js, não contra um PostgREST real. `npm run typecheck` acusa `.next/types/validator.ts` quando roda depois do `build:vinext` (sobra local do build, fora do git); com `.next` limpo passa.
+
 ## Verificação (saída real, 06/12/2026)
-- `npm run typecheck` ok · `npm run lint` ok · `npm run test:unit` **771/771** (25 novos em `store-catalog-filters.test.ts` e `store-product-card.test.ts`) · `npm run build` ok · `npm run build:vinext` ok · `npm run check:worker` **OK (0,93 MB gzip, orçamento 3,00 MB)**.
-- `node tests/e2e/store/store-l2-listing-screens.mjs docs/loja/l2` (dois `next start`, com e sem demo): **70 verificações ok** em 1440 e 390 px — home sem contagem falsa e com aviso de comissão, CLS 0,000 em home e listagem, ≤ 2 selos por card, "A partir de" no card com variações de preço, `rel=sponsored`, hover troca a foto, drawer com contagem ao vivo, filtros combinados na URL, chips, ordenação preservando filtros, estado vazio com sugestão real, busca hostil saneada, estado "sem catálogo" sem card, zero erro de console/hidratação.
+- `npm run typecheck` ok · `npm run lint` ok · `npm run test:unit` **776/776** (25 novos em `store-catalog-filters.test.ts` e `store-product-card.test.ts`) · `npm run build` ok · `npm run build:vinext` ok · `npm run check:worker` **OK (0,93 MB gzip, orçamento 3,00 MB)**.
+- `node tests/e2e/store/store-l2-listing-screens.mjs docs/loja/l2` (dois `next start`, com e sem demo): **78 verificações ok** em 1440 e 390 px — home sem contagem falsa e com aviso de comissão, CLS 0,000 em home e listagem, ≤ 2 selos por card, "A partir de" no card com variações de preço, `rel=sponsored`, hover troca a foto, drawer com contagem ao vivo, filtros combinados na URL, chips, ordenação preservando filtros, estado vazio com sugestão real, busca hostil saneada, estado "sem catálogo" sem card, zero erro de console/hidratação.
 - Regressão: `store-pdp-l1-screens.mjs` 61 ok (seletor do card atualizado para `.pcard`) e `store-pdp-l1b-screens.mjs` ok.
 - Screenshots em `docs/loja/l2/`.
 - Sem migration neste marco (nada de `test:db`).

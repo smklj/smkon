@@ -83,11 +83,14 @@ export function describeProductCard(
   const withVariants = product.variant_option_names.length > 0;
   const summary = withVariants ? product.variant_summary ?? null : null;
 
-  // Preço: com variações de preços diferentes, mostra o menor com "A partir de" e sem "De/Por"
-  // (o "De" do produto não vale para todas as variações).
-  const priceFrom = summary !== null && summary.count > 0 && summary.minPriceCents < summary.maxPriceCents;
-  const priceCents = priceFrom ? summary!.minPriceCents : product.price_cents;
-  const discountPercent = priceFrom ? null : compareAtDiscountPercent(product.compare_at_price_cents, product.price_cents);
+  // Preço: com resumo de variações, vale o preço das variações (é o que a PDP e o carrinho cobram).
+  // Preços diferentes → "A partir de" o menor, sem "De/Por" (o "De" não vale para todas). Todas
+  // com o mesmo preço → esse preço; "De/Por" só se ele for o próprio preço base do produto.
+  const hasSummary = summary !== null && summary.count > 0;
+  const priceFrom = hasSummary && summary!.minPriceCents < summary!.maxPriceCents;
+  const priceCents = hasSummary ? summary!.minPriceCents : product.price_cents;
+  const compareApplies = !hasSummary || (!priceFrom && summary!.minPriceCents === product.price_cents);
+  const discountPercent = compareApplies ? compareAtDiscountPercent(product.compare_at_price_cents, priceCents) : null;
   const compareAtCents = discountPercent !== null ? product.compare_at_price_cents : null;
 
   const pix = isAffiliate || priceFrom ? null : pixPriceCents(priceCents, terms);

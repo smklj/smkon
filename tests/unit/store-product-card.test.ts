@@ -132,3 +132,28 @@ test("foto do hover: só a segunda foto diferente da primeira", () => {
 test("demonstração nunca vai ao carrinho", () => {
   assert.equal(describeProductCard(base, NO_PAYMENT_TERMS, { isDemo: true }).cta.kind, "demo");
 });
+
+test("variações todas com o mesmo preço, diferente do base: mostra o preço delas, sem De/Por falso", () => {
+  const summary = summarizeVariants(26900, true, [
+    { price_cents: 29900, stock_quantity: 3, is_active: true },
+    { price_cents: 29900, stock_quantity: 3, is_active: true },
+  ]);
+  const card = describeProductCard(
+    { ...base, price_cents: 26900, compare_at_price_cents: 29900, variant_option_names: ["Cor"], variant_summary: summary },
+    NO_PAYMENT_TERMS,
+  );
+  assert.equal(card.priceFrom, false);
+  assert.equal(card.priceCents, 29900);
+  assert.equal(card.discountPercent, null);
+  assert.equal(card.compareAtCents, null);
+  assert.ok(!card.badges.some((b) => b.label.startsWith("-")));
+});
+
+test("variações com o preço base: De/Por do produto continua valendo", () => {
+  const summary = summarizeVariants(26900, true, [{ price_cents: null, stock_quantity: 3, is_active: true }]);
+  const card = describeProductCard(
+    { ...base, compare_at_price_cents: 34900, variant_option_names: ["Cor"], variant_summary: summary },
+    NO_PAYMENT_TERMS,
+  );
+  assert.equal(card.discountPercent, 22);
+});

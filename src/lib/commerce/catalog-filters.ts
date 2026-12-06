@@ -243,6 +243,26 @@ export function priceRangeLabel(minCents: number | null, maxCents: number | null
   return null;
 }
 
+/**
+ * Link da categoria de um produto (trilha da PDP). `products.category` guarda o nome
+ * ("Tecnologia & Setup"); o filtro usa o slug do menu. Sem categoria correspondente no menu,
+ * cai numa busca pelo nome (nunca num link que ignora o filtro).
+ */
+export function categoryHrefFor(categoryName: string, categories: readonly CategoryRef[]): string {
+  const key = categoryName.normalize("NFC").trim().toLocaleLowerCase("pt-BR");
+  const match = categories.find(
+    (c) => c.name.normalize("NFC").trim().toLocaleLowerCase("pt-BR") === key || c.slug === key,
+  );
+  if (match) return catalogHref({ ...EMPTY_FILTERS, category: match.slug });
+  const query = sanitizeSearchTerm(categoryName.replace(/&/g, " "));
+  return query ? catalogHref({ ...EMPTY_FILTERS, query }) : "/loja/produtos";
+}
+
+/** Havia termo de busca na URL, mas nada sobrou depois de sanear (ex.: "((" ou "%%"). */
+export function isRejectedQuery(raw: string | null | undefined): boolean {
+  return typeof raw === "string" && raw.trim() !== "" && sanitizeSearchTerm(raw) === null;
+}
+
 export function categoryName(slug: string, categories: readonly CategoryRef[]): string {
   return categories.find((c) => c.slug === slug)?.name ?? slug.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 }

@@ -161,3 +161,28 @@ test("contagem e paginação", () => {
   assert.equal(paginate(parseCatalogFilters({ pagina: "9" }), 30).page, 2);
   assert.equal(paginate(EMPTY_FILTERS, 0).rangeLabel, "Nenhum produto");
 });
+
+test("link da categoria da PDP usa o slug do menu; sem menu, busca pelo nome", async () => {
+  const { categoryHrefFor } = await import("../../src/lib/commerce/catalog-filters.ts");
+  assert.equal(categoryHrefFor("Tecnologia & Setup", CATS), "/loja/produtos?categoria=tecnologia");
+  assert.equal(categoryHrefFor("tecnologia & setup", CATS), "/loja/produtos?categoria=tecnologia");
+  assert.equal(categoryHrefFor("Áudio & Vídeo", CATS), "/loja/produtos?q=%C3%81udio+V%C3%ADdeo");
+  assert.equal(categoryHrefFor("&&", CATS), "/loja/produtos");
+});
+
+test("busca que some no saneamento é 'sem resultado', não 'sem busca'", async () => {
+  const { isRejectedQuery } = await import("../../src/lib/commerce/catalog-filters.ts");
+  assert.equal(isRejectedQuery("(("), true);
+  assert.equal(isRejectedQuery("%%"), true);
+  assert.equal(isRejectedQuery("mouse"), false);
+  assert.equal(isRejectedQuery("   "), false);
+  assert.equal(isRejectedQuery(null), false);
+});
+
+test("repositório só interpola busca e categoria já saneadas no filtro PostgREST", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../src/lib/store/repository.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /\$\{options\.(search|category)\}/);
+  assert.match(src, /const search = sanitizeSearchTerm\(options\.search\)/);
+  assert.match(src, /const category = sanitizeSearchTerm\(options\.category\)/);
+});

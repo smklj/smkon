@@ -156,6 +156,19 @@ for (const [tag, viewport] of [["1440", { width: 1440, height: 900 }], ["390", {
     await page.close();
   }
 
+  // Página além do fim vai para a última que existe; busca vazia após saneamento não mostra tudo.
+  {
+    const { page, errors } = await open(ctx, `${DEMO}/loja/produtos?tipo=fisico&pagina=7`);
+    check(!/pagina=7/.test(page.url()) && (await page.locator(".pcard").count()) > 0, `${tag} página fora do intervalo redireciona (${page.url().split("?")[1]})`);
+    await page.goto(`${DEMO}/loja/produtos?q=((`, { waitUntil: "networkidle" });
+    check((await page.locator(".pcard").count()) === 0 && /Nada encontrado para essa busca/.test(await page.locator("body").innerText()), `${tag} busca "((" não lista tudo`);
+    await page.goto(`${DEMO}/loja/produtos/teclado-mecanico-smkon-apex-75-wireless`, { waitUntil: "networkidle" });
+    const crumb = await page.locator(".pdp-breadcrumb a", { hasText: "Tecnologia & Setup" }).getAttribute("href");
+    check(crumb === "/loja/produtos?categoria=tecnologia", `${tag} trilha da PDP filtra pela categoria (${crumb})`);
+    check(errors.length === 0, `${tag} redirecionamento e busca sem erro de console (${errors.join(" | ")})`);
+    await page.close();
+  }
+
   // Sem banco e sem demo: estado honesto, sem card.
   {
     const { page } = await open(ctx, `${BARE}/loja/produtos`);
