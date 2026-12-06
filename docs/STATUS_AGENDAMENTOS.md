@@ -22,8 +22,27 @@ Trabalho anterior **não retomado** sem autorização do owner: PRs abertos #137
 | 3 — Content Studio | :07 | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
 | 1 — Loja Virtual | :27 | `feature/store-*` | `feat(store):` / `fix(store):` |
 | 2 — Painel de Controle | :47 | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
+| 4 — Integrador | :57 | `fix/integracao-*`, `chore/integrador-status` | `fix(integracao):` / `chore(integrador):` |
 
 Escalonados 20 min para não disputarem o mesmo `main`. Com rodadas a cada hora, **uma rodada pode começar enquanto a anterior da mesma frente ainda está aberta**: antes de criar branch, confira se já existe `feature/<frente>-*` com commit há menos de 90 min e, se existir, continue nela (sem force-push) em vez de abrir outra; nunca abra dois PRs para o mesmo marco.
+
+## Plano v2 (05/12/2026, aprovado pelo owner)
+O owner considerou o Content Studio ainda amador e aprovou ampliar as quatro frentes. Os prompts dos agendamentos têm o plano completo; resumo:
+
+**Agendamento 4 — Integrador (novo).** Revisa cada PR das frentes (veredito "✅ Pode entrar" / "❌ Não entra"), corrige o que é pequeno, mantém a `main` verde (prioridade atual: Playwright quebrado no login QA), mantém a fila de merge no topo deste arquivo, confere os contratos entre frentes e manda ao owner um resumo diário às 07:57. Nunca faz merge.
+
+**Integração entre frentes (ADR-008).** Produto → Conteúdo → Aprovação → Venda → Métrica:
+- Studio ↔ Loja: "Criar criativo" a partir do produto (fotos, nome, preço com evidência ≤ 7 dias, fundo removido, formatos sociais, marca travada).
+- Loja → Painel: eventos de funil `view_item`, `add_to_cart`, `begin_checkout`, `purchase` em `src/lib/analytics`, com UTMs da visita persistidas até o pedido.
+- Conteúdo → Venda: UTM em cada peça (`utm_content` = id da peça) e atribuição no Painel, separando venda própria, afiliados e mídia.
+
+**Loja (novos marcos):** L4 inclui entrega automática do produto digital; L5 funil + UTMs + consentimento LGPD; L6 SEO + orçamento de performance no CI (LCP < 2,5 s, CLS < 0,1 na PDP mobile); L7 carrinho abandonado; depois busca, área do cliente e camadas de integração.
+
+**Painel (novos marcos):** A2 papéis (dono, editor, atendente, financeiro) + auditoria; A5 funil e atribuição; A6 financeiro por estado de receita e canal, com conciliação; A7 alertas (estoque, pagamento, webhook, integração).
+
+**Content Studio PRO (substitui M1–M5 anteriores):** M1 compositor WebGL2 (blend modes em shader, luz linear, sRGB/P3, tiles até 8K, OffscreenCanvas) · M2 workspace profissional (paleta de comandos, painéis, atalhos personalizáveis, autosave e versões) · M3 camadas/máscaras/clipping/estilos/objetos inteligentes · M4 seleções + selecionar objeto/remover fundo com refinamento de borda · M5 retoque (motor de pincel com pressão, carimbo, recuperação, preenchimento sensível ao conteúdo, liquefazer) · M6 cor com histograma, curvas, HSL, LUT .cube · M7 caneta Bézier, booleanas e tipografia OpenType · M8 timeline multipista com proxies, ripple/roll/slip, keyframes com curvas · M9 efeitos de vídeo, chroma key, máscaras animadas · M10 áudio (waveform, ducking) e legendas palavra a palavra estilo CapCut · M11 exportação MP4/WebM/AVIF até 4K/60 fps em Worker · M12 kit de marca, templates e geração em lote. Padrão em todo marco: desempenho medido no PR, testes de imagem dourada, Chrome/Edge/Safari/Firefox, nenhuma ferramenta pela metade.
+
+**Ritmo:** 4 agendamentos de hora em hora. Se rodadas começarem a falhar por limite de uso, o Integrador registra aqui e a recomendação é passar as frentes para a cada 2 h, mantendo o Integrador.
 
 ## Boot sequence (obrigatório em toda rodada)
 1. Ler este arquivo e `docs/ARCHITECTURE_DECISIONS.md`.
