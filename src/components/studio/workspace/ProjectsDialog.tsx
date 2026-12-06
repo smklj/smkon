@@ -2,12 +2,23 @@
 
 /**
  * Projetos do editor: criar a partir de um formato social ou template oficial, abrir um
- * projeto salvo neste navegador, importar/baixar o JSON canônico do documento.
+ * projeto salvo neste navegador ou na nuvem do workspace (M2.2), importar/baixar o JSON
+ * canônico do documento.
  */
 import { useEffect, useRef, useState } from "react";
+import type { CloudProjectMeta } from "@/lib/studio/cloud/types";
 import { sourceOptions, type SourceOption } from "@/lib/studio/workspace/sources";
 import type { ProjectSummary } from "@/lib/studio/workspace/storage";
 import { formatVersionTime } from "@/lib/studio/workspace/versions";
+
+/** Ligação com a nuvem do workspace (ausente = editor sem sessão, só navegador). */
+export type ProjectsCloud = {
+  organizationId: string;
+  load: () => Promise<CloudProjectMeta[]>;
+  onOpen: (project: CloudProjectMeta) => void;
+  canArchive: (project: CloudProjectMeta) => boolean;
+  onArchive: (id: string) => Promise<void>;
+};
 
 type Props = {
   currentId: string | null;
@@ -17,10 +28,88 @@ type Props = {
   onDelete: (id: string) => Promise<void>;
   onImport: (file: File) => void;
   onClose: () => void;
+  cloud?: ProjectsCloud | null;
 };
 
-export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete, onImport, onClose }: Props) {
-  const [tab, setTab] = useState<"novo" | "recentes">("novo");
+function cloudBadge(project: ProjectSummary, organizationId: string | null): { text: string; tone: string } {
+  if (!organizationId || project.cloudVersion === null) return { text: "só neste navegador", tone: "neutro" };
+  if (project.cloudOrganizationId !== organizationId) return { text: "de outro workspace", tone: "neutro" };
+  return project.cloudPending ? { text: "na fila da nuvem", tone: "andamento" } : { text: `na nuvem · v${project.cloudVersion}`, tone: "ok" };
+}
+
+function CloudList({ cloud, currentId }: { cloud: ProjectsCloud; currentId: string | null }) {
+  const [projects, setProjects] = useState<CloudProjectMeta[] | null>(null);
+  const [error, setError] = useState("");
+  const [confirmArchive, setConfirmArchive] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    cloud
+      .load()
+      .then((list) => alive && setProjects(list))
+      .catch((reason: unknown) => alive && setError(reason instanceof Error ? reason.message : String(reason)));
+    return () => {
+      alive = false;
+    };
+  }, [cloud]);
+  return (
+    <div className="ws-projects-body" role="tabpanel">
+      {error ? <p className="feedback feedback-error" role="alert">{error}</p> : null}
+      {!projects && !error ? <p className="muted">Lendo os projetos da nuvem…</p> : null}
+      {projects && !projects.length ? <p className="muted">Nenhum projeto na nuvem deste workspace ainda. Projetos abertos no editor sobem sozinhos.</p> : null}
+      {projects?.length ? (
+        <ul className="ws-project-list">
+          {projects.map((project) => (
+            <li key={project.id} className={project.id === currentId ? "current" : undefined}>
+              <button type="button" className="ws-project-open" onClick={() => cloud.onOpen(project)} disabled={project.id === currentId}>
+                <strong>{project.name}</strong>
+                <span>
+                  {project.width}×{project.height} · v{project.version} · editado {formatVersionTime(Date.parse(project.updatedAt))}
+                  {project.updatedByMe ? " por você" : " por outro membro"}
+                  {project.id === currentId ? " · aberto" : ""}
+                </span>
+              </button>
+              {project.id !== currentId && cloud.canArchive(project) ? (
+                confirmArchive === project.id ? (
+                  <span className="ws-confirm">
+                    Arquivar para todos?
+                    <button
+                      type="button"
+                      className="ws-btn ws-btn-danger"
+                      onClick={() => {
+                        void cloud
+                          .onArchive(project.id)
+                          .then(() => {
+                            setConfirmArchive(null);
+                            setProjects((list) => list?.filter((item) => item.id !== project.id) ?? null);
+                          })
+                          .catch((reason: unknown) => {
+                            setConfirmArchive(null);
+                            setError(`Não foi possível arquivar: ${reason instanceof Error ? reason.message : String(reason)}`);
+                          });
+                      }}
+                    >
+                      Arquivar
+                    </button>
+                    <button type="button" className="ws-btn ws-btn-ghost" onClick={() => setConfirmArchive(null)}>
+                      Cancelar
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" className="ws-btn ws-btn-ghost" onClick={() => setConfirmArchive(project.id)} aria-label={`Arquivar ${project.name} na nuvem`}>
+                    Arquivar
+                  </button>
+                )
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete, onImport, onClose, cloud = null }: Props) {
+  const [tab, setTab] = useState<"novo" | "recentes" | "nuvem">("novo");
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -55,6 +144,11 @@ export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete
             <button type="button" role="tab" aria-selected={tab === "recentes"} onClick={() => setTab("recentes")}>
               Neste navegador
             </button>
+            {cloud ? (
+              <button type="button" role="tab" aria-selected={tab === "nuvem"} onClick={() => setTab("nuvem")}>
+                Na nuvem
+              </button>
+            ) : null}
           </div>
           <button type="button" className="ws-btn" onClick={onClose}>
             Fechar
@@ -95,6 +189,8 @@ export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete
               </label>
             </section>
           </div>
+        ) : tab === "nuvem" && cloud ? (
+          <CloudList cloud={cloud} currentId={currentId} />
         ) : (
           <div className="ws-projects-body" role="tabpanel">
             {error ? <p className="feedback feedback-error" role="alert">{error}</p> : null}
@@ -110,11 +206,16 @@ export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete
                         {project.width}×{project.height} · editado {formatVersionTime(project.updatedAt)}
                         {project.id === currentId ? " · aberto" : ""}
                       </span>
+                      <span className={`ws-badge ws-badge-${cloudBadge(project, cloud?.organizationId ?? null).tone}`}>{cloudBadge(project, cloud?.organizationId ?? null).text}</span>
                     </button>
                     {project.id !== currentId ? (
                       confirmDelete === project.id ? (
                         <span className="ws-confirm">
-                          Apagar com as versões?
+                          {project.cloudVersion === null
+                            ? "Apagar com as versões?"
+                            : project.cloudPending
+                              ? "Apagar daqui? O que não subiu se perde."
+                              : "Apagar deste navegador? (na nuvem continua)"}
                           <button
                             type="button"
                             className="ws-btn ws-btn-danger"

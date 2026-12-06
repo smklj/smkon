@@ -41,6 +41,7 @@
   justify-content: space-between;
   gap: 10px;
   min-height: 44px;
+  min-width: 0;
   padding: 6px 10px;
   border-bottom: 1px solid var(--ws-line);
   background: var(--ws-panel);
@@ -462,13 +463,63 @@
 .ws-project-list li.current .ws-project-open { border-color: rgba(76, 157, 255, 0.5); cursor: default; }
 .ws-confirm { display: inline-flex; align-items: center; gap: 6px; color: var(--ws-text-2); white-space: nowrap; }
 
+/* ---- nuvem (M2.2): indicador, selos e conflito ------------------------------------------ */
+.ws-cloud { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ws-text-2); font: inherit; white-space: nowrap; }
+.ws-cloud-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.ws-cloud-ok .ws-cloud-dot { background: var(--ok); }
+.ws-cloud-andamento .ws-cloud-dot { background: var(--ws-accent); animation: ws-pulse 1.2s ease-in-out infinite; }
+.ws-cloud-alerta { color: var(--warn); }
+.ws-cloud-erro { color: #ff9b9b; border-color: rgba(255, 107, 107, 0.35); background: rgba(255, 107, 107, 0.08); }
+.ws-cloud-action { cursor: pointer; }
+.ws-cloud-action:hover { border-color: rgba(255, 107, 107, 0.7); }
+.ws-cloud-action:focus-visible { outline: none; box-shadow: var(--focus); }
+.ws-cloud-cta { color: var(--ws-text); font-weight: 600; }
+@keyframes ws-pulse { 50% { opacity: 0.35; } }
+
+.ws-badge { justify-self: start; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--ws-line-2); color: var(--ws-text-2); font-size: 10.5px; }
+.ws-project-open .ws-badge { color: var(--ws-text-2); }
+.ws-badge-ok { border-color: rgba(61, 220, 151, 0.35); color: var(--ok) !important; }
+.ws-badge-andamento { border-color: rgba(76, 157, 255, 0.4); color: var(--ws-accent) !important; }
+
+.ws-conflict-shield { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.12); }
+.ws-conflict {
+  position: fixed;
+  z-index: 61;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  border-radius: 12px;
+  background: #1a1a1a;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  animation: fade-in var(--dur-2) var(--ease-out);
+}
+.ws-conflict h2 { margin: 0; font: 600 15px/1.2 var(--font-display-stack); }
+.ws-conflict p { margin: 0; color: var(--ws-text-2); font-size: 12px; line-height: 1.45; }
+.ws-conflict-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ws-conflict-compare button { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--ws-line-2); border-radius: var(--radius-sm); background: var(--ws-panel); color: var(--ws-text); text-align: left; cursor: pointer; }
+.ws-conflict-compare button span { color: var(--ws-text-2); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-conflict-compare button[aria-checked="true"] { border-color: var(--ws-accent); box-shadow: inset 0 0 0 1px var(--ws-accent); }
+.ws-conflict-compare button:focus-visible { outline: none; box-shadow: var(--focus); }
+.ws-conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-conflict-note { font-size: 11px !important; }
+/* Em tela estreita o indicador vira só o ponto colorido (o texto continua para leitor de tela e no título). */
+.ws-compact .ws-cloud { padding: 0 6px; }
+.ws-compact .ws-cloud-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.ws-compact .ws-cloud-dot { width: 8px; height: 8px; }
+.ws-compact .ws-conflict { bottom: 12px; }
+
 /* ---- telas estreitas (≤ 760 px): ferramentas embaixo do palco e painéis em folha ---------- */
 .ws-compact .ws-main { grid-template-columns: minmax(0, 1fr); }
 .ws-compact .ws-stage { grid-template-rows: minmax(0, 1fr) auto; }
 .ws-tools-compact { flex-direction: row; justify-content: center; border-right: 0; border-top: 1px solid var(--ws-line); padding: 4px; }
 .ws-tools-compact .ws-tool { width: 44px; height: 40px; }
 .ws-compact .ws-topbar { gap: 6px; }
-.ws-compact .ws-project-name { width: 130px; }
+.ws-compact .ws-project-name { width: 112px; }
 .ws-compact .ws-save, .ws-compact .ws-btn kbd, .ws-compact .ws-hide-compact { display: none; }
 .ws-compact .ws-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 .ws-compact .ws-toast-region { top: 56px; bottom: auto; }
@@ -482,5 +533,5 @@
 .ws-sheet-tabs button[aria-pressed="true"] { color: var(--ws-text); box-shadow: inset 0 2px 0 var(--ws-accent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .ws-twisty, .ws-toast, .ws-palette, .ws-dialog { transition: none; animation: none; }
+  .ws-twisty, .ws-toast, .ws-palette, .ws-dialog, .ws-conflict, .ws-cloud-dot { transition: none; animation: none; }
 }

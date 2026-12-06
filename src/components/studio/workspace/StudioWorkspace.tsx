@@ -45,11 +45,14 @@ import { ACTIONS, buildKeymap, bindingsFor, eventCombo, formatCombo, sanitizeOve
 import { DEFAULT_DOCK, movePanel, PANEL_IDS, PANEL_TITLE, sanitizeDock, sidePanels, toggleCollapsed, type DockLayout, type DockSide, type PanelId } from "@/lib/studio/workspace/dock";
 import { documentFromSource, sourceLabel, sourceOptions } from "@/lib/studio/workspace/sources";
 import * as storage from "@/lib/studio/workspace/storage";
-import { AUTOSAVE_DELAY_MS, formatVersionTime, shouldAutoVersion, type VersionMeta } from "@/lib/studio/workspace/versions";
+import { AUTOSAVE_DELAY_MS, formatVersionTime, mergeVersions, shouldAutoVersion, type VersionMeta } from "@/lib/studio/workspace/versions";
+import { CloudSync, type SyncStatus } from "@/lib/studio/cloud/sync";
+import { canArchiveCloud, canWriteCloud, type CloudApi, type CloudProject, type CloudProjectMeta } from "@/lib/studio/cloud/types";
+import { CloudChip, ConflictPanel } from "./CloudParts";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { ShortcutsDialog } from "./ShortcutsDialog";
-import { ProjectsDialog } from "./ProjectsDialog";
+import { ProjectsDialog, type ProjectsCloud } from "./ProjectsDialog";
 import { WorkspaceOverlay, type OverlayHandle } from "./WorkspaceOverlay";
 import { WorkspaceRulers, type RulersHandle } from "./WorkspaceRulers";
 import { HistoryPanel, LayersPanel, nodeLabel, PropertiesPanel, VersionsPanel } from "./panels";
@@ -129,8 +132,11 @@ function isTyping(target: EventTarget | null): boolean {
 
 const validate = (doc: StudioDocument) => parseStudioDocument(doc);
 
-/** `canEditBrand`: owner/admin do workspace (camadas de marca e destravar posição), como no editor v1. */
-export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
+/**
+ * `canEditBrand`: owner/admin do workspace (camadas de marca e destravar posição), como no editor v1.
+ * `cloud`: nuvem do workspace (M2.2). Sem ela (sem sessão), o editor fica só no navegador.
+ */
+export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: boolean; cloud?: CloudApi | null }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -148,6 +154,11 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedRef = useRef<{ doc: StudioDocument | null; guides: Guide[] | null; name: string | null }>({ doc: null, guides: null, name: null });
   const versionClock = useRef<{ lastAt: number | null; changed: boolean }>({ lastAt: null, changed: false });
+  const syncRef = useRef<CloudSync | null>(null);
+  const applyRemoteRef = useRef<(id: string, remote: CloudProject) => void>(() => undefined);
+  const versionsTicket = useRef(0);
+  const refreshVersionsRef = useRef<(id: string) => Promise<void>>(async () => undefined);
+  const cloudWrite = cloud ? canWriteCloud(cloud.session.role) : false;
 
   const [status, setStatus] = useState<"iniciando" | "pronto" | "erro">("iniciando");
   const [fatal, setFatal] = useState("");
@@ -177,6 +188,9 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
   const [save, setSave] = useState<SaveState>({ state: "ocioso" });
   const [versions, setVersions] = useState<VersionMeta[] | null>(null);
   const [versionBusy, setVersionBusy] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<SyncStatus | null>(null);
+  const [pendingUids, setPendingUids] = useState<ReadonlySet<string>>(() => new Set());
+  const [compare, setCompare] = useState<{ showing: "minha" | "nuvem"; busy: boolean; error: string }>({ showing: "minha", busy: false, error: "" });
   const [live, setLive] = useState<{ fps: number; mode: string } | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   const [zoomText, setZoomText] = useState<string | null>(null);
@@ -187,10 +201,21 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
   const [isolated] = useState(() => window.crossOriginIsolated === true);
 
   const doc = history?.doc ?? null;
+  const conflict = cloudStatus?.state === "conflito" ? cloudStatus.remote : null;
+  const remoteDoc = useMemo(() => {
+    if (!conflict) return null;
+    try {
+      return parseStudioJson(conflict.document);
+    } catch {
+      return null;
+    }
+  }, [conflict]);
+  // Comparando no conflito: o canvas mostra a versão escolhida (só leitura).
+  const shownDoc = conflict && compare.showing === "nuvem" && remoteDoc ? remoteDoc : doc;
   const nodes = useMemo(() => (doc ? (doc.pages[pageIndex]?.nodes ?? []) : []), [doc, pageIndex]);
   const selected = useMemo(() => (selectedId ? findNode(nodes, selectedId) : null), [nodes, selectedId]);
   const keymap = useMemo(() => buildKeymap(overrides), [overrides]);
-  const docSize = useMemo<Size>(() => ({ width: doc?.width ?? 1, height: doc?.height ?? 1 }), [doc?.width, doc?.height]);
+  const docSize = useMemo<Size>(() => ({ width: shownDoc?.width ?? 1, height: shownDoc?.height ?? 1 }), [shownDoc?.width, shownDoc?.height]);
   const docSizeRef = useRef(docSize);
   // Valores mais recentes para os manipuladores de evento (atualizados antes da pintura).
   useLayoutEffect(() => {
@@ -257,8 +282,8 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (doc && status === "pronto") engineRef.current?.setDocument(doc, pageIndex);
-  }, [doc, pageIndex, status]);
+    if (shownDoc && status === "pronto") engineRef.current?.setDocument(shownDoc, Math.min(pageIndex, shownDoc.pages.length - 1));
+  }, [shownDoc, pageIndex, status]);
 
   useLayoutEffect(() => {
     const engine = engineRef.current;
@@ -325,18 +350,69 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
   // ---- projeto, autosave e versões ----------------------------------------------------------
 
   const refreshVersions = useCallback(async (projectId: string) => {
+    // Listas chegam fora de ordem (rede): só a pedida por último é aplicada.
+    const ticket = ++versionsTicket.current;
     try {
-      const list = await storage.listVersions(projectId);
+      const [local, pending, remote] = await Promise.all([
+        storage.listVersions(projectId),
+        cloud ? storage.pendingVersionUids(projectId) : Promise.resolve(new Set<string>()),
+        cloud ? cloud.listVersions(projectId).catch(() => null) : Promise.resolve(null),
+      ]);
       // O usuário pode ter trocado de projeto enquanto a lista chegava.
-      if (projectIdRef.current !== projectId) return;
-      setVersions(list);
-      versionClock.current.lastAt = list[0]?.savedAt ?? null;
+      if (projectIdRef.current !== projectId || ticket !== versionsTicket.current) return;
+      const fromCloud: VersionMeta[] = remote?.ok
+        ? remote.versions.map((item) => ({ uid: item.id, savedAt: Date.parse(item.createdAt), kind: item.kind, label: item.label, bytes: item.bytes, local: false, cloud: true }))
+        : [];
+      const merged = mergeVersions(local, fromCloud);
+      setVersions(merged);
+      setPendingUids(pending);
+      versionClock.current.lastAt = local[0]?.savedAt ?? null;
     } catch (error) {
       if (projectIdRef.current !== projectId) return;
       setVersions([]);
       say(`Versões indisponíveis: ${error instanceof Error ? error.message : String(error)}`, "erro");
     }
-  }, [say]);
+  }, [say, cloud]);
+  refreshVersionsRef.current = refreshVersions;
+
+  // ---- nuvem (M2.2) ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    if (!cloud) return;
+    const sync = new CloudSync({
+      api: cloud,
+      store: storage.syncStore,
+      organizationId: cloud.session.organizationId,
+      canWrite: canWriteCloud(cloud.session.role),
+      now: Date.now,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      isOnline: () => navigator.onLine !== false,
+      onStatus: (id, next) => {
+        if (projectIdRef.current === id) setCloudStatus(next);
+      },
+      onRemoteNewer: (id, remote) => applyRemoteRef.current(id, remote),
+      // Versões que estavam na fila subiram: atualiza as marcas do painel.
+      onVersionsUploaded: (id) => {
+        if (projectIdRef.current === id) void refreshVersionsRef.current(id);
+      },
+    });
+    syncRef.current = sync;
+    const onOnline = () => void sync.resumeAll();
+    const onOffline = () => {
+      const id = projectIdRef.current;
+      if (id) sync.request(id, true);
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    void sync.resumeAll();
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      sync.dispose();
+      syncRef.current = null;
+    };
+  }, [cloud]);
 
   const openProject = useCallback(
     (next: { id: string; name: string; doc: StudioDocument; guides: Guide[]; createdAt?: number }, saved: boolean) => {
@@ -353,7 +429,16 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
       versionClock.current = { lastAt: null, changed: false };
       projectIdRef.current = next.id;
       writeLocal(LOCAL.last, next.id);
+      setCloudStatus(null);
+      setCompare({ showing: "minha", busy: false, error: "" });
       void refreshVersions(next.id);
+      const sync = syncRef.current;
+      if (sync && saved) {
+        // Nuvem mais nova sem nada pendente aqui: aplica; pendente: envia; nunca enviado: sobe agora.
+        void sync.checkRemote(next.id).then(() => {
+          if (projectIdRef.current === next.id && !sync.status(next.id)) sync.request(next.id, true);
+        });
+      }
     },
     [refreshVersions],
   );
@@ -364,12 +449,12 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
         const created = documentFromSource(sourceId);
         openProject({ id: crypto.randomUUID(), name: sourceLabel(sourceId), doc: created, guides: [] }, false);
         setProjectsOpen(false);
-        say(`Projeto novo: ${sourceLabel(sourceId)}. Salvo automaticamente neste navegador.`);
+        say(`Projeto novo: ${sourceLabel(sourceId)}. Salvo automaticamente neste navegador${cloudWrite ? " e na nuvem do workspace" : ""}.`);
       } catch (error) {
         say(error instanceof Error ? error.message : String(error), "erro");
       }
     },
-    [openProject, say],
+    [openProject, say, cloudWrite],
   );
 
   // Abre o último projeto deste navegador ou cria um a partir do primeiro post oficial.
@@ -414,8 +499,9 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
       const result = await storage.saveProject({ id: project.id, name: project.name, doc: snapshot.doc, guides: snapshot.guides, createdAt: project.createdAt });
       savedRef.current = snapshot;
       setSave({ state: "salvo", at: result.updatedAt, ms: performance.now() - started, bytes: result.bytes });
+      syncRef.current?.request(project.id);
       if (shouldAutoVersion(versionClock.current.lastAt, Date.now(), versionClock.current.changed)) {
-        await storage.saveVersion(project.id, snapshot.doc, "auto", "Automática");
+        await storage.saveVersion(project.id, snapshot.doc, "auto", "Automática", { enqueue: cloudWrite });
         versionClock.current = { lastAt: Date.now(), changed: false };
         void refreshVersions(project.id);
       }
@@ -424,13 +510,20 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
       setSave({ state: "erro", message: error instanceof Error ? error.message : String(error) });
       return false;
     }
-  }, [project, guides, refreshVersions]);
+  }, [project, guides, refreshVersions, cloudWrite]);
 
   /** Antes de trocar de projeto: grava; se não conseguir, pede confirmação para não perder edições. */
   const leaveProject = useCallback(async (): Promise<boolean> => {
-    if (await flushSave()) return true;
-    return window.confirm("Não foi possível salvar este projeto neste navegador. Trocar mesmo assim e perder as últimas alterações?");
-  }, [flushSave]);
+    const saved = await flushSave();
+    if (!saved && !window.confirm("Não foi possível salvar este projeto neste navegador. Trocar mesmo assim e perder as últimas alterações?")) return false;
+    const sync = syncRef.current;
+    if (sync && project) {
+      // Sobe já o que ficou pendente (sem esperar: a fila do IndexedDB garante o envio depois).
+      void sync.flush(project.id);
+      sync.forget(project.id);
+    }
+    return true;
+  }, [flushSave, project]);
 
   useEffect(() => {
     if (!doc || !project) return;
@@ -443,7 +536,14 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
 
   useEffect(() => {
     const onHide = () => {
-      if (document.visibilityState === "hidden" && autosaveTimer.current) void flushSave();
+      const id = projectIdRef.current;
+      if (document.visibilityState === "hidden") {
+        const pending = autosaveTimer.current ? flushSave() : Promise.resolve(true);
+        void pending.then(() => (id ? syncRef.current?.flush(id) : undefined));
+      } else if (id) {
+        // Voltou para a aba: a nuvem pode ter versão nova (outra aba ou dispositivo).
+        void syncRef.current?.checkRemote(id);
+      }
     };
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("pagehide", onHide);
@@ -460,17 +560,18 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
       setVersionBusy(true);
       try {
         if (!(await flushSave())) throw new Error("o projeto não foi gravado neste navegador.");
-        await storage.saveVersion(project.id, h.doc, "manual", label);
+        await storage.saveVersion(project.id, h.doc, "manual", label, { enqueue: cloudWrite });
         versionClock.current = { lastAt: Date.now(), changed: false };
         await refreshVersions(project.id);
-        say(`Versão “${label}” salva neste navegador.`);
+        if (cloudWrite) syncRef.current?.request(project.id, true);
+        say(cloudWrite ? `Versão “${label}” salva neste navegador; sobe para a nuvem em seguida.` : `Versão “${label}” salva neste navegador.`);
       } catch (error) {
         say(`Não foi possível salvar a versão: ${error instanceof Error ? error.message : String(error)}`, "erro");
       } finally {
         setVersionBusy(false);
       }
     },
-    [project, flushSave, refreshVersions, say],
+    [project, flushSave, refreshVersions, say, cloudWrite],
   );
 
   // ---- comandos -----------------------------------------------------------------------------
@@ -619,8 +720,14 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
       if (!h || !project) return;
       setVersionBusy(true);
       try {
-        const restored = await storage.loadVersion(version.id);
-        await storage.saveVersion(project.id, h.doc, "restauracao", `Antes de restaurar “${version.label}”`);
+        let restored = version.local ? await storage.loadVersion(version.uid) : null;
+        if (!restored && cloud && version.cloud) {
+          const remote = await cloud.getVersion(version.uid);
+          if (!remote.ok) throw new Error(remote.message);
+          restored = parseStudioJson(remote.document);
+        }
+        if (!restored) throw new Error("Versão não encontrada (pode ter saído pela limpeza automática).");
+        await storage.saveVersion(project.id, h.doc, "restauracao", `Antes de restaurar “${version.label}”`, { enqueue: cloudWrite });
         if (replaceDocument(restored, `Restaurar versão “${version.label}”`)) say(`Versão de ${formatVersionTime(version.savedAt)} restaurada. Ctrl+Z desfaz.`);
         await refreshVersions(project.id);
       } catch (error) {
@@ -629,8 +736,139 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
         setVersionBusy(false);
       }
     },
-    [project, replaceDocument, refreshVersions, say],
+    [project, replaceDocument, refreshVersions, say, cloud, cloudWrite],
   );
+
+  // ---- nuvem: aplicar versão remota, conflito, abrir da nuvem --------------------------------
+
+  /**
+   * Troca o documento do projeto aberto pelo da nuvem, como um passo desfazível, e grava no
+   * IndexedDB já ligado à versão remota (sem reenviar o que veio de lá). As travas de marca
+   * não se aplicam aqui: a mudança foi feita (e conferida) por quem gravou na nuvem.
+   */
+  const adoptRemote = useCallback(
+    async (remote: CloudProject, label: string): Promise<boolean> => {
+      const h = historyRef.current;
+      const sync = syncRef.current;
+      if (!h || !cloud || !sync || projectIdRef.current !== remote.id) return false;
+      const remoteDocument = parseStudioJson(remote.document);
+      const saved = await storage.saveProject(
+        { id: remote.id, name: remote.name, doc: remoteDocument, guides: remote.guides },
+        { link: { organizationId: cloud.session.organizationId, version: remote.version, syncedAt: Date.now() } },
+      );
+      const next = execute(h, replaceDocumentCommand(h.doc, remoteDocument, label), { validate });
+      historyRef.current = next;
+      setHistory(next);
+      setGuides(remote.guides);
+      setProject((current) => (current && current.id === remote.id ? { ...current, name: remote.name } : current));
+      savedRef.current = { doc: next.doc, guides: remote.guides, name: remote.name };
+      if (selectedId && !findNode(next.doc.pages[pageIndex]?.nodes ?? [], selectedId)) setSelectedId(null);
+      if (pageIndex >= next.doc.pages.length) setPageIndex(0);
+      fitNext.current = h.doc.width !== next.doc.width || h.doc.height !== next.doc.height;
+      await sync.adoptRemote(remote.id, remote, saved.rev);
+      return true;
+    },
+    [cloud, selectedId, pageIndex],
+  );
+
+  applyRemoteRef.current = (id, remote) => {
+    const h = historyRef.current;
+    if (!h || projectIdRef.current !== id) return;
+    // Edição local ainda não gravada: não sobrescreve; o envio dela vai revelar o conflito.
+    if (savedRef.current.doc !== h.doc || autosaveTimer.current) {
+      syncRef.current?.request(id, true);
+      return;
+    }
+    void adoptRemote(remote, `Atualizado da nuvem (v${remote.version})`)
+      .then((ok) => {
+        if (ok) say(`Projeto atualizado com a versão ${remote.version} da nuvem${remote.updatedByMe ? " (salva em outra aba ou dispositivo)" : " (outro membro)"}. Ctrl+Z volta.`);
+      })
+      .catch((error: unknown) => say(`Não foi possível aplicar a versão da nuvem: ${error instanceof Error ? error.message : String(error)}`, "erro"));
+  };
+
+  const resolveConflict = useCallback(
+    async (choice: "minha" | "nuvem" | "duas") => {
+      const h = historyRef.current;
+      const sync = syncRef.current;
+      if (!h || !project || !sync || !conflict) return;
+      setCompare((current) => ({ ...current, busy: true, error: "" }));
+      try {
+        if (!(await flushSave())) throw new Error("o projeto não foi gravado neste navegador.");
+        const when = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        if (choice === "minha") {
+          await sync.keepMine(project.id, conflict, crypto.randomUUID(), `Da nuvem v${conflict.version}, substituída às ${when}`);
+          say(`Mantida a sua versão. A da nuvem (v${conflict.version}) ficou no histórico de versões.`);
+        } else if (choice === "nuvem") {
+          await storage.saveVersion(project.id, h.doc, "conflito", `Minha, substituída pela nuvem às ${when}`, { enqueue: cloudWrite });
+          await adoptRemote(conflict, `Usar a versão da nuvem (v${conflict.version})`);
+          say(`Aberta a versão ${conflict.version} da nuvem. A sua ficou no histórico de versões (e Ctrl+Z volta).`);
+        } else {
+          const copyId = crypto.randomUUID();
+          const copyName = `${project.name.slice(0, 64)} (minha cópia)`;
+          await storage.saveProject({ id: copyId, name: copyName, doc: h.doc, guides });
+          sync.request(copyId, true);
+          await adoptRemote(conflict, `Usar a versão da nuvem (v${conflict.version})`);
+          say(`A sua versão virou o projeto “${copyName}” (em Projetos); este agora tem a versão ${conflict.version} da nuvem.`);
+        }
+        setCompare({ showing: "minha", busy: false, error: "" });
+        void refreshVersions(project.id);
+      } catch (error) {
+        setCompare((current) => ({ ...current, busy: false, error: `Não foi possível resolver: ${error instanceof Error ? error.message : String(error)}` }));
+      }
+    },
+    [project, conflict, flushSave, adoptRemote, guides, cloudWrite, refreshVersions, say],
+  );
+
+  const openCloudProject = useCallback(
+    async (meta: CloudProjectMeta) => {
+      if (!cloud) return;
+      try {
+        if (!(await leaveProject())) return;
+        const local = await storage.loadProject(meta.id);
+        if (local && local.cloudOrganizationId === cloud.session.organizationId) {
+          // Já está neste navegador: abre a cópia local; a checagem traz a versão nova (ou o conflito).
+          openProject(local, true);
+          setProjectsOpen(false);
+          return;
+        }
+        const result = await cloud.get(meta.id);
+        if (!result.ok) throw new Error(result.message);
+        if (!result.project) throw new Error("Projeto não encontrado na nuvem.");
+        const remoteDocument = parseStudioJson(result.project.document);
+        if (local) await storage.saveVersion(meta.id, local.doc, "conflito", "Cópia deste navegador antes de abrir da nuvem");
+        await storage.saveProject(
+          { id: meta.id, name: result.project.name, doc: remoteDocument, guides: result.project.guides },
+          { link: { organizationId: cloud.session.organizationId, version: result.project.version, syncedAt: Date.now() } },
+        );
+        const stored = await storage.loadProject(meta.id);
+        if (!stored) throw new Error("Não foi possível gravar o projeto neste navegador.");
+        openProject(stored, true);
+        setProjectsOpen(false);
+        say(`“${stored.name}” aberto da nuvem (v${result.project.version}).`);
+      } catch (error) {
+        say(`Não foi possível abrir da nuvem: ${error instanceof Error ? error.message : String(error)}`, "erro");
+      }
+    },
+    [cloud, leaveProject, openProject, say],
+  );
+
+  const projectsCloud = useMemo<ProjectsCloud | null>(() => {
+    if (!cloud) return null;
+    return {
+      organizationId: cloud.session.organizationId,
+      load: async () => {
+        const result = await cloud.list();
+        if (!result.ok) throw new Error(result.message);
+        return result.projects;
+      },
+      onOpen: (meta) => void openCloudProject(meta),
+      canArchive: (meta) => canArchiveCloud(cloud.session.role, meta.createdByMe),
+      onArchive: async (id) => {
+        const result = await cloud.archive(id);
+        if (!result.ok) throw new Error(result.message);
+      },
+    };
+  }, [cloud, openCloudProject]);
 
   const exportPng = useCallback(
     async (scale: number) => {
@@ -774,7 +1012,7 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
   // Teclado global do workspace.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (paletteOpen || shortcutsOpen || projectsOpen || menu || event.defaultPrevented) return;
+      if (paletteOpen || shortcutsOpen || projectsOpen || menu || conflict || event.defaultPrevented) return;
       if (isTyping(event.target) || (event.target as HTMLElement | null)?.closest?.("[role='menu'], [role='dialog']")) return;
       // Atalho no meio de um arrasto gravaria a posição por cima do passo desfeito.
       if (gestureRef.current && event.key !== " ") return;
@@ -830,7 +1068,7 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [paletteOpen, shortcutsOpen, projectsOpen, menu, selectedId, pageIndex, keymap, isMac, runAction, actionEnabled, patchNode, say]);
+  }, [paletteOpen, shortcutsOpen, projectsOpen, menu, conflict, selectedId, pageIndex, keymap, isMac, runAction, actionEnabled, patchNode, say]);
 
   // ---- roda, pinça e gestos -----------------------------------------------------------------
 
@@ -1279,7 +1517,7 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
       case "propriedades":
         return <PropertiesPanel doc={doc} node={selected} canEditBrand={canEditBrand} error={propError} onPatch={onPropPatch} workspace={workspaceInfo} onToggle={onToggleDisplay} onClearGuides={onClearGuides} />;
       case "versoes":
-        return <VersionsPanel versions={versions} busy={versionBusy} onSave={onSaveVersion} onRestore={onRestore} />;
+        return <VersionsPanel versions={versions} busy={versionBusy} onSave={onSaveVersion} onRestore={onRestore} pending={pendingUids} cloudOn={Boolean(cloud)} />;
     }
   }
 
@@ -1377,7 +1615,7 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
           {project ? (
             <input
               className="ws-project-name"
-              key={project.id}
+              key={`${project.id}:${project.name}`}
               defaultValue={project.name}
               aria-label="Nome do projeto"
               maxLength={80}
@@ -1391,6 +1629,13 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
           <span className={`ws-save ws-save-${save.state}`} role="status" title={save.state === "erro" ? save.message : save.ms ? `Gravado em ${save.ms.toFixed(0)} ms · ${formatBytes(save.bytes ?? 0)}` : undefined}>
             {saveLabel}
           </span>
+          {cloud && project ? (
+            <CloudChip
+              status={cloudStatus}
+              onRetry={() => void syncRef.current?.retry(project.id)}
+              onResolve={() => document.querySelector<HTMLElement>(".ws-conflict [role='radio']")?.focus()}
+            />
+          ) : null}
         </div>
         <div className="ws-topbar-group">
           <button type="button" className="ws-icon-btn" onClick={() => stepHistory("undo")} disabled={!history || !canUndo(history)} aria-label={`Desfazer (${hint("edit.undo") ?? ""})`} title={`Desfazer · ${hint("edit.undo") ?? ""}`}>
@@ -1614,6 +1859,20 @@ export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
           onDelete={storage.deleteProject}
           onImport={(file) => void importJson(file)}
           onClose={() => setProjectsOpen(false)}
+          cloud={projectsCloud}
+        />
+      ) : null}
+      {conflict && project ? (
+        <ConflictPanel
+          remote={conflict}
+          mineName={project.name}
+          showing={compare.showing}
+          busy={compare.busy}
+          error={compare.error || (remoteDoc ? "" : "A versão da nuvem não abre nesta versão do editor; só dá para manter a sua.")}
+          onShow={(which) => setCompare((current) => ({ ...current, showing: which }))}
+          onKeepMine={() => void resolveConflict("minha")}
+          onUseCloud={() => void resolveConflict("nuvem")}
+          onKeepBoth={() => void resolveConflict("duas")}
         />
       ) : null}
     </div>

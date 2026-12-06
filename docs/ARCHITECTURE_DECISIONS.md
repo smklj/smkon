@@ -134,3 +134,20 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 - Persistência: IndexedDB (`smkon-studio`: `projects`, `versions`) com autosave e versões automáticas/manuais/de restauração. A nuvem (tabelas com RLS por organização) entra no M2.2 por migration em arquivo; aplicar remoto segue exigindo autorização do owner.
 
 **Verificar.** `npm run test:unit` (`tests/unit/studio-workspace.test.ts`) e `node tests/gpu/workspace.mjs` (23 verificações de interação num Chromium real).
+
+## ADR-011 — Nuvem do Editor PRO: local primeiro, espelho com versão otimista
+**Status:** Aceita (06/12/2026, Marco M2.2 do Studio PRO; decisão de rodada agendada, registrada no PR)
+
+**Contexto.** O M2 grava projetos e versões só no IndexedDB. O plano pede nuvem com histórico de versões, fila offline e conflito entre abas/dispositivos resolvido por versão, sem perder a resposta imediata do autosave local e sem serviço pago.
+
+**Decisão.**
+- O IndexedDB continua sendo a fonte imediata. Cada gravação local sobe `rev`; o vínculo com a nuvem guarda `version` (da nuvem) e `syncedRev`. Há o que enviar enquanto `rev ≠ syncedRev`: a fila sobrevive a recarga, offline e fechamento da aba sem estrutura extra.
+- Nuvem no Supabase (`studio_projects`, `studio_project_versions`, migration `20261206120000`), RLS de leitura por membro e **escrita só por funções security definer** que conferem papel (owner/admin/analyst), organização, versão otimista (`studio_version_conflict`), taxa e limites.
+- A Server Action revalida o documento inteiro (`parseStudioDocument`, texto canônico ≤ 256 KiB) e as travas de marca contra o documento que está na nuvem; organização e papel vêm da sessão.
+- Conflito nunca é mesclado automaticamente: o editor mostra as duas versões no canvas e o usuário escolhe; a que sai vira versão "conflito".
+- Versões têm `uid` gerado no navegador, igual nos dois lados (reenvio idempotente); limpeza por tipo igual no navegador e no banco.
+- A fila (`src/lib/studio/cloud/sync.ts`) é pura, com transporte, armazenamento e relógio injetados; testada contra uma nuvem em memória que imita o banco (`tests/support/memory-cloud.ts`, só testes).
+
+**Consequências.** Autosave segue em milissegundos; a nuvem atrasa ~2,5 s por design (debounce). Sem edição simultânea em tempo real (exigiria CRDT/Realtime; fora do custo zero e do escopo). Migration aplicada só com autorização do owner; sem ela o editor para a nuvem com aviso claro e segue local.
+
+**Verificar.** `npm run test:db` (`024_studio_projects.test.sql`), `npm run test:unit` (`tests/unit/studio-cloud.test.ts`) e `node tests/gpu/workspace.mjs` (11 verificações de nuvem).
