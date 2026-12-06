@@ -119,10 +119,15 @@ export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete
                             type="button"
                             className="ws-btn ws-btn-danger"
                             onClick={() => {
-                              void onDelete(project.id).then(() => {
-                                setConfirmDelete(null);
-                                setProjects((list) => list?.filter((item) => item.id !== project.id) ?? null);
-                              });
+                              void onDelete(project.id)
+                                .then(() => {
+                                  setConfirmDelete(null);
+                                  setProjects((list) => list?.filter((item) => item.id !== project.id) ?? null);
+                                })
+                                .catch((reason: unknown) => {
+                                  setConfirmDelete(null);
+                                  setError(`Não foi possível apagar: ${reason instanceof Error ? reason.message : String(reason)}`);
+                                });
                             }}
                           >
                             Apagar

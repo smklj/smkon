@@ -201,6 +201,8 @@ export const HistoryPanel = memo(function HistoryPanel({ history, onJump }: { hi
 type PropsPanel = {
   doc: StudioDocument;
   node: StudioNode | null;
+  /** Owner/admin: edita camadas de marca (mesma regra do editor v1). */
+  canEditBrand: boolean;
   error: string;
   onPatch: (id: string, after: NodeFields, label: string, field: string) => void;
   workspace: { rulers: boolean; guides: boolean; snap: boolean; guideCount: number };
@@ -240,7 +242,7 @@ function ColorField({ label, value, onCommit }: { label: string; value: string; 
   );
 }
 
-export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, error, onPatch, workspace, onToggle, onClearGuides }: PropsPanel) {
+export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, canEditBrand, error, onPatch, workspace, onToggle, onClearGuides }: PropsPanel) {
   if (!node) {
     return (
       <div className="ws-props">
@@ -264,10 +266,12 @@ export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, error,
   }
   const name = nodeLabel(node);
   const patch = (field: string, value: unknown, label: string) => onPatch(node.id, { [field]: value }, `${label} ${name}`, field);
+  const brandLocked = node.locked === "brand" && !canEditBrand;
   const positionLocked = !!node.locked;
   const layer = node.type === "group" ? null : (node as StudioLayer);
   return (
-    <div className="ws-props">
+    <fieldset className="ws-props" disabled={brandLocked}>
+      <legend className="sr-only">Propriedades de {name}</legend>
       <label className="ws-field">
         <span>Nome</span>
         <input
@@ -284,7 +288,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, error,
       </label>
       {node.locked ? (
         <p className="ws-hint ws-locked">
-          <WsIcon name="lock" size={13} /> {node.locked === "brand" ? "Elemento de marca: posição travada (só owner/admin destrava)." : "Posição travada: o conteúdo ainda pode mudar."}
+          <WsIcon name="lock" size={13} /> {node.locked === "brand" ? (canEditBrand ? "Elemento de marca: você é owner/admin e pode editar; o resto da equipe não." : "Elemento de marca: só owner ou admin altera.") : "Posição travada: o conteúdo ainda pode mudar."}
         </p>
       ) : null}
       {layer ? (
@@ -310,7 +314,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, error,
         <>
           <label className="ws-field">
             <span>Texto{layer.bind ? " (vinculado ao produto: não editável aqui)" : ""}</span>
-            <textarea value={layer.text} rows={3} maxLength={2000} disabled={!!layer.bind} onChange={(event) => event.target.value && patch("text", event.target.value, "Texto de")} onKeyDown={(event) => event.stopPropagation()} />
+            <textarea value={layer.text} rows={3} maxLength={2000} disabled={!!layer.bind} onChange={(event) => patch("text", event.target.value, "Texto de")} onKeyDown={(event) => event.stopPropagation()} />
           </label>
           <div className="ws-grid-2">
             <NumberField label="Tamanho" value={layer.size} min={4} max={1000} onCommit={(value) => patch("size", value, "Tamanho de")} />
@@ -344,7 +348,7 @@ export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, error,
         </div>
       ) : null}
       {error ? <p className="feedback feedback-error" role="alert">{error}</p> : null}
-    </div>
+    </fieldset>
   );
 });
 

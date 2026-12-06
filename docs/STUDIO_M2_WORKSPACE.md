@@ -17,6 +17,7 @@ Rota nova: **`/studio/editor`** (link "Editor PRO" no topo do Content Studio). `
 | Política de versões (automática a cada 5 min com mudança, limpeza por tipo) | `src/lib/studio/workspace/versions.ts` | puro |
 | Projetos e versões no IndexedDB (`smkon-studio`) | `src/lib/studio/workspace/storage.ts` | navegador |
 | Origens de projeto (formatos sociais em branco, templates oficiais, cena de carga) | `src/lib/studio/workspace/sources.ts` | puro |
+| Travas da v2 (mesma regra do v1: marca só owner/admin, trava de posição só owner/admin remove; grupos de marca incluídos) | `src/lib/studio/document/locks.ts` | puro |
 | Árvore v2: localizar, inserir, remover, reordenar, duplicar com ids novos | `src/lib/studio/document/tree.ts` | puro |
 | Comandos (Command Pattern: patch, inserir, remover, reordenar, trocar documento) | `src/lib/studio/commands/commands.ts` | puro |
 | Histórico ilimitado com teto de memória, fusão de arrastos/cutucadas, pular para qualquer passo | `src/lib/studio/commands/history.ts` | puro |
@@ -41,8 +42,8 @@ Rota nova: **`/studio/editor`** (link "Editor PRO" no topo do Content Studio). `
 
 ## Testes
 
-- `npm run test:unit` → `tests/unit/studio-workspace.test.ts` (17 testes): viewport (ida e volta, zoom ancorado, roda, degraus, enquadrar, limite do pan, posição do canvas alinhada ao pixel, campo de zoom), réguas, encaixe e medidas, atalhos (canônico, evento Windows/mac, exibição, conflitos, reservas, saneamento), paleta, docas, versões, árvore, histórico (fazer/desfazer/refazer/pular com igualdade do JSON canônico, fusão, documento inválido recusado sem mexer no histórico, teto de memória, troca de documento) e a medição de 10 mil comandos.
-- `node tests/gpu/workspace.mjs [--out <pasta>]` → empacota `tests/gpu/harness/editor.html` (mesmo componente e CSS da rota, sem login), serve com COOP/COEP e roda **22 verificações** de interação num Chromium real: zoom ancorado, Ctrl+0, pan com Espaço, criar retângulo, encaixe no centro com linhas e medidas, desfazer/refazer, fusão das cutucadas, voltar pelo painel de histórico, paleta, menu de contexto, guia pela régua, autosave + recarregar a página (camadas, nome, guia e versão voltam do IndexedDB), atalho personalizado, troca de doca, exportação PNG, 390 px (folha de painéis, sem rolagem horizontal) e console sem erro. Também mede pan, zoom e arrasto com eventos gerados na página (um por quadro).
+- `npm run test:unit` → `tests/unit/studio-workspace.test.ts` (18 testes): viewport (ida e volta, zoom ancorado, roda, degraus, enquadrar, limite do pan, posição do canvas alinhada ao pixel, campo de zoom), réguas, encaixe e medidas, atalhos (canônico, evento Windows/mac, exibição, conflitos, reservas, saneamento), paleta, docas, versões, árvore, histórico (fazer/desfazer/refazer/pular com igualdade do JSON canônico, fusão, documento inválido recusado sem mexer no histórico, teto de memória, troca de documento) e a medição de 10 mil comandos.
+- `node tests/gpu/workspace.mjs [--out <pasta>]` → empacota `tests/gpu/harness/editor.html` (mesmo componente e CSS da rota, sem login; `?marca=0` simula membro sem owner/admin), serve com COOP/COEP e roda **23 verificações** de interação num Chromium real: zoom ancorado, Ctrl+0, pan com Espaço, criar retângulo, encaixe no centro com linhas e medidas, desfazer/refazer, fusão das cutucadas, voltar pelo painel de histórico, paleta, menu de contexto, guia pela régua, autosave + recarregar a página (camadas, nome, guia e versão voltam do IndexedDB), atalho personalizado, troca de doca, exportação PNG, 390 px (folha de painéis, sem rolagem horizontal), membro sem owner/admin não oculta nem edita camada de marca, e console sem erro. Também mede pan, zoom e arrasto com eventos gerados na página (um por quadro).
 - `npm run test:gpu` continua verde (o motor ganhou só caminhos de interação; exportação e compositor não mudaram).
 
 ## Medições (06/12/2026, saída real)
@@ -78,6 +79,8 @@ Por que o zoom é mais caro que o pan no software: o canvas cobre só a parte vi
 - **Guias pertencem ao projeto, não ao documento**: não entram no `content_hash` nem na publicação.
 - **Persistência local primeiro**: IndexedDB com autosave e versões, sem servidor. A sincronização com a nuvem (tabela de projetos/versões com RLS no Supabase) fica para a próxima rodada (M2.2): exige migration (só arquivo + teste SQL; aplicar remoto precisa de autorização do owner) e não cabia com qualidade nesta.
 - **Teclas das ferramentas futuras reservadas** (B, E, C, M, L, W, I, S, [ ]): nenhuma ferramenta pela metade aparece na tela; as teclas não podem ser usadas em atalhos personalizados até a ferramenta existir.
+- **Travas de marca valem no editor** (revisão independente do PR): a página lê o papel no workspace ativo no servidor; sem owner/admin, todo comando que mexe em camada/grupo `brand` ou remove trava de posição é recusado (`assertStudioLocksRespected`, mesma regra do `assertLocksRespected` do v1) e o painel fica desabilitado. Sem conseguir ler o papel, o editor abre travado (lado seguro).
+- **Trocar de projeto nunca perde edição em silêncio**: se o autosave falhou, o editor pede confirmação antes de abrir/criar/importar outro projeto.
 - **Fundo dos formatos em branco travado em posição** (como a camada "Fundo" do Photoshop): clicar no vazio não arrasta o fundo.
 
 ## Limites conscientes (o que não está neste marco)

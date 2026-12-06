@@ -370,3 +370,36 @@ test("histórico: 10 mil comandos em tempo e memória medidos", () => {
   console.log(`# histórico: 10.000 comandos em ${ms.toFixed(0)} ms; desfazer tudo em ${undoMs.toFixed(0)} ms; ~${perStep.toFixed(0)} bytes por passo`);
   assert.ok(perStep < 400, "cada passo guarda só o que mudou");
 });
+
+test("travas v2: sem owner/admin, camada e grupo de marca são intocáveis e a trava de posição não sai", async () => {
+  const { assertStudioLocksRespected } = await import("../../src/lib/studio/document/locks.ts");
+  const doc = parseStudioDocument({
+    schema: 2,
+    kind: "image",
+    width: 1080,
+    height: 1080,
+    pages: [
+      {
+        id: "p1",
+        nodes: [
+          { id: "fundo", type: "rect", x: 0, y: 0, width: 1080, height: 1080, fill: "#000000", locked: "position" },
+          { id: "logo", type: "rect", x: 10, y: 10, width: 100, height: 40, fill: "#FFFFFF", locked: "brand" },
+          { id: "marca", type: "group", locked: "brand", children: [{ id: "selo", type: "rect", x: 0, y: 0, width: 10, height: 10, fill: "#FF0000" }] },
+          { id: "titulo", type: "text", text: "Oi", font: "body", size: 40, color: "#FFFFFF", x: 100, y: 200 },
+        ],
+      },
+    ],
+  });
+  const member = { allowBrand: false };
+  const run = (after: StudioDocument) => () => assertStudioLocksRespected(doc, after, member);
+  const patch = (id: string, fields: Record<string, unknown>) => execute(createHistory(doc), patchFromDoc(doc, id, fields, "x")!).doc;
+  assert.doesNotThrow(run(patch("titulo", { x: 300 })), "camada livre muda");
+  assert.throws(run(patch("logo", { hidden: true })), /marca/);
+  assert.throws(run(patch("logo", { blendMode: "multiply" })), /marca/, "campos da v2 também contam");
+  assert.throws(run(patch("marca", { opacity: 0.2 })), /grupo "marca"/);
+  assert.throws(run(patch("fundo", { x: 5 })), /posição travada/);
+  assert.throws(run(patch("fundo", { locked: undefined })), /owner ou admin/);
+  assert.doesNotThrow(run(patch("titulo", { locked: "position" })), "travar é livre");
+  assert.throws(run(execute(createHistory(doc), removeNodeCommand(doc, "logo", "x")).doc), /marca/);
+  assert.doesNotThrow(() => assertStudioLocksRespected(doc, patch("logo", { hidden: true }), { allowBrand: true }), "owner/admin pode");
+});

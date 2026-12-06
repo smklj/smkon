@@ -393,6 +393,22 @@ async function main() {
     check("390 px: sem rolagem horizontal da página", scrollW <= 390, `scrollWidth ${scrollW}`);
     await mobile.close();
 
+    // ---- travas de marca para quem não é owner/admin ------------------------------------------
+    const member = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const mpage = await member.newPage();
+    mpage.on("pageerror", (err) => errors.push(`[membro] ${String(err)}`));
+    await mpage.goto(`http://127.0.0.1:${port}/editor.html?marca=0`);
+    await mpage.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+    const logoEye = mpage.getByRole("button", { name: "Ocultar Logo SMKON" });
+    await logoEye.click();
+    await mpage.waitForTimeout(300);
+    const toast = (await mpage.locator(".ws-toast").textContent()) ?? "";
+    await mpage.locator(".ws-layer-name", { hasText: "Logo SMKON" }).click();
+    const propsDisabled = await mpage.locator(".ws-dock-right .ws-props select").first().isDisabled();
+    const pressed = await logoEye.getAttribute("aria-pressed");
+    check("membro sem owner/admin não oculta nem edita camada de marca", pressed === "true" && /marca/.test(toast) && propsDisabled, `${toast} · olho=${pressed} · propriedades desabilitadas=${propsDisabled}`);
+    await member.close();
+
     check("sem erros no console", errors.length === 0, errors.slice(0, 5).join(" | "));
   } finally {
     await browser.close();

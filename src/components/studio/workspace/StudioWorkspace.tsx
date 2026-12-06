@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { parseStudioDocument } from "@/lib/studio/document/schema";
 import { parseStudioJson, serializeStudioDocument } from "@/lib/studio/document/migrate";
 import type { StudioDocument, StudioNode } from "@/lib/studio/document/types";
+import { assertStudioLocksRespected } from "@/lib/studio/document/locks";
 import { cloneWithNewIds, findNode, locateNode, pageNodes, siblingsOf, uniqueNodeId } from "@/lib/studio/document/tree";
 import { insertNodeCommand, patchFromDoc, removeNodeCommand, reorderNodeCommand, replaceDocumentCommand, type NodeFields, type StudioCommand } from "@/lib/studio/commands/commands";
 import { canRedo, canUndo, createHistory, execute, jumpTo, redo, undo, type CommandHistory } from "@/lib/studio/commands/history";
@@ -128,7 +129,8 @@ function isTyping(target: EventTarget | null): boolean {
 
 const validate = (doc: StudioDocument) => parseStudioDocument(doc);
 
-export function StudioWorkspace() {
+/** `canEditBrand`: owner/admin do workspace (camadas de marca e destravar posição), como no editor v1. */
+export function StudioWorkspace({ canEditBrand }: { canEditBrand: boolean }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -137,6 +139,7 @@ export function StudioWorkspace() {
   const rulersRef = useRef<RulersHandle>(null);
   const cursorRef = useRef<HTMLSpanElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
+  const projectIdRef = useRef<string | null>(null);
   const openMenuRef = useRef<((x: number, y: number, targetId: string | null) => void) | null>(null);
   const touchesRef = useRef(new Map<number, Point>());
   const stampsRef = useRef<number[]>([]);
@@ -268,7 +271,12 @@ export function StudioWorkspace() {
   useEffect(() => {
     const el = areaRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => setArea({ width: el.clientWidth, height: el.clientHeight }));
+    const observer = new ResizeObserver(() => {
+      const next = { width: el.clientWidth, height: el.clientHeight };
+      setArea(next);
+      // Janela menor ou painel aberto: o documento continua na área.
+      if (next.width > 0 && next.height > 0) setViewport((v) => clampPan(v, docSizeRef.current, next));
+    });
     observer.observe(el);
     setArea({ width: el.clientWidth, height: el.clientHeight });
     return () => observer.disconnect();
@@ -319,9 +327,12 @@ export function StudioWorkspace() {
   const refreshVersions = useCallback(async (projectId: string) => {
     try {
       const list = await storage.listVersions(projectId);
+      // O usuário pode ter trocado de projeto enquanto a lista chegava.
+      if (projectIdRef.current !== projectId) return;
       setVersions(list);
       versionClock.current.lastAt = list[0]?.savedAt ?? null;
     } catch (error) {
+      if (projectIdRef.current !== projectId) return;
       setVersions([]);
       say(`Versões indisponíveis: ${error instanceof Error ? error.message : String(error)}`, "erro");
     }
@@ -340,6 +351,7 @@ export function StudioWorkspace() {
       fitNext.current = true;
       savedRef.current = saved ? { doc: next.doc, guides: next.guides, name: next.name } : { doc: null, guides: null, name: null };
       versionClock.current = { lastAt: null, changed: false };
+      projectIdRef.current = next.id;
       writeLocal(LOCAL.last, next.id);
       void refreshVersions(next.id);
     },
@@ -385,9 +397,12 @@ export function StudioWorkspace() {
     };
   }, [status, openProject, createProject, say]);
 
-  const flushSave = useCallback(async () => {
+  /** Grava agora o que estiver pendente. false = não gravou (o chamador decide se segue). */
+  const flushSave = useCallback(async (): Promise<boolean> => {
     const h = historyRef.current;
-    if (!h || !project) return;
+    if (!h || !project) return true;
+    const pending = savedRef.current;
+    if (pending.doc === h.doc && pending.guides === guides && pending.name === project.name) return true;
     if (autosaveTimer.current) {
       clearTimeout(autosaveTimer.current);
       autosaveTimer.current = null;
@@ -404,10 +419,18 @@ export function StudioWorkspace() {
         versionClock.current = { lastAt: Date.now(), changed: false };
         void refreshVersions(project.id);
       }
+      return true;
     } catch (error) {
       setSave({ state: "erro", message: error instanceof Error ? error.message : String(error) });
+      return false;
     }
   }, [project, guides, refreshVersions]);
+
+  /** Antes de trocar de projeto: grava; se não conseguir, pede confirmação para não perder edições. */
+  const leaveProject = useCallback(async (): Promise<boolean> => {
+    if (await flushSave()) return true;
+    return window.confirm("Não foi possível salvar este projeto neste navegador. Trocar mesmo assim e perder as últimas alterações?");
+  }, [flushSave]);
 
   useEffect(() => {
     if (!doc || !project) return;
@@ -436,7 +459,7 @@ export function StudioWorkspace() {
       if (!h || !project) return;
       setVersionBusy(true);
       try {
-        await flushSave();
+        if (!(await flushSave())) throw new Error("o projeto não foi gravado neste navegador.");
         await storage.saveVersion(project.id, h.doc, "manual", label);
         versionClock.current = { lastAt: Date.now(), changed: false };
         await refreshVersions(project.id);
@@ -458,7 +481,13 @@ export function StudioWorkspace() {
       const h = historyRef.current;
       if (!h || !command) return false;
       try {
-        const next = execute(h, command, { validate });
+        const next = execute(h, command, {
+          validate: (doc) => {
+            const parsed = validate(doc);
+            assertStudioLocksRespected(h.doc, parsed, { allowBrand: canEditBrand });
+            return parsed;
+          },
+        });
         historyRef.current = next;
         setHistory(next);
         setPropError("");
@@ -470,7 +499,7 @@ export function StudioWorkspace() {
         return false;
       }
     },
-    [say],
+    [say, canEditBrand],
   );
 
   const stepHistory = useCallback(
@@ -519,13 +548,9 @@ export function StudioWorkspace() {
       if (!h) return;
       const node = findNode(pageNodes(h.doc, pageIndex), id);
       if (!node) return;
-      if (node.locked === "brand") {
-        say("Elemento de marca travado: não pode ser excluído aqui.", "erro");
-        return;
-      }
       if (run(removeNodeCommand(h.doc, id, `Excluir ${nodeLabel(node)}`, pageIndex))) setSelectedId(null);
     },
-    [run, pageIndex, say],
+    [run, pageIndex],
   );
 
   const duplicateNode = useCallback(
@@ -542,7 +567,6 @@ export function StudioWorkspace() {
         copy.x += 20;
         copy.y += 20;
       }
-      if (copy.locked === "brand") delete copy.locked;
       if (run(insertNodeCommand({ pageIndex, node: copy, location: { parentId: location.parentId, index: location.index + 1 }, label: `Duplicar ${nodeLabel(node)}` }))) setSelectedId(copy.id);
     },
     [run, pageIndex],
@@ -642,6 +666,7 @@ export function StudioWorkspace() {
       try {
         if (file.size > 1024 * 1024) throw new Error("Arquivo maior que 1 MB não é um documento do estúdio.");
         const imported = parseStudioJson(await file.text());
+        if (!(await leaveProject())) return;
         openProject({ id: crypto.randomUUID(), name: file.name.replace(/\.(studio\.)?json$/i, "").slice(0, 80) || "Importado", doc: imported, guides: [] }, false);
         setProjectsOpen(false);
         say(`Documento “${file.name}” importado como projeto novo.`);
@@ -649,7 +674,7 @@ export function StudioWorkspace() {
         say(`Não foi possível importar: ${error instanceof Error ? error.message : String(error)}`, "erro");
       }
     },
-    [openProject, say],
+    [openProject, leaveProject, say],
   );
 
   // ---- vista --------------------------------------------------------------------------------
@@ -749,8 +774,10 @@ export function StudioWorkspace() {
   // Teclado global do workspace.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (paletteOpen || shortcutsOpen || projectsOpen) return;
-      if (isTyping(event.target)) return;
+      if (paletteOpen || shortcutsOpen || projectsOpen || menu || event.defaultPrevented) return;
+      if (isTyping(event.target) || (event.target as HTMLElement | null)?.closest?.("[role='menu'], [role='dialog']")) return;
+      // Atalho no meio de um arrasto gravaria a posição por cima do passo desfeito.
+      if (gestureRef.current && event.key !== " ") return;
       if (event.key === " " || event.code === "Space") {
         // Em botões, links e itens de menu o Espaço continua ativando o controle (teclado/leitor de tela).
         if ((event.target as HTMLElement | null)?.closest?.("button, a, [role='menuitem'], [role='tab'], [role='option'], summary")) return;
@@ -803,7 +830,7 @@ export function StudioWorkspace() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [paletteOpen, shortcutsOpen, projectsOpen, selectedId, pageIndex, keymap, isMac, runAction, actionEnabled, patchNode, say]);
+  }, [paletteOpen, shortcutsOpen, projectsOpen, menu, selectedId, pageIndex, keymap, isMac, runAction, actionEnabled, patchNode, say]);
 
   // ---- roda, pinça e gestos -----------------------------------------------------------------
 
@@ -1135,22 +1162,23 @@ export function StudioWorkspace() {
       const h = historyRef.current;
       const node = h && findNode(pageNodes(h.doc, pageIndex), id);
       if (!node) return [];
+      const brandBlocked = node.locked === "brand" && !canEditBrand;
       return [
-        { label: "Duplicar", hint: hint("edit.duplicate"), run: () => duplicateNode(id) },
-        { label: node.hidden ? "Mostrar" : "Ocultar", hint: hint("layer.toggleVisible"), run: () => toggleHidden(id) },
+        { label: "Duplicar", hint: hint("edit.duplicate"), disabled: brandBlocked, run: () => duplicateNode(id) },
+        { label: node.hidden ? "Mostrar" : "Ocultar", hint: hint("layer.toggleVisible"), disabled: brandBlocked, run: () => toggleHidden(id) },
         node.locked === "brand"
-          ? { label: "Travada (marca)", disabled: true, run: () => undefined }
-          : { label: node.locked ? "Destravar posição" : "Travar posição", run: () => patchNode(id, { locked: node.locked ? undefined : "position" }, `${node.locked ? "Destravar" : "Travar"} ${nodeLabel(node)}`) },
+          ? { label: canEditBrand ? "Destravar marca" : "Travada (marca: só owner/admin)", disabled: !canEditBrand, run: () => patchNode(id, { locked: undefined }, `Destravar ${nodeLabel(node)}`) }
+          : { label: node.locked ? "Destravar posição" : "Travar posição", disabled: !!node.locked && !canEditBrand, run: () => patchNode(id, { locked: node.locked ? undefined : "position" }, `${node.locked ? "Destravar" : "Travar"} ${nodeLabel(node)}`) },
         "separador",
         { label: "Trazer para o topo", hint: hint("layer.front"), run: () => arrange(id, "front") },
         { label: "Trazer para frente", hint: hint("layer.forward"), run: () => arrange(id, "forward") },
         { label: "Enviar para trás", hint: hint("layer.backward"), run: () => arrange(id, "backward") },
         { label: "Enviar para o fundo", hint: hint("layer.back"), run: () => arrange(id, "back") },
         "separador",
-        { label: "Excluir", hint: hint("edit.delete"), danger: true, disabled: node.locked === "brand", run: () => deleteNode(id) },
+        { label: "Excluir", hint: hint("edit.delete"), danger: true, disabled: brandBlocked, run: () => deleteNode(id) },
       ];
     },
-    [pageIndex, hint, duplicateNode, toggleHidden, patchNode, arrange, deleteNode],
+    [pageIndex, canEditBrand, hint, duplicateNode, toggleHidden, patchNode, arrange, deleteNode],
   );
 
   const canvasMenu = useCallback(
@@ -1249,7 +1277,7 @@ export function StudioWorkspace() {
       case "historico":
         return <HistoryPanel history={history} onJump={onJump} />;
       case "propriedades":
-        return <PropertiesPanel doc={doc} node={selected} error={propError} onPatch={onPropPatch} workspace={workspaceInfo} onToggle={onToggleDisplay} onClearGuides={onClearGuides} />;
+        return <PropertiesPanel doc={doc} node={selected} canEditBrand={canEditBrand} error={propError} onPatch={onPropPatch} workspace={workspaceInfo} onToggle={onToggleDisplay} onClearGuides={onClearGuides} />;
       case "versoes":
         return <VersionsPanel versions={versions} busy={versionBusy} onSave={onSaveVersion} onRestore={onRestore} />;
     }
@@ -1569,11 +1597,11 @@ export function StudioWorkspace() {
         <ProjectsDialog
           currentId={project?.id ?? null}
           loadList={storage.listProjects}
-          onCreate={(sourceId) => void flushSave().then(() => createProject(sourceId))}
+          onCreate={(sourceId) => void leaveProject().then((ok) => ok && createProject(sourceId))}
           onOpen={(id) => {
             void (async () => {
               try {
-                await flushSave();
+                if (!(await leaveProject())) return;
                 const stored = await storage.loadProject(id);
                 if (!stored) throw new Error("Projeto não encontrado.");
                 openProject(stored, true);

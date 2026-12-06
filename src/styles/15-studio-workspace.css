@@ -295,7 +295,7 @@
 .ws-history-desfeito button { color: var(--ws-text-2); opacity: 0.55; font-style: italic; }
 .ws-history-base button { color: var(--ws-text-2); }
 
-.ws-props { display: grid; gap: 10px; }
+.ws-props { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ws-field { display: grid; gap: 4px; min-width: 0; }
 .ws-field > span { color: var(--ws-text-2); font-size: 11px; }
 .ws-field input:not([type="checkbox"]):not([type="range"]):not([type="color"]), .ws-field select, .ws-field textarea {

@@ -124,8 +124,8 @@ export function uniqueIdIn(used: ReadonlySet<string>, base: string): string {
   if (!used.has(clean) && SCENE_ID_PATTERN.test(clean)) return clean;
   const stem = clean.replace(/-\d+$/, "");
   for (let n = 2; n < 10_000; n++) {
-    const candidate = `${stem}-${n}`;
-    if (!used.has(candidate)) return candidate;
+    const candidate = `${stem || "camada"}-${n}`;
+    if (!used.has(candidate) && SCENE_ID_PATTERN.test(candidate)) return candidate;
   }
   throw new RangeError("Não há id livre para a camada.");
 }

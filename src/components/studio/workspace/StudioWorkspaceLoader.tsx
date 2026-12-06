@@ -15,6 +15,6 @@ const StudioWorkspace = dynamic(() => import("./StudioWorkspace").then((m) => m.
   ),
 });
 
-export function StudioWorkspaceLoader() {
-  return <StudioWorkspace />;
+export function StudioWorkspaceLoader({ canEditBrand }: { canEditBrand: boolean }) {
+  return <StudioWorkspace canEditBrand={canEditBrand} />;
 }

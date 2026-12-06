@@ -75,14 +75,6 @@ Verificado nesta rodada (saída real): `typecheck` ok; `lint` ok; `test:unit` 63
 **Estado:** não iniciado. **Próximo passo exato:** Marco L0 — pesquisa de CRO/UX de e-commerce BR (PDP, checkout, PIX/parcelamento/frete, SEO técnico) registrada nesta seção + auditoria "anti-cara-de-IA" de `src/app/loja/**` com lista priorizada (arquivo:linha). Depois, um marco por rodada nesta ordem sugerida: L1 PDP (galeria com zoom, variações ligadas a estoque/preço/imagem, frete por CEP, CTA fixo no mobile) → L2 card de produto e listagem com filtros combináveis em drawer → L3 carrinho em drawer (trava de estoque, barra de frete grátis, cupom) → L4 checkout enxuto → L5 SEO (metadata, OG, canonical, JSON-LD `Product`/`Offer`/`BreadcrumbList`, sitemap) → L6 busca com sugestões e histórico local → L7 área do cliente e rastreio → L8 camadas de e-mail transacional e analytics (status honesto sem chave).
 
 Decisões de pesquisa: (vazio)
-Decisões do M2 (`docs/STUDIO_M2_WORKSPACE.md`, ADR-010):
-- Canvas do motor só na parte visível do documento (`canvasPlacement`, alinhado ao pixel do monitor); compositor e shaders intocados.
-- Histórico por Command Pattern guardando só o que mudou; todo resultado validado por `parseStudioDocument`.
-- Guias são do projeto (não do documento): fora do `content_hash`.
-- Persistência local primeiro (IndexedDB `smkon-studio`); nuvem no M2.2 com migration só em arquivo.
-- Teclas B, E, C, M, L, W, I, S, [ ] reservadas até a ferramenta existir (sem botão pela metade).
-- Verificação de interação do editor: `node tests/gpu/workspace.mjs` (Chromium do contêiner; WebKit/Firefox não instalados aqui).
-
 Marcos concluídos: (vazio)
 
 ## Agendamento 2 — Painel de Controle
@@ -109,7 +101,16 @@ Decisões do M1 (ADR-009, `docs/STUDIO_M1_MOTOR_DE_RENDER.md`):
 - Medido sem GPU (llvmpipe): 50 camadas no pior caso = 46 quadros/s no Worker; 8K PNG em 8,9 s. A meta de 60 fps em notebook comum depende da medição do owner em `/studio/motor` (pendência manual).
 - Firefox não verificado (headless do contêiner sem WebGL); Chromium e WebKit verificados.
 
+Decisões do M2 (`docs/STUDIO_M2_WORKSPACE.md`, ADR-010):
+- Canvas do motor só na parte visível do documento (`canvasPlacement`, alinhado ao pixel do monitor); compositor e shaders intocados.
+- Histórico por Command Pattern guardando só o que mudou; todo resultado validado por `parseStudioDocument`.
+- Guias são do projeto (não do documento): fora do `content_hash`.
+- Travas de marca da v2 em `src/lib/studio/document/locks.ts` (reusa o `assertLocksRespected` do v1); o M2.2 deve chamar a mesma função no servidor ao salvar.
+- Persistência local primeiro (IndexedDB `smkon-studio`); nuvem no M2.2 com migration só em arquivo.
+- Teclas B, E, C, M, L, W, I, S, [ ] reservadas até a ferramenta existir (sem botão pela metade).
+- Verificação de interação do editor: `node tests/gpu/workspace.mjs` (Chromium do contêiner; WebKit/Firefox não instalados aqui).
+
 Marcos concluídos:
 - **S0** (05/12/2026) — pesquisa medida (ADR-007) + `StudioDocument v2` com migração v1 → v2, projeção v2 → v1 estrita, abrir/salvar JSON canônico; 9 testes novos em `tests/unit/studio-document.test.ts`. Branch `feature/studio-s0-documento-v2`.
 - **M1** (05/12/2026) — motor de render: compositor WebGL2 (16 modos em shader, luz linear, sRGB/P3, grupos isolados, cache do fundo, resolução adaptativa), Worker com OffscreenCanvas e queda para a thread principal, exportação em blocos até 8K (PNG/JPG/WEBP), fotos até 8K, tela `/studio/motor` com medição na máquina do usuário; 22 testes unitários + `npm run test:gpu` (72 cenas douradas, paridade com 10 templates oficiais). Branch `feature/studio-m1-compositor`.
-- **M2** (06/12/2026) — workspace profissional em `/studio/editor`: matriz única tela ↔ canvas (`src/lib/studio/workspace/viewport.ts`), zoom ancorado (Ctrl/⌘/Alt + roda, pinça, gestos do Safari), pan (Espaço, botão do meio, roda, Mão), réguas, guias, encaixe com medidas, painéis encaixáveis, paleta de comandos (Ctrl+K), atalhos personalizáveis (teclas das ferramentas futuras reservadas), menus de contexto, histórico visual ilimitado por comandos (`src/lib/studio/commands/*`, teto de 64 MiB), autosave e versões no IndexedDB. 17 testes unitários + `node tests/gpu/workspace.mjs` (22/22 no Chromium). Medido em software (llvmpipe), 50 camadas: pan 44–47, arrasto 52–53, zoom 26–32 quadros/s; 10 mil comandos em 356 ms. Nuvem ficou para o M2.2. Detalhes: `docs/STUDIO_M2_WORKSPACE.md`. Branch `feature/studio-m2-workspace`, PR #151.
+- **M2** (06/12/2026) — workspace profissional em `/studio/editor`: matriz única tela ↔ canvas (`src/lib/studio/workspace/viewport.ts`), zoom ancorado (Ctrl/⌘/Alt + roda, pinça, gestos do Safari), pan (Espaço, botão do meio, roda, Mão), réguas, guias, encaixe com medidas, painéis encaixáveis, paleta de comandos (Ctrl+K), atalhos personalizáveis (teclas das ferramentas futuras reservadas), menus de contexto, histórico visual ilimitado por comandos (`src/lib/studio/commands/*`, teto de 64 MiB), autosave e versões no IndexedDB. 18 testes unitários + `node tests/gpu/workspace.mjs` (23/23 no Chromium, inclui travas de marca para quem não é owner/admin). Medido em software (llvmpipe), 50 camadas: pan 44–47, arrasto 52–53, zoom 26–32 quadros/s; 10 mil comandos em 356 ms. Nuvem ficou para o M2.2. Detalhes: `docs/STUDIO_M2_WORKSPACE.md`. Branch `feature/studio-m2-workspace`, PR #151.

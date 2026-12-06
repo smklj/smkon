@@ -130,6 +130,7 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 - Vista: `src/lib/studio/workspace/viewport.ts` é a única conversão tela ↔ documento (`tela = documento · zoom + (x, y)`); o canvas do motor cobre só a interseção do documento com a área, alinhada ao pixel do monitor (`RenderEngine.setPlacement`). Compositor e shaders não mudam.
 - Histórico: comandos (`src/lib/studio/commands/*`) com `apply`/`revert` que guardam só os campos/nós alterados; sem limite de passos, teto de memória de 64 MiB estimados; todo documento resultante passa por `parseStudioDocument` (comando inválido é recusado sem alterar o histórico).
 - Guias, layout de painéis e atalhos são do projeto/navegador, não do documento: não entram no `content_hash`.
+- Travas: `assertStudioLocksRespected` (v2) reusa a regra do v1; o editor confere cada comando com o papel lido no servidor, e a nuvem (M2.2) confere de novo ao salvar.
 - Persistência: IndexedDB (`smkon-studio`: `projects`, `versions`) com autosave e versões automáticas/manuais/de restauração. A nuvem (tabelas com RLS por organização) entra no M2.2 por migration em arquivo; aplicar remoto segue exigindo autorização do owner.
 
-**Verificar.** `npm run test:unit` (`tests/unit/studio-workspace.test.ts`) e `node tests/gpu/workspace.mjs` (22 verificações de interação num Chromium real).
+**Verificar.** `npm run test:unit` (`tests/unit/studio-workspace.test.ts`) e `node tests/gpu/workspace.mjs` (23 verificações de interação num Chromium real).
