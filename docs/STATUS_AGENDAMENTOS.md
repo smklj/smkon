@@ -2,7 +2,28 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 05/12/2026 — Fase 0 (sessão manual com o owner); Agendamento 2: A0.
+Última atualização: 06/12/2026 14:10 BRT — Integrador (rodada das 13:57).
+
+---
+
+## Integrador — fila de merge e saúde da `main`
+Atualizado a cada rodada do Agendamento 4. Nunca faz merge; a ordem abaixo é sugestão para o owner.
+
+**Saúde da `main` (`5da16ef`, 06/12/2026):** CI ✅ · Database migrations ✅ · Cloudflare Deploy ✅ (mas **pula o deploy**: `CLOUDFLARE_API_TOKEN` ausente) · **Playwright · Build local ❌** desde 04/12/2026.
+- Causa raiz do Playwright: o Supabase de **staging `xoyasrizivadxnpmzzno` está `INACTIVE` (pausado)** — conferido pela API do Supabase em 06/12 17:10 UTC. O login mapeava qualquer erro do Auth para "E-mail ou senha inválidos.", o que fez parecer senha errada da conta QA. PR **#153** (`fix/integracao-login-auth-indisponivel`) separa "serviço indisponível" de credencial inválida e deixa o `auth.setup.mjs` com mensagem acionável. O job só fica verde depois que o owner **reativar o staging** (PENDÊNCIAS).
+- Consequência para as frentes: enquanto o staging estiver pausado, nenhuma rodada valida tela logada no E2E e nenhuma migration pode ir para staging. Não é motivo para bloquear PR de frente; o integrador avalia pelos outros checks.
+
+**Fila sugerida de merge:**
+| # | PR | Frente | Veredito | Depende de |
+|---|---|---|---|---|
+| 1 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | aguardando CI | — |
+| 2 | PR deste status (`chore/integrador-status`) | Integrador | docs | — |
+
+PRs de frente abertos: **nenhum** nesta rodada (S0, M1, M2, M2.2, L0, L1, L1b e A0 já estão na `main`).
+
+**PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6, drafts parados desde 01/12), #135 (auditoria), #131, #126, #113. Sugestão: o owner decidir fechar ou retomar; o integrador não mexe.
+
+**Saúde dos agendamentos (06/12):** sem PR duplicado; sem rodada falhando por limite de uso visível no GitHub.
 
 ---
 
