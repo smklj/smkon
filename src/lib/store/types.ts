@@ -1,6 +1,7 @@
 import type { PaymentTerms } from "../commerce/pricing";
 import type { ProductReview, ReviewSummary } from "../commerce/reviews";
 import type { ProductVariant } from "../commerce/variants";
+import type { VariantSummary } from "../commerce/product-card";
 
 export type StoreFulfillmentMode = "internal_physical" | "internal_digital" | "external_affiliate";
 
@@ -42,6 +43,8 @@ export type StoreProduct = {
   variant_option_names: string[];
   /** Variações ativas; carregadas só na PDP (listagem traz apenas os eixos). */
   variants?: ProductVariant[];
+  /** Resumo das variações para o card da listagem (L2); ausente fora da listagem. */
+  variant_summary?: VariantSummary | null;
 };
 
 /** Avaliações aprovadas de um produto (L1b). `summary` null = nenhuma avaliação aprovada. */

@@ -1,48 +1,32 @@
 "use client";
 
 import React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
+import {
+  SORT_LABELS,
+  catalogHref,
+  withFilters,
+  type CatalogFilters,
+  type CatalogSort,
+} from "@/lib/commerce/catalog-filters";
 
-export function CatalogSortSelect({ currentSort }: { currentSort: string }) {
+/** Ordenação que preserva os filtros aplicados (antes, trocar a ordem apagava a categoria). */
+export function CatalogSortSelect({ filters }: { filters: CatalogFilters }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (e.target.value && e.target.value !== "newest") {
-      next.set("ordem", e.target.value);
-    } else {
-      next.delete("ordem");
-    }
-    const qs = next.toString();
-    router.push(qs ? `/loja/produtos?${qs}` : "/loja/produtos");
-  };
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-      <label htmlFor="catalog-sort" style={{ fontSize: "12px", color: "var(--store-muted)", whiteSpace: "nowrap" }}>
-        Ordenar por:
-      </label>
+    <label className="catalog-sort">
+      <span>Ordenar</span>
       <select
-        id="catalog-sort"
-        value={currentSort}
-        onChange={handleChange}
-        style={{
-          height: "34px",
-          background: "var(--store-card)",
-          border: "1px solid var(--store-border-strong)",
-          borderRadius: "8px",
-          color: "var(--store-text)",
-          fontSize: "12px",
-          padding: "0 10px",
-          cursor: "pointer",
-        }}
+        value={filters.sort}
+        onChange={(e) => router.push(catalogHref(withFilters(filters, { sort: e.target.value as CatalogSort })))}
       >
-        <option value="newest">Mais recentes</option>
-        <option value="score">Melhor avaliação SMKON</option>
-        <option value="price_asc">Menor preço</option>
-        <option value="price_desc">Maior preço</option>
+        {(Object.keys(SORT_LABELS) as CatalogSort[]).map((key) => (
+          <option key={key} value={key}>
+            {SORT_LABELS[key]}
+          </option>
+        ))}
       </select>
-    </div>
+    </label>
   );
 }

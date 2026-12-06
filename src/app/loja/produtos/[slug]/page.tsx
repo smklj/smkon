@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProductReviews, getStoreProductBySlug, getStoreSettings } from "@/lib/store/repository";
+import { categoryHrefFor } from "@/lib/commerce/catalog-filters";
 import { safeHttpUrl } from "@/lib/security/url-safety";
 import { getMercadoPagoAccessToken } from "@/lib/integrations/mercado-pago/client";
 import { ProductCard } from "@/components/store/ProductCard";
@@ -135,7 +136,7 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
   // Só avaliações aprovadas de compra verificada; afiliado não tem avaliação nossa.
   const reviews = isAffiliate || isDemo ? { summary: null, reviews: [] } : await getProductReviews(product.id);
   const affiliateUrl = safeHttpUrl(product.affiliate_url);
-  const categoryHref = `/loja/produtos?categoria=${encodeURIComponent(product.category)}`;
+  const categoryHref = categoryHrefFor(product.category, settings.categories_nav);
   const description = product.description || product.short_description;
   // Só cita o meio de pagamento quando ele está de fato configurado neste ambiente.
   const paymentsConfigured = Boolean(getMercadoPagoAccessToken());
