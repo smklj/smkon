@@ -1,5 +1,6 @@
 "use client";
 
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -242,7 +243,7 @@ export function SmartDiscoveryShelf({
             {recentProducts.map((p) => (
               <Link key={p.id} href={`/loja/produtos/${p.slug}`} className="store-recent-item">
                 <Image
-                  src={p.image_urls[0] || "/brand/demo-keyboard.jpg"}
+                  src={p.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER}
                   alt={p.name}
                   width={42}
                   height={42}

@@ -65,13 +65,18 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
   };
 
   const openLightbox = () => {
-    if (movedRef.current) return;
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
     setLightboxZoomed(false);
     setLightboxOpen(true);
   };
 
-  const toggleLightboxZoom = (e: React.MouseEvent<HTMLImageElement>) => {
-    const origin = zoomOrigin(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+  const toggleLightboxZoom = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Teclado (Enter/Espaço) gera clique sem coordenada: amplia a partir do centro.
+    const origin =
+      e.detail === 0 ? { x: 50, y: 50 } : zoomOrigin(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
     const next = !lightboxZoomed;
     setLightboxZoomed(next);
     if (next) {
@@ -190,14 +195,21 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
               </button>
             </div>
             <div ref={zoomScrollRef} className={`pdp-lightbox-stage${lightboxZoomed ? " is-zoomed" : ""}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={active}
-                alt={`${productName}, foto ${wrapIndex(index, count) + 1} de ${count}`}
+              <button
+                type="button"
+                className="pdp-lightbox-zoom"
                 onClick={toggleLightboxZoom}
-                className="pdp-lightbox-image"
-                draggable={false}
-              />
+                aria-pressed={lightboxZoomed}
+                aria-label={lightboxZoomed ? "Reduzir foto" : "Ampliar foto"}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={active}
+                  alt={`${productName}, foto ${wrapIndex(index, count) + 1} de ${count}`}
+                  className="pdp-lightbox-image"
+                  draggable={false}
+                />
+              </button>
             </div>
             {count > 1 && (
               <div className="pdp-lightbox-nav">

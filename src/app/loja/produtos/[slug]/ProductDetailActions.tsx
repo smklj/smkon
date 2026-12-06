@@ -86,6 +86,12 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
   const safeQty = Math.min(Math.max(1, quantity), Math.max(1, stock.maxQuantity));
   const totalCents = product.price_cents * safeQty;
 
+  // Frete depende da quantidade: cotação antiga sai da tela quando a quantidade muda.
+  const changeQuantity = (delta: number) => {
+    setQuantity((q) => Math.min(Math.max(1, stock.maxQuantity), Math.max(1, q + delta)));
+    setQuote((prev) => (prev.status === "done" || prev.status === "error" ? { status: "idle" } : prev));
+  };
+
   const handleAddToCart = () => {
     if (!canBuy) return;
     addItem(product, safeQty);
@@ -174,7 +180,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
               <button
                 type="button"
                 disabled={safeQty <= 1}
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                onClick={() => changeQuantity(-1)}
                 aria-label="Diminuir quantidade"
               >
                 −
@@ -183,7 +189,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
               <button
                 type="button"
                 disabled={safeQty >= stock.maxQuantity}
-                onClick={() => setQuantity((q) => Math.min(stock.maxQuantity, q + 1))}
+                onClick={() => changeQuantity(1)}
                 aria-label="Aumentar quantidade"
               >
                 +

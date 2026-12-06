@@ -27,12 +27,6 @@ export default async function LojaHomePage() {
     listStoreProducts({ fulfillmentMode: "external_affiliate", limit: 4 }),
   ]);
 
-  const allProducts = Array.from(
-    new Map(
-      [...physicalRes.products, ...digitalRes.products, ...shopeeRes.products].map((p) => [p.id, p]),
-    ).values(),
-  );
-
   const sources = [physicalRes.source, digitalRes.source, shopeeRes.source];
   const catalogSource = sources.includes("live")
     ? "live"
@@ -41,6 +35,17 @@ export default async function LojaHomePage() {
       : sources.includes("unavailable")
         ? "unavailable"
         : "empty";
+
+  // Com catálogo real, uma seção sem produto fica vazia: nunca mistura demo com produto real.
+  const visible = (res: typeof physicalRes) =>
+    catalogSource === "live" && res.source !== "live" ? [] : res.products;
+  const physicalProducts = visible(physicalRes);
+  const digitalProducts = visible(digitalRes);
+  const shopeeProducts = visible(shopeeRes);
+
+  const allProducts = Array.from(
+    new Map([...physicalProducts, ...digitalProducts, ...shopeeProducts].map((p) => [p.id, p])).values(),
+  );
 
   return (
     <>
@@ -88,9 +93,9 @@ export default async function LojaHomePage() {
             </Link>
           </div>
 
-          {physicalRes.products.length > 0 ? (
+          {physicalProducts.length > 0 ? (
             <div className="store-grid">
-              {physicalRes.products.map((product) => (
+              {physicalProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>
@@ -102,7 +107,7 @@ export default async function LojaHomePage() {
         </section>
 
         {/* Infoprodutos, Sistemas PDV & Soluções Digitais */}
-        {digitalRes.products.length > 0 && (
+        {digitalProducts.length > 0 && (
           <section className="store-section store-section-panel">
             <div className="store-section-header">
               <div>
@@ -116,7 +121,7 @@ export default async function LojaHomePage() {
             </div>
 
             <div className="store-grid store-grid-scroll-mobile">
-              {digitalRes.products.map((product) => (
+              {digitalProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>
@@ -124,7 +129,7 @@ export default async function LojaHomePage() {
         )}
 
         {/* Curadoria Oficial Shopee */}
-        {shopeeRes.products.length > 0 && (
+        {shopeeProducts.length > 0 && (
           <section className="store-section store-section-shopee">
             <div className="store-section-header" style={{ borderColor: "rgba(238, 77, 45, 0.22)" }}>
               <div>
@@ -140,7 +145,7 @@ export default async function LojaHomePage() {
             </div>
 
             <div className="store-grid store-grid-scroll-mobile">
-              {shopeeRes.products.map((product) => (
+              {shopeeProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>

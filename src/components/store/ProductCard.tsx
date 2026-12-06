@@ -11,6 +11,7 @@ import { QuickViewModal } from "./QuickViewModal";
 import { IconArrowUpRight, IconCheck, IconEye, IconHeart, IconZap } from "./StoreIcons";
 import { formatBRL, interestFreeOffer, splitBRL } from "@/lib/commerce/pricing";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
+import { isDemoProductId } from "@/lib/store/catalog-source";
 
 
 export function ProductCard({ product }: { product: StoreProduct }) {
@@ -29,6 +30,8 @@ export function ProductCard({ product }: { product: StoreProduct }) {
 
   const isShopee = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
+  const isDemo = isDemoProductId(product.id);
+  const isOut = product.track_inventory && product.stock_quantity <= 0;
   const imageUrl = product.image_urls[0] || null;
   const safeAffiliateUrl = safeHttpUrl(product.affiliate_url) || "#";
   const fav = isFavorite(product.id);
@@ -167,8 +170,9 @@ export function ProductCard({ product }: { product: StoreProduct }) {
           ) : (
             <button
               type="button"
-              disabled={product.track_inventory && product.stock_quantity <= 0}
+              disabled={isOut || isDemo}
               onClick={() => {
+                if (isOut || isDemo) return;
                 addItem(product);
                 setJustAdded(true);
                 if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
@@ -185,7 +189,9 @@ export function ProductCard({ product }: { product: StoreProduct }) {
                   <IconCheck size={13} />
                   <span>Adicionado</span>
                 </>
-              ) : product.track_inventory && product.stock_quantity <= 0 ? (
+              ) : isDemo ? (
+                "Demonstração"
+              ) : isOut ? (
                 "Indisponível"
               ) : (
                 "Adicionar ao Carrinho"

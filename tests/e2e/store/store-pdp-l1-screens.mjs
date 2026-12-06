@@ -90,16 +90,32 @@ for (const [w, h, tag] of [[1440, 900, "1440"], [390, 844, "390"]]) {
     await page.locator(".pdp-gallery-open").click();
     await page.waitForTimeout(300);
     check(await page.locator("dialog.pdp-lightbox[open]").count() === 1, `${tag} foto abre em tela cheia`);
-    await page.locator(".pdp-lightbox-image").click();
+    await page.locator(".pdp-lightbox-zoom").click();
     await page.waitForTimeout(300);
     check(await page.locator(".pdp-lightbox-stage.is-zoomed").count() === 1, `${tag} toque amplia a foto`);
     await page.screenshot({ path: `${out}/pdp-zoom-${tag}.jpg`, type: "jpeg", quality: 72 });
+    await page.locator(".pdp-lightbox-zoom").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    check(await page.locator(".pdp-lightbox-stage.is-zoomed").count() === 0, `${tag} Enter no teclado reduz a foto (zoom acessível)`);
     await page.keyboard.press("Escape");
     await page.waitForTimeout(200);
     check(await page.locator("dialog.pdp-lightbox[open]").count() === 0, `${tag} Esc fecha a tela cheia`);
     console.log(`${tag} pdp-fisico CLS=${cls.toFixed(3)} erros=${errors.length} ${errors.join(" | ")}`);
     check(cls < 0.1, `${tag} PDP CLS < 0,1`);
     check(errors.length === 0, `${tag} PDP sem erro de console/hidratação`);
+    await page.close();
+  }
+
+  // Home e listagem com demo: card de produto demo não vai para o carrinho
+  {
+    const { page, errors } = await open(ctx, `${DEMO}/loja/produtos`);
+    const buttons = page.locator(".store-card button.store-card-btn");
+    const n = await buttons.count();
+    let enabled = 0;
+    for (let i = 0; i < n; i += 1) if (await buttons.nth(i).isEnabled()) enabled += 1;
+    check(n > 0 && enabled === 0, `${tag} cards demo com compra bloqueada (${n} botões, ${enabled} ativos)`);
+    check(errors.length === 0, `${tag} listagem demo sem erro de console (${errors.join(" | ")})`);
     await page.close();
   }
 

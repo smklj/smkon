@@ -45,6 +45,7 @@ export default function LojaCarrinhoPage() {
 
   const [cep, setCep] = useState("");
   const [quotes, setQuotes] = useState<ShippingOption[]>([]);
+  const [shippingNotice, setShippingNotice] = useState<string | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
@@ -99,6 +100,7 @@ export default function LojaCarrinhoPage() {
         } else {
           const list = (data.options || []) as ShippingOption[];
           setQuotes(list);
+          setShippingNotice(typeof data.notice === "string" ? data.notice : null);
           if (list.length > 0) {
             const existing = shippingOption
               ? list.find((o) => o.serviceId === shippingOption.serviceId)
@@ -465,6 +467,12 @@ export default function LojaCarrinhoPage() {
                 {quoteError && (
                   <p style={{ color: "#b91c1c", fontSize: "0.82rem", margin: "0.55rem 0 0", fontWeight: 500 }}>
                     {quoteError}
+                  </p>
+                )}
+
+                {quotes.length > 0 && shippingNotice && (
+                  <p className="pdp-shipping-notice" style={{ marginTop: "0.75rem" }} role="note">
+                    {shippingNotice}
                   </p>
                 )}
 

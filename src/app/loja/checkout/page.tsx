@@ -68,6 +68,7 @@ export default function LojaCheckoutPage() {
 
   // Cotações de frete
   const [shippingQuotes, setShippingQuotes] = useState<ShippingOption[]>([]);
+  const [shippingNotice, setShippingNotice] = useState<string | null>(null);
   const [quotesLoading, setQuotesLoading] = useState(false);
 
   // Pagamento
@@ -132,6 +133,7 @@ export default function LojaCheckoutPage() {
           const sData = await sRes.json();
           if (sData.options && sData.options.length > 0) {
             setShippingQuotes(sData.options);
+            setShippingNotice(typeof sData.notice === "string" ? sData.notice : null);
             const stillExists = shippingOption
               ? sData.options.find((o: ShippingOption) => o.serviceId === shippingOption.serviceId)
               : null;
@@ -586,6 +588,12 @@ export default function LojaCheckoutPage() {
                     <span className="store-flow-label" style={{ margin: 0 }}>Modalidade de Envio *</span>
                     {quotesLoading && <span style={{ fontSize: "0.78rem", color: "#9a6e08" }}>Atualizando cotações...</span>}
                   </div>
+
+                  {shippingQuotes.length > 0 && shippingNotice && (
+                    <p className="pdp-shipping-notice" style={{ margin: "0 0 0.65rem" }} role="note">
+                      {shippingNotice}
+                    </p>
+                  )}
 
                   {shippingQuotes.length > 0 ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>

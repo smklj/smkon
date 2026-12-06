@@ -13,9 +13,9 @@ Agendamento 1, rodada de 06/12/2026. Base: `feature/store-l0-pesquisa-auditoria`
 | `store_settings.max_interest_free_installments` (2–24 ou null) e `min_installment_cents` (≥ 100, padrão 500) | `supabase/migrations/20261206030000_store_payment_terms.sql` (só arquivo) | `supabase/tests/store_payment_terms.test.sql` |
 
 ## Auditoria L0 → o que mudou
-- **P0-1** `listStoreProducts`/`getStoreProductBySlug` devolvem `source` (`live`/`demo`/`empty`/`unavailable`). Home, listagem e PDP mostram estado vazio ou erro com nova tentativa; o demo traz selo "Demonstração" e não pode ser comprado. Produto sem foto não recebe mais foto de outro produto.
+- **P0-1** `listStoreProducts`/`getStoreProductBySlug` devolvem `source` (`live`/`demo`/`empty`/`unavailable`). Home, listagem e PDP mostram estado vazio ou erro com nova tentativa; o demo traz selo "Demonstração" e não pode ser comprado (PDP, card e quick view). Com catálogo real, a home nunca completa seção vazia com demo. Produto sem foto usa `/brand/sem-foto.svg` em todo lugar, nunca a foto de outro produto.
 - **P0-3/P0-4** "12x sem juros" (card, quick view), "Até 6x sem juros" e a taxa de 2,49% a.m. (checkout), "Até 12x" (drawer) e "desconto no PIX" (PDP) saíram. Tudo passa por `pricing.ts` + `PaymentTermsProvider` (`src/lib/store/pricing-context.tsx`).
-- **P0-5** `/api/store/shipping/calculate` responde `estimate` e `notice`; cada opção traz `isEstimate`.
+- **P0-5** `/api/store/shipping/calculate` responde `estimate` e `notice`; cada opção traz `isEstimate`. PDP, carrinho e checkout mostram o aviso.
 - **P0-6 (PDP)** Aviso de comissão, link `rel="sponsored"`, sem "vendedores oficiais", "garantia" e "desconto". O card fica para o L2.
 - **P1-1** Score fora do card, quick view e PDP. **P1-2** estoque por faixa. **P1-3** barra fixa só fora do CTA, espaço reservado, suporte fora da PDP mobile. **P1-4** galeria com miniaturas no mobile, lupa no hover, tela cheia com zoom por toque, pinça nativa, setas e Esc. **P1-5** troca em 7 dias no bloco de compra, especificações reais (SKU, peso, embalagem, entrega, categoria), sem texto público de "sem descrição". **P1-6** breadcrumb em `<ol>` com `aria-current`; canonical na PDP; demo com `noindex`. **P1-8** formatadores de moeda da PDP, card e quick view usam `pricing.ts`.
 

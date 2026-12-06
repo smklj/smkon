@@ -1,5 +1,6 @@
 "use client";
 
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -184,7 +185,7 @@ export function WishlistDrawer() {
 
             {resolvedProducts.map((product) => {
               const isShopee = product.fulfillment_mode === "external_affiliate";
-              const img = product.image_urls[0] || "/brand/demo-keyboard.jpg";
+              const img = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
               return (
                 <div key={product.id} className="store-drawer-item">
                   <Link href={`/loja/produtos/${product.slug}`} onClick={closeWishlist} style={{ flexShrink: 0 }}>

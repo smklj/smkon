@@ -9,6 +9,8 @@ import { safeHttpUrl } from "@/lib/security/url-safety";
 import { IconArrowUpRight, IconCheck, IconZap } from "./StoreIcons";
 import { formatBRL, interestFreeOffer } from "@/lib/commerce/pricing";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
+import { isDemoProductId } from "@/lib/store/catalog-source";
+import { describeStock } from "@/lib/commerce/stock";
 
 export function QuickViewModal({
   product,
@@ -23,6 +25,9 @@ export function QuickViewModal({
   const isDigital = product.fulfillment_mode === "internal_digital";
   const imageUrl = product.image_urls[0] || null;
   const paymentTerms = usePaymentTerms();
+  const isDemo = isDemoProductId(product.id);
+  const stock = describeStock(product);
+  const canBuy = stock.purchasable && !isDemo;
   const installments = isShopee ? null : interestFreeOffer(product.price_cents, paymentTerms);
 
   return (
@@ -111,18 +116,20 @@ export function QuickViewModal({
                   <div className="store-qty-stepper">
                     <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))}>-</button>
                     <span>{qty}</span>
-                    <button type="button" onClick={() => setQty((q) => q + 1)}>+</button>
+                    <button type="button" onClick={() => setQty((q) => Math.min(Math.max(1, stock.maxQuantity), q + 1))}>+</button>
                   </div>
                   <button
                     type="button"
+                    disabled={!canBuy}
                     onClick={() => {
+                      if (!canBuy) return;
                       addItem(product, qty, { openDrawer: true });
                       onClose();
                     }}
                     className="store-btn store-btn-primary"
                     style={{ flex: 1 }}
                   >
-                    Adicionar ao Carrinho
+                    {isDemo ? "Demonstração" : stock.state === "out" ? "Esgotado" : "Adicionar ao Carrinho"}
                   </button>
                 </>
               )}

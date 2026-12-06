@@ -1,4 +1,4 @@
-import React from "react";
+import React, { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -12,6 +12,9 @@ import { describeStock } from "@/lib/commerce/stock";
 import type { StoreProduct } from "@/lib/store/types";
 import { ProductDetailActions } from "./ProductDetailActions";
 
+// generateMetadata e a página pedem o mesmo produto: uma consulta por request.
+const getProduct = cache(getStoreProductBySlug);
+
 type Props = {
   params: Promise<{ slug: string }>;
 };
@@ -22,7 +25,7 @@ function siteUrl(): string {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const { product, source } = await getStoreProductBySlug(slug);
+  const { product, source } = await getProduct(slug);
 
   if (!product) {
     return {
@@ -107,7 +110,7 @@ function ProductUnavailable({ slug }: { slug: string }) {
 
 export default async function ProductDetailPage({ params }: Props) {
   const { slug } = await params;
-  const [{ product, related, source }, settings] = await Promise.all([getStoreProductBySlug(slug), getStoreSettings()]);
+  const [{ product, related, source }, settings] = await Promise.all([getProduct(slug), getStoreSettings()]);
 
   if (!product) {
     if (source === "unavailable") return <ProductUnavailable slug={slug} />;

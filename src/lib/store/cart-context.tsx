@@ -1,5 +1,6 @@
 "use client";
 
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import type { CartItem, ShippingOption, StoreCouponInfo, StoreProduct } from "./types";
 
@@ -123,7 +124,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const imageUrl = product.image_urls[0] || "/brand/demo-keyboard.jpg";
+    const imageUrl = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
 
     setItems((prev) => {
       const existing = prev.find((i) => i.productId === product.id);
