@@ -3,7 +3,7 @@
  * ("Cor", "Tamanho"), cada uma com SKU, preço, estoque e foto próprios.
  *
  * Regras puras, sem rede nem banco (tests/unit/store-variants.test.ts). O banco garante o mesmo
- * no checkout (supabase/migrations/20261206120000_store_variants_reviews.sql).
+ * no checkout (supabase/migrations/20261206130000_store_variants_reviews.sql).
  */
 
 export const MAX_VARIANT_AXES = 3;

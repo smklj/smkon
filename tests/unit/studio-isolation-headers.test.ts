@@ -44,7 +44,7 @@ test("escopo de isolamento: só rotas do Studio", () => {
 
 test("public/_headers só adiciona COEP/CORP a /_next/static e nunca COOP", () => {
   const file = readFileSync(new URL("../../public/_headers", import.meta.url), "utf8");
-  const rules = file.split("\n").filter((line) => line.trim() && !line.trim().startsWith("#"));
+  const rules = file.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith("#"));
   assert.equal(rules.some((line) => /cross-origin-opener-policy/i.test(line)), false);
   const paths = rules.filter((line) => !/^\s/.test(line));
   assert.deepEqual(paths, ["/_next/static/*"]);
