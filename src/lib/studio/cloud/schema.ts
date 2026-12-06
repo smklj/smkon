@@ -123,6 +123,7 @@ export function classifyDbError(error: unknown): CloudErrorCode {
   if (message.includes("studio_project_archived")) return "arquivado";
   if (message.includes("studio_limit_reached")) return "limite";
   if (message.includes("studio_rate_limited")) return "taxa";
+  if (message.includes("studio_brand_locked")) return "travas";
   if (message.includes("not_authenticated")) return "sem_sessao";
   // Tabela ou função inexistente: migration do M2.2 ainda não aplicada neste ambiente.
   if (code === "PGRST202" || code === "PGRST205" || code === "42P01" || code === "42883") return "nao_configurado";

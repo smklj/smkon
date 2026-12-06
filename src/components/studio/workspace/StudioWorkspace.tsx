@@ -46,7 +46,7 @@ import { DEFAULT_DOCK, movePanel, PANEL_IDS, PANEL_TITLE, sanitizeDock, sidePane
 import { documentFromSource, sourceLabel, sourceOptions } from "@/lib/studio/workspace/sources";
 import * as storage from "@/lib/studio/workspace/storage";
 import { AUTOSAVE_DELAY_MS, formatVersionTime, mergeVersions, shouldAutoVersion, type VersionMeta } from "@/lib/studio/workspace/versions";
-import { CloudSync, type SyncStatus } from "@/lib/studio/cloud/sync";
+import { CloudSync, lineageAfterSync, type SyncStatus, type TabLineage } from "@/lib/studio/cloud/sync";
 import { canArchiveCloud, canWriteCloud, type CloudApi, type CloudProject, type CloudProjectMeta } from "@/lib/studio/cloud/types";
 import { CloudChip, ConflictPanel } from "./CloudParts";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
@@ -155,6 +155,8 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
   const savedRef = useRef<{ doc: StudioDocument | null; guides: Guide[] | null; name: string | null }>({ doc: null, guides: null, name: null });
   const versionClock = useRef<{ lastAt: number | null; changed: boolean }>({ lastAt: null, changed: false });
   const syncRef = useRef<CloudSync | null>(null);
+  /** Linhagem do documento desta aba (o IndexedDB é compartilhado com outras abas). */
+  const tabRef = useRef<TabLineage | null>(null);
   const applyRemoteRef = useRef<(id: string, remote: CloudProject) => void>(() => undefined);
   const versionsTicket = useRef(0);
   const refreshVersionsRef = useRef<(id: string) => Promise<void>>(async () => undefined);
@@ -389,7 +391,9 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
       isOnline: () => navigator.onLine !== false,
       onStatus: (id, next) => {
-        if (projectIdRef.current === id) setCloudStatus(next);
+        if (projectIdRef.current !== id) return;
+        setCloudStatus(next);
+        if (next.state === "sincronizado" && tabRef.current) tabRef.current = lineageAfterSync(tabRef.current, next.rev, next.version);
       },
       onRemoteNewer: (id, remote) => applyRemoteRef.current(id, remote),
       // Versões que estavam na fila subiram: atualiza as marcas do painel.
@@ -415,7 +419,7 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
   }, [cloud]);
 
   const openProject = useCallback(
-    (next: { id: string; name: string; doc: StudioDocument; guides: Guide[]; createdAt?: number }, saved: boolean) => {
+    (next: { id: string; name: string; doc: StudioDocument; guides: Guide[]; createdAt?: number; rev?: number; cloudVersion?: number | null }, saved: boolean) => {
       setHistory(createHistory(next.doc, `Aberto: ${next.name}`));
       setProject({ id: next.id, name: next.name, createdAt: next.createdAt });
       setGuides(next.guides);
@@ -429,13 +433,15 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       versionClock.current = { lastAt: null, changed: false };
       projectIdRef.current = next.id;
       writeLocal(LOCAL.last, next.id);
-      setCloudStatus(null);
+      tabRef.current = saved && next.rev !== undefined ? { from: next.rev, rev: next.rev, cloudVersion: next.cloudVersion ?? null } : null;
+      const sync = syncRef.current;
+      // Conflito ou parada de quando este projeto foi deixado continuam valendo: mostra de novo.
+      setCloudStatus(sync?.status(next.id) ?? null);
       setCompare({ showing: "minha", busy: false, error: "" });
       void refreshVersions(next.id);
-      const sync = syncRef.current;
       if (sync && saved) {
         // Nuvem mais nova sem nada pendente aqui: aplica; pendente: envia; nunca enviado: sobe agora.
-        void sync.checkRemote(next.id).then(() => {
+        void sync.checkRemote(next.id, tabRef.current?.cloudVersion).then(() => {
           if (projectIdRef.current === next.id && !sync.status(next.id)) sync.request(next.id, true);
         });
       }
@@ -496,7 +502,8 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
     setSave((prev) => ({ ...prev, state: "salvando" }));
     const started = performance.now();
     try {
-      const result = await storage.saveProject({ id: project.id, name: project.name, doc: snapshot.doc, guides: snapshot.guides, createdAt: project.createdAt });
+      const result = await storage.saveProject({ id: project.id, name: project.name, doc: snapshot.doc, guides: snapshot.guides, createdAt: project.createdAt }, { tab: tabRef.current });
+      if (projectIdRef.current === project.id) tabRef.current = result.tab;
       savedRef.current = snapshot;
       setSave({ state: "salvo", at: result.updatedAt, ms: performance.now() - started, bytes: result.bytes });
       syncRef.current?.request(project.id);
@@ -541,8 +548,8 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
         const pending = autosaveTimer.current ? flushSave() : Promise.resolve(true);
         void pending.then(() => (id ? syncRef.current?.flush(id) : undefined));
       } else if (id) {
-        // Voltou para a aba: a nuvem pode ter versão nova (outra aba ou dispositivo).
-        void syncRef.current?.checkRemote(id);
+        // Voltou para a aba: a nuvem (ou outra aba) pode ter versão nova.
+        void syncRef.current?.checkRemote(id, tabRef.current?.cloudVersion);
       }
     };
     document.addEventListener("visibilitychange", onHide);
@@ -752,10 +759,8 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       const sync = syncRef.current;
       if (!h || !cloud || !sync || projectIdRef.current !== remote.id) return false;
       const remoteDocument = parseStudioJson(remote.document);
-      const saved = await storage.saveProject(
-        { id: remote.id, name: remote.name, doc: remoteDocument, guides: remote.guides },
-        { link: { organizationId: cloud.session.organizationId, version: remote.version, syncedAt: Date.now() } },
-      );
+      // Troca o histórico ANTES de gravar: uma edição feita durante a gravação já nasce sobre o
+      // documento da nuvem (e o autosave dela entra depois, como passo novo).
       const next = execute(h, replaceDocumentCommand(h.doc, remoteDocument, label), { validate });
       historyRef.current = next;
       setHistory(next);
@@ -765,6 +770,11 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       if (selectedId && !findNode(next.doc.pages[pageIndex]?.nodes ?? [], selectedId)) setSelectedId(null);
       if (pageIndex >= next.doc.pages.length) setPageIndex(0);
       fitNext.current = h.doc.width !== next.doc.width || h.doc.height !== next.doc.height;
+      const saved = await storage.saveProject(
+        { id: remote.id, name: remote.name, doc: next.doc, guides: remote.guides },
+        { link: { organizationId: cloud.session.organizationId, version: remote.version, syncedAt: Date.now() } },
+      );
+      if (projectIdRef.current === remote.id) tabRef.current = saved.tab;
       await sync.adoptRemote(remote.id, remote, saved.rev);
       return true;
     },

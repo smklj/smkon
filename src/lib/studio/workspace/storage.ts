@@ -7,7 +7,7 @@
  * O documento é guardado no texto canônico (serializeStudioDocument) e validado de novo ao
  * abrir: um registro corrompido ou de outra versão não derruba o editor, só é recusado com motivo.
  */
-import type { CloudLink, OutboxEntry, SyncRow, SyncStore } from "../cloud/sync.ts";
+import { localWrite, type CloudLink, type OutboxEntry, type SyncRow, type SyncStore, type TabLineage } from "../cloud/sync.ts";
 import { parseStudioJson, serializeStudioDocument } from "../document/migrate.ts";
 import type { StudioDocument } from "../document/types.ts";
 import { sanitizeGuides, type Guide } from "./rulers.ts";
@@ -28,11 +28,13 @@ export type ProjectSummary = {
   cloudVersion: number | null;
   /** Há alteração local que ainda não subiu. */
   cloudPending: boolean;
+  /** Versões na caixa de saída (ainda não subiram). */
+  pendingVersions: number;
   cloudOrganizationId: string | null;
 };
 export type StoredProject = ProjectSummary & { doc: StudioDocument; guides: Guide[]; rev: number };
 
-type ProjectRow = Omit<ProjectSummary, "cloudVersion" | "cloudPending" | "cloudOrganizationId"> & {
+type ProjectRow = Omit<ProjectSummary, "cloudVersion" | "cloudPending" | "cloudOrganizationId" | "pendingVersions"> & {
   doc: string;
   guides: Guide[];
   rev?: number;
@@ -101,7 +103,7 @@ function open(): Promise<IDBDatabase> {
   return opening;
 }
 
-function summary(row: ProjectRow): ProjectSummary {
+function summary(row: ProjectRow, pendingVersions = 0): ProjectSummary {
   const rev = row.rev ?? 0;
   return {
     id: row.id,
@@ -113,13 +115,20 @@ function summary(row: ProjectRow): ProjectSummary {
     cloudVersion: row.cloud?.version ?? null,
     cloudPending: !row.cloud || row.cloud.syncedRev !== rev,
     cloudOrganizationId: row.cloud?.organizationId ?? null,
+    pendingVersions,
   };
 }
 
 export async function listProjects(): Promise<ProjectSummary[]> {
   const db = await open();
-  const rows = await request(db.transaction("projects").objectStore("projects").getAll() as IDBRequest<ProjectRow[]>);
-  return rows.map(summary).sort((a, b) => b.updatedAt - a.updatedAt);
+  const tx = db.transaction(["projects", "outbox"]);
+  const [rows, outbox] = await Promise.all([
+    request(tx.objectStore("projects").getAll() as IDBRequest<ProjectRow[]>),
+    request(tx.objectStore("outbox").getAll() as IDBRequest<OutboxEntry[]>),
+  ]);
+  const pending = new Map<string, number>();
+  for (const entry of outbox) pending.set(entry.projectId, (pending.get(entry.projectId) ?? 0) + 1);
+  return rows.map((row) => summary(row, pending.get(row.id) ?? 0)).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function loadProject(id: string): Promise<StoredProject | null> {
@@ -130,17 +139,27 @@ export async function loadProject(id: string): Promise<StoredProject | null> {
 }
 
 /**
- * Grava o estado atual (autosave) e sobe o `rev`. `cloud` (opcional) grava o vínculo junto,
- * na mesma transação: usado ao abrir um projeto baixado da nuvem ou ao adotar a versão dela.
+ * Grava o estado atual (autosave) e sobe o `rev`.
+ * - `tab`: linhagem do documento desta aba (ver `localWrite`): se outra aba gravou no meio,
+ *   o vínculo passa a apontar para a versão da nuvem que esta aba conhecia (conflito em vez
+ *   de sobrescrever).
+ * - `link`: grava o vínculo junto, na mesma transação, já sincronizado (projeto baixado da
+ *   nuvem ou versão dela adotada).
  */
-export async function saveProject(project: { id: string; name: string; doc: StudioDocument; guides: Guide[]; createdAt?: number }, cloud?: { link: Omit<CloudLink, "syncedRev"> }): Promise<{ bytes: number; updatedAt: number; rev: number }> {
+export async function saveProject(
+  project: { id: string; name: string; doc: StudioDocument; guides: Guide[]; createdAt?: number },
+  options: { tab?: TabLineage | null; link?: Omit<CloudLink, "syncedRev"> } = {},
+): Promise<{ bytes: number; updatedAt: number; rev: number; tab: TabLineage }> {
   const db = await open();
   const text = serializeStudioDocument(project.doc);
   const now = Date.now();
   const tx = db.transaction("projects", "readwrite");
   const store = tx.objectStore("projects");
   const existing = await request(store.get(project.id) as IDBRequest<ProjectRow | undefined>);
-  const rev = (existing?.rev ?? 0) + 1;
+  const write = localWrite(existing ? { rev: existing.rev ?? 0, cloud: existing.cloud } : undefined, options.tab ?? null);
+  const rev = write.rev;
+  const cloud = options.link ? { ...options.link, syncedRev: rev } : write.cloud;
+  const tab: TabLineage = options.link ? { from: rev, rev, cloudVersion: options.link.version } : write.tab;
   const row: ProjectRow = {
     id: project.id,
     name: project.name.slice(0, 80) || "Sem título",
@@ -151,12 +170,12 @@ export async function saveProject(project: { id: string; name: string; doc: Stud
     doc: text,
     guides: sanitizeGuides(project.guides),
     rev,
-    cloud: cloud ? { ...cloud.link, syncedRev: rev } : existing?.cloud,
-    cloudStopped: cloud ? undefined : existing?.cloudStopped,
+    cloud,
+    cloudStopped: options.link ? undefined : existing?.cloudStopped,
   };
   store.put(row);
   await done(tx);
-  return { bytes: new Blob([text]).size, updatedAt: now, rev };
+  return { bytes: new Blob([text]).size, updatedAt: now, rev, tab };
 }
 
 export async function deleteProject(id: string): Promise<void> {

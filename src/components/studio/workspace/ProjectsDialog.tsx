@@ -213,8 +213,8 @@ export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete
                         <span className="ws-confirm">
                           {project.cloudVersion === null
                             ? "Apagar com as versões?"
-                            : project.cloudPending
-                              ? "Apagar daqui? O que não subiu se perde."
+                            : project.cloudPending || project.pendingVersions > 0
+                              ? `Apagar daqui? O que não subiu se perde${project.pendingVersions ? ` (inclui ${project.pendingVersions} versão(ões) na fila)` : ""}.`
                               : "Apagar deste navegador? (na nuvem continua)"}
                           <button
                             type="button"

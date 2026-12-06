@@ -15,11 +15,40 @@
  *   Falta de permissão, projeto arquivado ou de outro workspace: para e explica.
  */
 import { cloudFailure, reactionTo } from "./schema.ts";
-import type { CloudApi, CloudFailure, CloudProject, CloudResult, CloudSaveInput } from "./types.ts";
+import type { CloudApi, CloudErrorCode, CloudFailure, CloudProject, CloudResult, CloudSaveInput } from "./types.ts";
 import type { Guide } from "../workspace/rulers.ts";
 import type { VersionKind } from "../workspace/versions.ts";
 
 export type CloudLink = { organizationId: string; version: number; syncedRev: number; syncedAt: number };
+
+/**
+ * Linhagem do documento que ESTA aba tem na memória. O IndexedDB é compartilhado entre abas:
+ * se outra aba gravou o mesmo projeto desde a última gravação desta, o documento desta aba
+ * não descende do que está na linha, e sim da versão da nuvem que esta aba conhecia
+ * (`cloudVersion`). `from..rev` são os revs gravados por esta aba nessa linhagem.
+ */
+export type TabLineage = { from: number; rev: number; cloudVersion: number | null };
+
+/**
+ * Gravação local de uma aba: novo rev e o vínculo que a linha deve ter. Sem outra aba no meio,
+ * o vínculo segue igual. Com outra aba no meio, a base passa a ser a versão que esta aba
+ * conhecia, e o envio vai revelar o conflito na nuvem em vez de gravar por cima em silêncio.
+ */
+export function localWrite(existing: { rev: number; cloud?: CloudLink } | undefined, tab: TabLineage | null): { rev: number; cloud?: CloudLink; tab: TabLineage } {
+  const rev = (existing?.rev ?? 0) + 1;
+  const sameLineage = !existing || !tab || existing.rev === tab.rev;
+  if (sameLineage) {
+    const continued = Boolean(existing && tab && existing.rev === tab.rev);
+    return { rev, cloud: existing?.cloud, tab: { from: continued ? tab!.from : rev, rev, cloudVersion: tab?.cloudVersion ?? existing?.cloud?.version ?? null } };
+  }
+  const cloud = existing.cloud ? { ...existing.cloud, version: tab.cloudVersion ?? 0, syncedRev: -1 } : undefined;
+  return { rev, cloud, tab: { from: rev, rev, cloudVersion: tab.cloudVersion } };
+}
+
+/** A nuvem confirmou o rev `rev` na versão `version`: se ele é desta aba, a base dela avança. */
+export function lineageAfterSync(tab: TabLineage, rev: number, version: number): TabLineage {
+  return rev >= tab.from && rev <= tab.rev ? { ...tab, cloudVersion: version } : tab;
+}
 
 export type SyncRow = { id: string; name: string; doc: string; guides: Guide[]; rev: number; cloud?: CloudLink; cloudStopped?: string };
 
@@ -40,7 +69,7 @@ export type SyncStatus =
   | { state: "local"; reason: string }
   | { state: "pendente" }
   | { state: "enviando" }
-  | { state: "sincronizado"; at: number; version: number }
+  | { state: "sincronizado"; at: number; version: number; rev: number }
   | { state: "offline"; retryAt: number; attempt: number; message: string }
   | { state: "conflito"; remote: CloudProject }
   | { state: "parado"; message: string };
@@ -125,7 +154,11 @@ export class CloudSync {
   request(id: string, immediate = false): void {
     if (this.disposed) return;
     const slot = this.slot(id);
-    if (slot.status?.state === "conflito" || slot.status?.state === "parado") return;
+    if (slot.status?.state === "conflito" || slot.status?.state === "parado") {
+      // Conflito ou parada que ficou de quando o projeto não estava aberto: mostra de novo.
+      this.emit(id, slot.status);
+      return;
+    }
     if (!this.deps.canWrite) {
       this.emit(id, { state: "local", reason: "Seu papel neste workspace só lê projetos na nuvem: as edições ficam neste navegador." });
       return;
@@ -184,7 +217,10 @@ export class CloudSync {
     if (this.disposed) return;
     const { store, organizationId } = this.deps;
     const slot = this.slot(id);
-    if (slot.status?.state === "conflito") return;
+    if (slot.status?.state === "conflito") {
+      this.emit(id, slot.status);
+      return;
+    }
     const row = await store.loadForSync(id);
     if (!row) return;
     if (!this.deps.canWrite) {
@@ -205,7 +241,7 @@ export class CloudSync {
     }
     if (!isPending(row)) {
       const drained = await this.drainOutbox(id);
-      if (drained) this.emit(id, { state: "sincronizado", at: row.cloud!.syncedAt, version: row.cloud!.version });
+      if (drained) this.emit(id, { state: "sincronizado", at: row.cloud!.syncedAt, version: row.cloud!.version, rev: row.cloud!.syncedRev });
       return;
     }
 
@@ -225,7 +261,7 @@ export class CloudSync {
         this.emit(id, { state: "pendente" });
         return;
       }
-      if (drained) this.emit(id, { state: "sincronizado", at: link.syncedAt, version: link.version });
+      if (drained) this.emit(id, { state: "sincronizado", at: link.syncedAt, version: link.version, rev: link.syncedRev });
       return;
     }
     await this.handleFailure(id, result);
@@ -240,7 +276,7 @@ export class CloudSync {
         return;
       }
       if (!remote.ok && reactionTo(remote.code) === "parar") {
-        await this.stop(id, remote.message);
+        await this.stop(id, remote.message, remote.code);
         return;
       }
       // Não conseguiu baixar a versão da nuvem: tenta o ciclo de novo mais tarde.
@@ -251,7 +287,7 @@ export class CloudSync {
       this.scheduleRetry(id, failure.message);
       return;
     }
-    await this.stop(id, failure.message);
+    await this.stop(id, failure.message, failure.code);
   }
 
   private scheduleRetry(id: string, message: string): void {
@@ -262,8 +298,13 @@ export class CloudSync {
     this.arm(id, wait);
   }
 
-  private async stop(id: string, message: string): Promise<void> {
-    await this.deps.store.setStopped(id, message);
+  /**
+   * Para de enviar este projeto. Só "arquivado" e "não encontrado" ficam gravados no IndexedDB
+   * (valem para sempre); sessão expirada, migration ainda não aplicada, workspace trocado,
+   * travas ou falta de permissão valem só até recarregar a página ou "Tentar de novo".
+   */
+  private async stop(id: string, message: string, code: CloudErrorCode): Promise<void> {
+    if (code === "arquivado" || code === "nao_encontrado") await this.deps.store.setStopped(id, message);
     this.emit(id, { state: "parado", message });
   }
 
@@ -299,7 +340,7 @@ export class CloudSync {
    * Ao abrir o projeto ou voltar para a aba: se não há nada pendente aqui e a nuvem tem
    * versão mais nova, entrega ao editor; se há pendência, envia (e o conflito aparece, se houver).
    */
-  async checkRemote(id: string): Promise<void> {
+  async checkRemote(id: string, knownVersion?: number | null): Promise<void> {
     if (this.disposed) return;
     const row = await this.deps.store.loadForSync(id);
     if (!row?.cloud || row.cloudStopped || row.cloud.organizationId !== this.deps.organizationId) return;
@@ -308,14 +349,17 @@ export class CloudSync {
       if (this.deps.canWrite) await this.push(id);
       return;
     }
-    const result = await call(() => this.deps.api.get(id, row.cloud!.version));
+    // A aba pode estar com um documento mais antigo que a linha (outra aba gravou e enviou):
+    // compara com a versão que ESTA aba conhece.
+    const known = Math.min(row.cloud.version, knownVersion ?? row.cloud.version);
+    const result = await call(() => this.deps.api.get(id, known));
     if (this.disposed) return;
     if (!result.ok) {
-      if (result.code === "arquivado" || result.code === "nao_encontrado") await this.stop(id, result.message);
+      if (result.code === "arquivado" || result.code === "nao_encontrado") await this.stop(id, result.message, result.code);
       return;
     }
     if (result.project) this.deps.onRemoteNewer?.(id, result.project);
-    else if (!this.slot(id).status || this.slot(id).status?.state === "sincronizado") this.emit(id, { state: "sincronizado", at: row.cloud.syncedAt, version: row.cloud.version });
+    else if (!this.slot(id).status || this.slot(id).status?.state === "sincronizado") this.emit(id, { state: "sincronizado", at: row.cloud.syncedAt, version: row.cloud.version, rev: row.cloud.syncedRev });
   }
 
   /**
@@ -333,6 +377,13 @@ export class CloudSync {
     await this.deps.store.setLink(id, { organizationId: this.deps.organizationId, version: remote.version, syncedRev: -1, syncedAt: this.deps.now() });
     this.slot(id).status = null;
     await this.push(id);
+    const after = this.slot(id).status;
+    if (after?.state === "parado") {
+      // Ex.: a minha versão desfaz uma mudança de marca feita por owner/admin na nuvem. O
+      // conflito volta a aparecer, com o motivo, para escolher outra saída.
+      this.emit(id, { state: "conflito", remote });
+      throw new Error(`${after.message} Use “Usar a da nuvem” ou “Manter as duas”.`);
+    }
   }
 
   /**
@@ -345,7 +396,7 @@ export class CloudSync {
     await this.deps.store.setLink(id, link);
     await this.deps.store.setStopped(id, null);
     this.slot(id).attempt = 0;
-    this.emit(id, { state: "sincronizado", at: link.syncedAt, version: link.version });
+    this.emit(id, { state: "sincronizado", at: link.syncedAt, version: link.version, rev });
     void this.push(id);
   }
 

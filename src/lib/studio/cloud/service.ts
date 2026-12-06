@@ -11,7 +11,6 @@ import { errorFields, log } from "../../observability/log.ts";
 import { ValidationError } from "../../http/errors.ts";
 import { parseStudioDocument } from "../document/schema.ts";
 import { serializeStudioDocument } from "../document/migrate.ts";
-import { assertStudioLocksRespected, canEditBrand } from "../document/locks.ts";
 import type { StudioDocument } from "../document/types.ts";
 import { sanitizeGuides } from "../workspace/rulers.ts";
 import type { VersionKind } from "../workspace/versions.ts";
@@ -24,9 +23,11 @@ import {
   parseCloudVersion,
   parseIfNewerThan,
 } from "./schema.ts";
+import { checkCloudLocks } from "./locks.ts";
 import { canWriteCloud, type CloudProject, type CloudProjectMeta, type CloudResult, type CloudSession, type CloudVersionMeta } from "./types.ts";
 
 export type CloudContext = CloudSession;
+export { checkCloudLocks };
 
 type ProjectRow = {
   id: string;
@@ -65,22 +66,6 @@ function failed(scope: string, error: unknown): CloudResult<never> {
   const code = classifyDbError(error);
   if (code === "erro" || code === "nao_configurado") log("error", `studio.cloud.${scope}`, { code, ...errorFields(error) });
   return cloudFailure(code);
-}
-
-/**
- * Regra de travas na nuvem: quem não é owner/admin não pode mexer em camadas/grupos da marca
- * nem remover trava de posição em relação ao que JÁ está na nuvem. Criar projeto (base 0) a
- * partir de um template oficial é permitido, como abrir um template no editor.
- */
-export function checkCloudLocks(previous: StudioDocument | null, next: StudioDocument, role: CloudSession["role"]): CloudResult {
-  if (!previous) return { ok: true };
-  try {
-    assertStudioLocksRespected(previous, next, { allowBrand: canEditBrand(role) });
-    return { ok: true };
-  } catch (error) {
-    if (error instanceof ValidationError) return cloudFailure("travas", error.message);
-    throw error;
-  }
 }
 
 export async function listCloudProjects(db: SupabaseClient, ctx: CloudContext): Promise<CloudResult<{ projects: CloudProjectMeta[] }>> {
@@ -182,6 +167,10 @@ export async function saveCloudVersion(db: SupabaseClient, ctx: CloudContext, ra
     return invalid(error);
   }
   if (!canWriteCloud(ctx.role)) return cloudFailure("sem_permissao");
+  // Só em projeto do workspace ativo (mesma regra do arquivar).
+  const { data: owned, error: readError } = await db.from("studio_projects").select("id").eq("organization_id", ctx.organizationId).eq("id", input.projectId).maybeSingle();
+  if (readError) return failed("version.read", readError);
+  if (!owned) return cloudFailure("nao_encontrado");
   const { error } = await db.rpc("studio_save_version", {
     p_id: input.id,
     p_project_id: input.projectId,

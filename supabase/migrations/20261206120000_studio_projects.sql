@@ -9,8 +9,11 @@
 -- - Concorrência otimista: studio_save_project recebe a versão em que a edição se baseou;
 --   versão diferente = 'studio_version_conflict' (outra aba ou dispositivo salvou antes).
 -- - O documento é o StudioDocument v2 (src/lib/studio/document). A validação completa e as
---   travas de marca ficam na aplicação (parseStudioDocument + assertStudioLocksRespected,
---   mesma regra do v1); o banco garante forma mínima, tamanho, papel, organização e versão.
+--   travas (parseStudioDocument + assertStudioLocksRespected, mesma regra do v1) ficam na
+--   Server Action; o banco garante forma mínima, tamanho, papel, organização e versão e, em
+--   defesa em profundidade, que quem não é owner/admin não altera, cria nem remove camadas e
+--   grupos `locked: "brand"` de um projeto existente (studio_brand_nodes), mesmo chamando a
+--   função direto pela API.
 -- - Projeto não entra na fila de publicação nem no content_hash: é rascunho de trabalho.
 -- - Limites: 60 gravações por minuto por projeto, 60 projetos novos por hora e 1000 ativos
 --   por workspace, 120 versões por hora por projeto (contadores na linha do projeto); versões antigas saem pela mesma
@@ -18,6 +21,20 @@
 -- - Sem delete pelo cliente: arquivar (studio_archive_project). Autosaves não vão para o
 --   audit_log (as versões são o histórico); criação e arquivamento vão.
 -- Migration aditiva: só objetos novos.
+
+-- Camadas e grupos da marca do documento, em ordem de documento (inclui os aninhados).
+-- jsonb compara sem depender da ordem das chaves, então o texto canônico do app e o jsonb
+-- guardado são comparáveis.
+create or replace function public.studio_brand_nodes(p_document jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(jsonb_path_query_array(p_document, 'lax $.pages[*].**?(@.locked == "brand")'), '[]'::jsonb);
+$$;
+
+revoke all on function public.studio_brand_nodes(jsonb) from public, anon, authenticated;
 
 create table public.studio_projects (
   id uuid primary key,
@@ -149,6 +166,8 @@ begin
     if p_base_version <> 0 then
       raise exception 'studio_project_not_found' using errcode = 'P0001';
     end if;
+    -- Serializa as criações do workspace: os limites abaixo não estouram com chamadas simultâneas.
+    perform pg_advisory_xact_lock(hashtextextended('studio_projects:' || p_organization_id::text, 0));
     select count(*) into v_recent from public.studio_projects p
     where p.organization_id = p_organization_id and p.created_at > now() - interval '1 hour';
     select count(*) into v_active from public.studio_projects p
@@ -175,6 +194,9 @@ begin
   end if;
   if v_project.version <> p_base_version then
     raise exception 'studio_version_conflict' using errcode = 'P0001', detail = v_project.version::text;
+  end if;
+  if v_role not in ('owner', 'admin') and public.studio_brand_nodes(v_project.document) <> public.studio_brand_nodes(p_document) then
+    raise exception 'studio_brand_locked' using errcode = '42501';
   end if;
   if v_project.save_window_start > now() - interval '1 minute' then
     if v_project.save_window_count >= 60 then

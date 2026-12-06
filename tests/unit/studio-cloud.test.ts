@@ -10,7 +10,7 @@ import type { StudioDocument } from "../../src/lib/studio/document/types.ts";
 import { classifyDbError, parseCloudSave, parseCloudVersion, reactionTo } from "../../src/lib/studio/cloud/schema.ts";
 import { checkCloudLocks } from "../../src/lib/studio/cloud/service.ts";
 import { cloudLabel } from "../../src/lib/studio/cloud/status.ts";
-import { CloudSync, isPending, retryDelay, type CloudLink, type OutboxEntry, type SyncRow, type SyncStatus, type SyncStore } from "../../src/lib/studio/cloud/sync.ts";
+import { CloudSync, isPending, lineageAfterSync, localWrite, retryDelay, type CloudLink, type OutboxEntry, type SyncRow, type SyncStatus, type SyncStore, type TabLineage } from "../../src/lib/studio/cloud/sync.ts";
 import { canArchiveCloud, canWriteCloud, type CloudProject, type CloudSession } from "../../src/lib/studio/cloud/types.ts";
 import { mergeVersions, type VersionMeta } from "../../src/lib/studio/workspace/versions.ts";
 import { createMemoryCloud } from "../support/memory-cloud.ts";
@@ -95,7 +95,7 @@ test("nuvem: travas da marca conferidas contra o que está na nuvem", () => {
 });
 
 test("nuvem: rótulos do indicador e junção de versões local + nuvem", () => {
-  assert.match(cloudLabel({ state: "sincronizado", at: Date.UTC(2026, 11, 6, 15, 4), version: 3 }).text, /^Salvo na nuvem · \d\d:\d\d$/);
+  assert.match(cloudLabel({ state: "sincronizado", at: Date.UTC(2026, 11, 6, 15, 4), version: 3, rev: 1 }).text, /^Salvo na nuvem · \d\d:\d\d$/);
   const offline = cloudLabel({ state: "offline", retryAt: 10_000, attempt: 2, message: "Sem conexão." }, 5_000);
   assert.equal(offline.tone, "alerta");
   assert.match(offline.detail, /Nova tentativa em 5 s/);
@@ -112,12 +112,15 @@ test("nuvem: rótulos do indicador e junção de versões local + nuvem", () => 
 class MemoryStore implements SyncStore {
   rows = new Map<string, SyncRow>();
   outbox = new Map<string, OutboxEntry>();
-  /** Simula o autosave: grava o documento e sobe o rev. */
-  write(id: string, value: StudioDocument, name = "Projeto"): number {
+  /** Simula o autosave (mesma regra do IndexedDB): grava o documento, sobe o rev e aplica a linhagem da aba. */
+  write(id: string, value: StudioDocument, name = "Projeto", tab: TabLineage | null = null): number {
+    return this.writeTab(id, value, tab, name).rev;
+  }
+  writeTab(id: string, value: StudioDocument, tab: TabLineage | null, name = "Projeto"): { rev: number; tab: TabLineage } {
     const row = this.rows.get(id);
-    const rev = (row?.rev ?? 0) + 1;
-    this.rows.set(id, { id, name, doc: text(value), guides: [], rev, cloud: row?.cloud, cloudStopped: row?.cloudStopped });
-    return rev;
+    const next = localWrite(row ? { rev: row.rev, cloud: row.cloud } : undefined, tab);
+    this.rows.set(id, { id, name, doc: text(value), guides: [], rev: next.rev, cloud: next.cloud, cloudStopped: row?.cloudStopped });
+    return { rev: next.rev, tab: next.tab };
   }
   async loadForSync(id: string) {
     const row = this.rows.get(id);
@@ -142,10 +145,10 @@ class MemoryStore implements SyncStore {
   }
 }
 
-function harness(options: { role?: CloudSession["role"]; online?: () => boolean } = {}) {
+function harness(options: { role?: CloudSession["role"]; online?: () => boolean; api?: ReturnType<typeof createMemoryCloud>; store?: MemoryStore } = {}) {
   const session: CloudSession = { organizationId: ORG, userId: USER, role: options.role ?? "analyst" };
-  const api = createMemoryCloud(session);
-  const store = new MemoryStore();
+  const api = options.api ?? createMemoryCloud(session);
+  const store = options.store ?? new MemoryStore();
   const statuses: SyncStatus[] = [];
   const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
   let now = 1_000_000;
@@ -190,7 +193,7 @@ test("fila: autosave junta rajadas, cria na nuvem (base 0) e depois grava sobre 
   assert.equal(h.timers.filter((timer) => !timer.cleared).length, 1, "um envio agendado para a rajada");
   await h.fire();
   assert.equal(h.api.calls.filter((call) => call === "save").length, 1);
-  assert.deepEqual(h.last(), { state: "sincronizado", at: 1_000_000, version: 1 });
+  assert.deepEqual(h.last(), { state: "sincronizado", at: 1_000_000, version: 1, rev: 2 });
   assert.equal(h.api.rows.get(P1)?.document, text(doc("b")));
   assert.equal(h.store.rows.get(P1)?.cloud?.syncedRev, 2);
 
@@ -280,7 +283,7 @@ test("fila: 'usar a da nuvem' adota a versão remota sem reenviar", async () => 
   await h.sync.adoptRemote(P1, remote, rev);
   await h.settle();
   assert.equal(h.api.calls.filter((call) => call === "save").length, 2, "nenhum envio novo: o documento já é o da nuvem");
-  assert.deepEqual(h.last(), { state: "sincronizado", at: 1_000_000, version: 2 });
+  assert.deepEqual(h.last(), { state: "sincronizado", at: 1_000_000, version: 2, rev });
 });
 
 test("fila: ao voltar para a aba, versão nova da nuvem chega ao editor só se não há pendência", async () => {
@@ -353,5 +356,94 @@ test("fila: gravação local durante o envio dispara outro envio no fim", async 
   await h.settle();
   assert.equal(h.api.rows.get(P1)?.document, text(doc("b")));
   assert.equal(h.api.rows.get(P1)?.version, 2);
+  assert.equal(h.last()?.state, "sincronizado");
+});
+
+// ---- correções da revisão independente --------------------------------------------------------
+
+test("linhagem da aba: gravação sem outra aba no meio mantém o vínculo; com outra aba, volta para a base desta", () => {
+  const link: CloudLink = { organizationId: ORG, version: 2, syncedRev: 4, syncedAt: 0 };
+  const same = localWrite({ rev: 4, cloud: link }, { from: 3, rev: 4, cloudVersion: 2 });
+  assert.deepEqual(same, { rev: 5, cloud: link, tab: { from: 3, rev: 5, cloudVersion: 2 } });
+  const other = localWrite({ rev: 6, cloud: { ...link, version: 3, syncedRev: 6 } }, { from: 3, rev: 4, cloudVersion: 2 });
+  assert.deepEqual(other.cloud, { ...link, version: 2, syncedRev: -1 }, "base volta para a v2 que esta aba conhecia; fica pendente");
+  assert.deepEqual(other.tab, { from: 7, rev: 7, cloudVersion: 2 });
+  const fresh = localWrite(undefined, null);
+  assert.deepEqual(fresh, { rev: 1, cloud: undefined, tab: { from: 1, rev: 1, cloudVersion: null } });
+  const tab: TabLineage = { from: 5, rev: 7, cloudVersion: 2 };
+  assert.equal(lineageAfterSync(tab, 6, 4).cloudVersion, 4, "rev desta aba confirmado: base avança");
+  assert.equal(lineageAfterSync(tab, 4, 4).cloudVersion, 2, "rev de antes (ou de outra aba) não mexe");
+});
+
+test("duas abas no mesmo navegador: a segunda gravação vira conflito, não sobrescreve (revisão #1)", async () => {
+  const api = createMemoryCloud({ organizationId: ORG, userId: USER, role: "analyst" });
+  const store = new MemoryStore();
+  const A = harness({ api, store });
+  const B = harness({ api, store });
+  let a = store.writeTab(P1, doc("base"), null);
+  await A.sync.flush(P1);
+  a = { ...a, tab: lineageAfterSync(a.tab, a.rev, 1) };
+  let b = { rev: a.rev, tab: { from: a.rev, rev: a.rev, cloudVersion: 1 } as TabLineage }; // B abriu o mesmo projeto
+  a = store.writeTab(P1, doc("edição da aba A"), a.tab);
+  await A.sync.flush(P1);
+  assert.equal(api.rows.get(P1)?.version, 2);
+  b = store.writeTab(P1, doc("edição da aba B"), b.tab);
+  await B.sync.flush(P1);
+  assert.equal(api.rows.get(P1)?.version, 2, "a nuvem não aceitou a gravação de B por cima");
+  assert.equal(api.rows.get(P1)?.document, text(doc("edição da aba A")));
+  const status = B.last();
+  assert.equal(status?.state, "conflito");
+  assert.equal(status?.state === "conflito" && status.remote.document, text(doc("edição da aba A")), "B vê a de A para escolher");
+  void b;
+});
+
+test("conflito de um projeto deixado de lado reaparece ao voltar a ele (revisão #2)", async () => {
+  const h = harness();
+  h.store.write(P1, doc("1"));
+  await h.sync.flush(P1);
+  h.api.remoteEdit(P1, { document: text(doc("remota")) });
+  h.store.write(P1, doc("2"));
+  const sending = h.sync.flush(P1);
+  h.sync.forget(P1); // trocou de projeto durante o envio
+  await sending;
+  assert.equal(h.sync.status(P1)?.state, "conflito");
+  const before = h.statuses.length;
+  h.sync.request(P1, true); // reabriu e editou
+  await h.settle();
+  assert.equal(h.statuses.slice(before)[0]?.state, "conflito", "o conflito é mostrado de novo, não fica invisível");
+});
+
+test("parada passageira não fica gravada; arquivado fica (revisão #3)", async () => {
+  const h = harness();
+  h.store.write(P1, doc());
+  const realSave = h.api.save;
+  h.api.save = async () => ({ ok: false, code: "nao_configurado", message: "A nuvem do Studio ainda não está ativa." });
+  await h.sync.flush(P1);
+  assert.equal(h.last()?.state, "parado");
+  assert.equal(h.store.rows.get(P1)?.cloudStopped, undefined, "migration ausente não grava pausa permanente");
+  h.api.save = realSave;
+  await h.sync.retry(P1);
+  assert.equal(h.last()?.state, "sincronizado");
+  await h.api.archive(P1);
+  h.store.write(P1, doc("x"));
+  await h.sync.flush(P1);
+  assert.ok(h.store.rows.get(P1)?.cloudStopped, "arquivado continua gravado");
+});
+
+test("'manter a minha' recusada pela marca volta ao conflito com o motivo (revisão #4)", async () => {
+  const h = harness();
+  h.store.write(P1, doc("1"));
+  await h.sync.flush(P1);
+  const base = doc("1");
+  const brandChanged = parseStudioDocument({ ...base, pages: [{ ...base.pages[0], nodes: base.pages[0].nodes.map((node) => (node.id === "logo" ? { ...node, x: 500 } : node)) }] });
+  const remote = h.api.remoteEdit(P1, { document: text(brandChanged) }); // admin mudou a marca
+  h.store.write(P1, doc("minha"));
+  await h.sync.flush(P1);
+  assert.equal(h.last()?.state, "conflito");
+  await assert.rejects(h.sync.keepMine(P1, remote, V1, "Da nuvem"), /marca[\s\S]*Usar a da nuvem/);
+  assert.equal(h.last()?.state, "conflito", "painel volta, com outras saídas");
+  assert.equal(h.api.rows.get(P1)?.document, text(brandChanged), "a marca do admin ficou");
+  const rev = h.store.write(P1, brandChanged);
+  await h.sync.adoptRemote(P1, remote, rev);
   assert.equal(h.last()?.state, "sincronizado");
 });

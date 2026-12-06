@@ -84,6 +84,32 @@ select tests.ok(
   '3c o conflito não muda nada'
 );
 
+-- 3b. Trava de marca no banco (defesa em profundidade): analyst não muda, cria nem remove marca
+\set brand_doc '{"schema":2,"kind":"image","width":1080,"height":1080,"pages":[{"id":"p1","nodes":[{"id":"logo","type":"rect","x":10,"y":10,"width":100,"height":40,"fill":"#FFFFFF","locked":"brand"},{"id":"t","type":"text","text":"Oi","x":1,"y":1}]}]}'
+\set brand_moved '{"schema":2,"kind":"image","width":1080,"height":1080,"pages":[{"id":"p1","nodes":[{"id":"logo","type":"rect","x":99,"y":10,"width":100,"height":40,"fill":"#FFFFFF","locked":"brand"},{"id":"t","type":"text","text":"Oi","x":1,"y":1}]}]}'
+\set brand_free_edit '{"schema":2,"kind":"image","width":1080,"height":1080,"pages":[{"id":"p1","nodes":[{"locked":"brand","fill":"#FFFFFF","height":40,"width":100,"y":10,"x":10,"type":"rect","id":"logo"},{"id":"t","type":"text","text":"Outro","x":300,"y":1}]}]}'
+\set brand_group '{"schema":2,"kind":"image","width":1080,"height":1080,"pages":[{"id":"p1","nodes":[{"id":"logo","type":"rect","x":10,"y":10,"width":100,"height":40,"fill":"#FFFFFF","locked":"brand"},{"id":"g","type":"group","children":[{"id":"selo","type":"rect","locked":"brand","x":0,"y":0,"width":5,"height":5,"fill":"#F00"}]}]}]}'
+\set proj_brand '5d000000-0000-4000-8000-0000000000c1'
+select public.studio_save_project(:'proj_brand', :'org_a', 'Marca', :'brand_doc'::jsonb, '[]'::jsonb, 0);
+select tests.throws(
+  format('select public.studio_save_project(%L, %L, ''Marca'', %L::jsonb, ''[]''::jsonb, 1)', :'proj_brand', :'org_a', :'brand_moved'),
+  'studio_brand_locked', '3d analyst não move camada da marca nem chamando a função direto'
+);
+select tests.throws(
+  format('select public.studio_save_project(%L, %L, ''Marca'', %L::jsonb, ''[]''::jsonb, 1)', :'proj_brand', :'org_a', :'brand_group'),
+  'studio_brand_locked', '3e nem cria marca dentro de grupo'
+);
+select tests.throws(
+  format('select public.studio_save_project(%L, %L, ''Marca'', %L::jsonb, ''[]''::jsonb, 1)', :'proj_brand', :'org_a', :'doc'),
+  'studio_brand_locked', '3f nem remove a marca'
+);
+select version as vbrand from public.studio_save_project(:'proj_brand', :'org_a', 'Marca', :'brand_free_edit'::jsonb, '[]'::jsonb, 1) \gset
+select tests.ok(:vbrand = 2, '3g camada livre muda (ordem das chaves não importa)');
+select tests.login(:'owner_a');
+select version as vbrand2 from public.studio_save_project(:'proj_brand', :'org_a', 'Marca', :'brand_moved'::jsonb, '[]'::jsonb, 2) \gset
+select tests.ok(:vbrand2 = 3, '3h owner altera a marca');
+select tests.login(:'analyst_a');
+
 -- 4. Papéis e isolamento
 select tests.login(:'viewer_a');
 select tests.ok((select count(*) = 1 from public.studio_projects where id = :'proj_a'), '4a viewer lê projetos do workspace');

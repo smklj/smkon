@@ -146,6 +146,8 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 - A Server Action revalida o documento inteiro (`parseStudioDocument`, texto canônico ≤ 256 KiB) e as travas de marca contra o documento que está na nuvem; organização e papel vêm da sessão.
 - Conflito nunca é mesclado automaticamente: o editor mostra as duas versões no canvas e o usuário escolhe; a que sai vira versão "conflito".
 - Versões têm `uid` gerado no navegador, igual nos dois lados (reenvio idempotente); limpeza por tipo igual no navegador e no banco.
+- IndexedDB compartilhado entre abas: cada aba guarda a linhagem do próprio documento (`TabLineage`); gravação com outra aba no meio volta a base para a versão que a aba conhecia, e o envio vira conflito.
+- Marca conferida também na função do banco (`studio_brand_nodes`), para quem não é owner/admin.
 - A fila (`src/lib/studio/cloud/sync.ts`) é pura, com transporte, armazenamento e relógio injetados; testada contra uma nuvem em memória que imita o banco (`tests/support/memory-cloud.ts`, só testes).
 
 **Consequências.** Autosave segue em milissegundos; a nuvem atrasa ~2,5 s por design (debounce). Sem edição simultânea em tempo real (exigiria CRDT/Realtime; fora do custo zero e do escopo). Migration aplicada só com autorização do owner; sem ela o editor para a nuvem com aviso claro e segue local.

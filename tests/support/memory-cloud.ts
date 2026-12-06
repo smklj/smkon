@@ -5,7 +5,9 @@
  * papel viewer só lê, arquivado não grava. O documento passa pelo mesmo parseCloudSave
  * do servidor, então documento inválido é recusado igual.
  */
+import { checkCloudLocks } from "../../src/lib/studio/cloud/locks.ts";
 import { cloudFailure, parseCloudSave, parseCloudVersion } from "../../src/lib/studio/cloud/schema.ts";
+import { parseStudioJson } from "../../src/lib/studio/document/migrate.ts";
 import { canWriteCloud, type CloudApi, type CloudProject, type CloudResult, type CloudSession, type CloudVersionMeta } from "../../src/lib/studio/cloud/types.ts";
 import { VERSION_LIMITS } from "../../src/lib/studio/workspace/versions.ts";
 
@@ -108,6 +110,8 @@ export function createMemoryCloud(session: CloudSession, options: { clock?: () =
       if (row.organizationId !== session.organizationId) return cloudFailure("nao_encontrado");
       if (row.archived) return cloudFailure("arquivado");
       if (row.version !== input.baseVersion) return cloudFailure("conflito");
+      const locks = checkCloudLocks(parseStudioJson(row.document), input.doc, session.role);
+      if (!locks.ok) return locks;
       const at = iso();
       Object.assign(row, { name: input.name, document: input.canonical, guides: input.guides, version: row.version + 1, updatedAt: at, updatedByMe: true, width: input.doc.width, height: input.doc.height });
       return { ok: true, version: row.version, updatedAt: at };
