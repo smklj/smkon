@@ -668,7 +668,7 @@ export function CompositorLab() {
           <section className="motor-panel" aria-labelledby="motor-perf-title">
             <h2 id="motor-perf-title">Desempenho</h2>
             <dl className="motor-stats">
-              <div><dt>Quadros/s (último segundo)</dt><dd>{live ? (live.fps ? live.fps : "0 · parado, sem mudanças") : "—"}</dd></div>
+              <div><dt>Quadros/s (último segundo)</dt><dd>{live ? (live.fps ? live.fps : "0 (parado)") : "—"}</dd></div>
               <div><dt>Quadro (envio→resposta)</dt><dd>{live ? `${live.latency.toFixed(1)} ms` : "—"}</dd></div>
               <div><dt>GPU</dt><dd>{live?.gpu != null ? `${live.gpu.toFixed(1)} ms` : "—"}</dd></div>
               <div><dt>Resolução</dt><dd>{live ? `${Math.round(live.scale * 100)}% · ${live.pixels}` : "—"}</dd></div>
