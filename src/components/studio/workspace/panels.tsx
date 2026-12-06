@@ -354,9 +354,32 @@ export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, canEdi
 
 // ---- Versões ----------------------------------------------------------------------------
 
-const KIND_LABEL: Record<VersionMeta["kind"], string> = { manual: "Manual", auto: "Automática", restauracao: "Antes de restaurar" };
+const EMPTY_SET: ReadonlySet<string> = new Set();
 
-export const VersionsPanel = memo(function VersionsPanel({ versions, busy, onSave, onRestore }: { versions: VersionMeta[] | null; busy: boolean; onSave: (label: string) => void; onRestore: (version: VersionMeta) => void }) {
+const KIND_LABEL: Record<VersionMeta["kind"], string> = { manual: "Manual", auto: "Automática", restauracao: "Antes de restaurar", conflito: "Conflito" };
+
+function whereLabel(version: VersionMeta, pending: ReadonlySet<string>, cloudOn: boolean): string {
+  if (version.local && version.cloud) return "aqui e na nuvem";
+  if (version.cloud) return "na nuvem";
+  if (!cloudOn) return "neste navegador";
+  return pending.has(version.uid) ? "aqui · na fila da nuvem" : "só neste navegador";
+}
+
+export const VersionsPanel = memo(function VersionsPanel({
+  versions,
+  busy,
+  onSave,
+  onRestore,
+  pending = EMPTY_SET,
+  cloudOn = false,
+}: {
+  versions: VersionMeta[] | null;
+  busy: boolean;
+  onSave: (label: string) => void;
+  onRestore: (version: VersionMeta) => void;
+  pending?: ReadonlySet<string>;
+  cloudOn?: boolean;
+}) {
   const [label, setLabel] = useState("");
   return (
     <div className="ws-versions">
@@ -378,11 +401,11 @@ export const VersionsPanel = memo(function VersionsPanel({ versions, busy, onSav
       {versions?.length ? (
         <ol className="ws-version-list">
           {versions.map((version) => (
-            <li key={version.id}>
+            <li key={version.uid}>
               <div>
                 <strong>{version.label}</strong>
                 <span>
-                  {KIND_LABEL[version.kind]} · {formatVersionTime(version.savedAt)} · {formatBytes(version.bytes)}
+                  {KIND_LABEL[version.kind]} · {formatVersionTime(version.savedAt)} · {formatBytes(version.bytes)} · {whereLabel(version, pending, cloudOn)}
                 </span>
               </div>
               <button type="button" className="ws-btn ws-btn-ghost" disabled={busy} onClick={() => onRestore(version)} aria-label={`Restaurar ${version.label} de ${formatVersionTime(version.savedAt)}`}>

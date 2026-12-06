@@ -3,6 +3,7 @@
  * Teste de interação e medição do Editor PRO (Marco M2) num navegador de verdade.
  *
  *   node tests/gpu/workspace.mjs                 → roteiro completo (zoom ancorado, pan, encaixe, histórico,
+ *                                                  nuvem do M2.2 contra a nuvem em memória: fila, offline, conflito,
  *                                                  paleta, menu de contexto, guias, autosave + recarga, versões,
  *                                                  atalho personalizado, exportação) e medições
  *   node tests/gpu/workspace.mjs --out <pasta>   → grava relatório JSON e capturas (1440 px e 390 px)
@@ -158,6 +159,180 @@ async function benchInPage(page, kind, seconds) {
     },
     { kind, seconds },
   );
+}
+
+async function cloudState(page) {
+  return page.locator(".ws-cloud").first().getAttribute("data-state");
+}
+
+async function waitCloud(page, state, timeout = 20_000) {
+  await page.waitForFunction((wanted) => document.querySelector(".ws-cloud")?.getAttribute("data-state") === wanted, state, { timeout });
+}
+
+/** Projeto aberto no editor (o id fica no localStorage do editor), como está na nuvem de teste. */
+async function cloudRow(page) {
+  return page.evaluate(() => {
+    const row = window.__nuvem.rows.get(JSON.parse(localStorage.getItem("smkon.studio.ultimoProjeto")));
+    return row ? { id: row.id, version: row.version, nodes: JSON.parse(row.document).pages[0].nodes.length, name: row.name } : null;
+  });
+}
+
+/** Grava "por outra aba/dispositivo" na nuvem de teste: tira a última camada da página 1. */
+async function remoteDrop(page) {
+  return page.evaluate(() => {
+    const row = window.__nuvem.rows.get(JSON.parse(localStorage.getItem("smkon.studio.ultimoProjeto")));
+    const doc = JSON.parse(row.document);
+    doc.pages[0].nodes = doc.pages[0].nodes.slice(0, -1);
+    return window.__nuvem.remoteEdit(row.id, { document: JSON.stringify(doc) }).version;
+  });
+}
+
+async function drawRect(page, at) {
+  const r = await docRect(page);
+  const z = r.width / 1080;
+  await page.keyboard.press("r");
+  await page.mouse.move(r.x + at * z, r.y + at * z);
+  await page.mouse.down();
+  await page.mouse.move(r.x + (at + 120) * z, r.y + (at + 90) * z, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.press("v");
+}
+
+async function cloudChecks(browser, port, errors, shot) {
+  const measures = {};
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  page.on("console", (msg) => msg.type() === "error" && errors.push(`[nuvem] ${msg.text()}`));
+  page.on("pageerror", (err) => errors.push(`[nuvem] ${String(err)}`));
+  await page.goto(`http://127.0.0.1:${port}/editor.html?nuvem=analyst`);
+  await page.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+  await openSource(page, "Post quadrado 1:1");
+  await waitCloud(page, "sincronizado");
+  let row = await cloudRow(page);
+  const label = (await page.locator(".ws-cloud").textContent()) ?? "";
+  check("nuvem: projeto aberto sobe sozinho e o indicador mostra a hora", row?.version >= 1 && /Salvo na nuvem · \d\d:\d\d/.test(label), `${label} · v${row?.version}`);
+
+  // Edição → autosave local → envio (espera de 2,5 s para juntar rajadas).
+  const t0 = Date.now();
+  await drawRect(page, 100);
+  await page.waitForFunction((v) => window.__nuvem.rows.get(JSON.parse(localStorage.getItem("smkon.studio.ultimoProjeto"))).version > v, row.version, { timeout: 20_000 });
+  await waitCloud(page, "sincronizado");
+  measures.edicaoAteNuvemMs = Date.now() - t0;
+  const after = await cloudRow(page);
+  check("nuvem: edição chega à nuvem com versão nova", after.version === row.version + 1 && after.nodes === row.nodes + 1, `v${row.version} → v${after.version} em ${measures.edicaoAteNuvemMs} ms (inclui a espera de 2,5 s)`);
+  row = after;
+
+  // Versão manual sobe com o mesmo uid e o painel marca onde ela está.
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => window.__nuvem.versions.size >= 1, null, { timeout: 15_000 });
+  await page.waitForFunction(() => document.querySelector(".ws-version-list li")?.textContent?.includes("aqui e na nuvem"), null, { timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  const versionRow = (await page.locator(".ws-version-list li").first().textContent()) ?? "";
+  check("nuvem: versão salva (Ctrl+S) sobe e o painel mostra “aqui e na nuvem”", versionRow.includes("aqui e na nuvem"), versionRow);
+
+  // Navegador offline: nada sai; volta a conexão: sobe sozinho.
+  await context.setOffline(true);
+  await drawRect(page, 420);
+  await waitCloud(page, "offline");
+  const offlineLabel = (await page.locator(".ws-cloud").textContent()) ?? "";
+  await shot(page, "editor-nuvem-offline-1440.png");
+  const duringOffline = await cloudRow(page);
+  await context.setOffline(false);
+  await page.waitForFunction((v) => window.__nuvem.rows.get(JSON.parse(localStorage.getItem("smkon.studio.ultimoProjeto"))).version > v, row.version, { timeout: 20_000 });
+  await waitCloud(page, "sincronizado");
+  row = await cloudRow(page);
+  check("nuvem: offline fica na fila e sobe quando a conexão volta", duringOffline.version === after.version && row.nodes === after.nodes + 1, `${offlineLabel} → v${row.version}`);
+
+  // Servidor fora (rede ok): tenta de novo com espera crescente.
+  await page.evaluate(() => (window.__nuvem.offline = true));
+  await drawRect(page, 600);
+  await waitCloud(page, "offline");
+  const retryTitle = (await page.locator(".ws-cloud").getAttribute("title")) ?? "";
+  await page.evaluate(() => (window.__nuvem.offline = false));
+  await waitCloud(page, "sincronizado", 30_000);
+  const afterRetry = await cloudRow(page);
+  check("nuvem: servidor fora → nova tentativa automática", afterRetry.version === row.version + 1, retryTitle);
+  row = afterRetry;
+
+  // Conflito: outra aba grava antes; compara no canvas; "Manter a minha".
+  await remoteDrop(page);
+  await drawRect(page, 760);
+  await page.waitForSelector(".ws-conflict", { timeout: 20_000 });
+  const chip = await cloudState(page);
+  await page.getByRole("radio", { name: /Da nuvem/ }).click();
+  await page.waitForTimeout(400);
+  const showingCloud = await page.getByRole("radio", { name: /Da nuvem/ }).getAttribute("aria-checked");
+  await shot(page, "editor-nuvem-conflito-1440.png");
+  const localLayers = await layerCount(page);
+  await page.getByRole("button", { name: "Manter a minha" }).click();
+  await waitCloud(page, "sincronizado");
+  const kept = await cloudRow(page);
+  const conflictVersions = await page.evaluate(() => [...window.__nuvem.versions.values()].filter((v) => v.kind === "conflito").length);
+  check("nuvem: conflito abre a comparação; “Manter a minha” regrava e guarda a da nuvem como versão", chip === "conflito" && showingCloud === "true" && kept.nodes === localLayers && conflictVersions === 1 && (await page.locator(".ws-conflict").count()) === 0, `camadas na nuvem ${kept.nodes} = locais ${localLayers}; versões de conflito ${conflictVersions}`);
+
+  // Conflito de novo: "Usar a da nuvem" troca o documento (desfazível) e não reenvia nada.
+  await remoteDrop(page);
+  const remoteNodes = (await cloudRow(page)).nodes;
+  await drawRect(page, 840);
+  await page.waitForSelector(".ws-conflict", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Usar a da nuvem" }).click();
+  await waitCloud(page, "sincronizado");
+  await page.waitForTimeout(300);
+  const usedCloud = await layerCount(page);
+  const historyText = (await page.locator(".ws-history-list").textContent()) ?? "";
+  check("nuvem: “Usar a da nuvem” abre a versão remota como passo do histórico", usedCloud === remoteNodes && historyText.includes("Usar a versão da nuvem"), `${usedCloud} camadas`);
+
+  // Atualização vinda de outro membro sem nada pendente aqui: aplica ao voltar para a aba.
+  const pages = [page, await context.newPage()];
+  await pages[1].goto("about:blank");
+  await remoteDrop(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForFunction((n) => document.querySelectorAll(".ws-dock-left .ws-layer").length === n, remoteNodes - 1, { timeout: 15_000 });
+  await page.waitForFunction(() => /atualizado com a versão/.test(document.querySelector(".ws-toast")?.textContent ?? ""), null, { timeout: 10_000 });
+  const toast = (await page.locator(".ws-toast").textContent()) ?? "";
+  check("nuvem: versão nova de outro membro entra ao voltar para a aba (sem conflito)", (await page.locator(".ws-conflict").count()) === 0, toast);
+  await pages[1].close();
+
+  // Lista da organização.
+  await page.getByRole("button", { name: "Projetos" }).click();
+  await page.getByRole("tab", { name: "Na nuvem" }).click();
+  await page.waitForSelector(".ws-project-list li", { timeout: 10_000 });
+  const listed = await page.locator(".ws-project-list li").count();
+  await shot(page, "editor-nuvem-projetos-1440.png");
+  await page.getByRole("tab", { name: "Neste navegador" }).click();
+  const badge = (await page.locator(".ws-project-list .ws-badge").first().textContent()) ?? "";
+  await page.getByRole("button", { name: "Fechar" }).first().click();
+  check("nuvem: aba “Na nuvem” lista os projetos do workspace e a local mostra o selo", listed >= 1 && /nuvem/.test(badge), `${listed} na nuvem · selo “${badge}”`);
+  await context.close();
+
+  // Viewer: edita só no navegador e o indicador explica.
+  const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const vpage = await viewer.newPage();
+  vpage.on("pageerror", (err) => errors.push(`[viewer] ${String(err)}`));
+  await vpage.goto(`http://127.0.0.1:${port}/editor.html?nuvem=viewer`);
+  await vpage.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+  await waitSaved(vpage);
+  await waitCloud(vpage, "local");
+  const viewerSaves = await vpage.evaluate(() => window.__nuvem.calls.filter((c) => c === "save").length);
+  check("nuvem: viewer fica só no navegador (nenhuma gravação na nuvem)", viewerSaves === 0, (await vpage.locator(".ws-cloud").getAttribute("title")) ?? "");
+  await viewer.close();
+
+  // 390 px com a nuvem: indicador cabe e não cria rolagem horizontal.
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const phone = await mobile.newPage();
+  phone.on("pageerror", (err) => errors.push(`[nuvem 390] ${String(err)}`));
+  await phone.goto(`http://127.0.0.1:${port}/editor.html?nuvem=analyst`);
+  await phone.waitForSelector(".ws-sheet-tabs", { timeout: 30_000 });
+  await waitCloud(phone, "sincronizado");
+  await shot(phone, "editor-nuvem-390.png");
+  const scrollW = await phone.evaluate(() => document.documentElement.scrollWidth);
+  if (scrollW > 390) console.log("transborda:", await phone.evaluate(() => [...document.querySelectorAll(".ws-topbar *")].filter((el) => el.getBoundingClientRect().right > 390).map((el) => `${el.className || el.tagName}:${Math.round(el.getBoundingClientRect().right)}`).slice(0, 8).join(", ")));
+  check("nuvem 390 px: indicador visível e sem rolagem horizontal", scrollW <= 390 && (await phone.locator(".ws-cloud").isVisible()), `scrollWidth ${scrollW}`);
+  await mobile.close();
+  return measures;
 }
 
 async function main() {
@@ -408,6 +583,9 @@ async function main() {
     const pressed = await logoEye.getAttribute("aria-pressed");
     check("membro sem owner/admin não oculta nem edita camada de marca", pressed === "true" && /marca/.test(toast) && propsDisabled, `${toast} · olho=${pressed} · propriedades desabilitadas=${propsDisabled}`);
     await member.close();
+
+    // ---- nuvem do workspace (M2.2), contra a nuvem em memória com as regras do banco ----------
+    report.measures.nuvem = await cloudChecks(browser, port, errors, shot);
 
     check("sem erros no console", errors.length === 0, errors.slice(0, 5).join(" | "));
   } finally {

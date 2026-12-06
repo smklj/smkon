@@ -2398,6 +2398,55 @@ export type Database = {
           },
         ]
       }
+      studio_projects: {
+        Row: {
+          archived_at: string | null
+          archived_by: string | null
+          created_at: string
+          created_by: string
+          document: Json
+          guides: Json
+          height: number | null
+          id: string
+          name: string
+          organization_id: string
+          save_window_count: number
+          save_window_start: string
+          updated_at: string
+          updated_by: string
+          version: number
+          version_window_count: number
+          version_window_start: string
+          width: number | null
+        }
+        Insert: never
+        Update: never
+        Relationships: [
+          {
+            foreignKeyName: "studio_projects_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      studio_project_versions: {
+        Row: {
+          bytes: number
+          created_at: string
+          created_by: string
+          document: Json
+          id: string
+          kind: string
+          label: string
+          organization_id: string
+          project_id: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
     }
     Views: {
       affiliate_commission_summary: {
@@ -2655,6 +2704,34 @@ export type Database = {
           p_legal_basis: string
           p_phone: string | null
           p_purpose: string
+        }
+        Returns: undefined
+      }
+      studio_archive_project: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
+      studio_save_project: {
+        Args: {
+          p_base_version: number
+          p_document: Json
+          p_guides: Json
+          p_id: string
+          p_name: string
+          p_organization_id: string
+        }
+        Returns: {
+          updated_at: string
+          version: number
+        }[]
+      }
+      studio_save_version: {
+        Args: {
+          p_document: Json
+          p_id: string
+          p_kind: string
+          p_label: string
+          p_project_id: string
         }
         Returns: undefined
       }

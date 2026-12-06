@@ -251,8 +251,8 @@ test("versões: automática a cada 5 min com mudança e limpeza por tipo", () =>
   assert.equal(shouldAutoVersion(0, AUTO_VERSION_INTERVAL_MS - 1, true), false);
   assert.equal(shouldAutoVersion(0, AUTO_VERSION_INTERVAL_MS, true), true);
   assert.equal(shouldAutoVersion(0, AUTO_VERSION_INTERVAL_MS * 10, false), false);
-  const versions: VersionMeta[] = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, savedAt: 1000 + i, kind: i % 2 ? "manual" : "auto", label: "", bytes: 1 }));
-  assert.deepEqual(versionsToPrune(versions, { manual: 2, auto: 1, restauracao: 1 }).sort(), [1, 2, 3]);
+  const versions: VersionMeta[] = Array.from({ length: 6 }, (_, i) => ({ uid: `v${i + 1}`, savedAt: 1000 + i, kind: i % 2 ? "manual" : "auto", label: "", bytes: 1, local: true, cloud: false }));
+  assert.deepEqual(versionsToPrune(versions, { manual: 2, auto: 1, restauracao: 1, conflito: 1 }).sort(), ["v1", "v2", "v3"]);
 });
 
 // ---- árvore -----------------------------------------------------------------------------
