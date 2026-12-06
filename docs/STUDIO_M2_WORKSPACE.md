@@ -57,8 +57,8 @@ Ambiente: contêiner de nuvem **sem GPU**, Chromium 158 com **llvmpipe** (WebGL 
 | Autosave no IndexedDB | 5–8 ms (documento de 317 B); versão da cena de 50 camadas: 8,6 KiB |
 | Exportar PNG 1080×1080 (Ctrl+Shift+E) | ~100 ms |
 | Pan com 50 camadas (pior caso: 15 modos ≠ Normal, 4 grupos isolados), 60 eventos/s | mediana **44–47 quadros/s** (Worker; 2 execuções) |
-| Arrastar camada com 50 camadas, 60 eventos/s | mediana **52–53 quadros/s** |
-| Zoom contínuo (Ctrl + roda) com 50 camadas, ~50 eventos/s | mediana **26–32 quadros/s** (22 antes de reaproveitar buffer e texturas na interação) |
+| Arrastar camada com 50 camadas, 60 eventos/s | mediana **50–53 quadros/s** |
+| Zoom contínuo (Ctrl + roda) com 50 camadas, ~50 eventos/s | mediana **26–33 quadros/s** (22 antes de reaproveitar buffer e texturas na interação) |
 | Heap JS durante as medições | 10,7 MiB antes e depois (sem vazamento visível) |
 | Bundle | chunk do editor 28,9 KB gzip (só cliente, sob demanda) + motor do M1; Worker da Cloudflare segue 0,90 MB gzip (`check:worker` OK) |
 
