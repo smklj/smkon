@@ -2,7 +2,7 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 05/12/2026 — Fase 0 (sessão manual com o owner).
+Última atualização: 05/12/2026 — Fase 0 (sessão manual com o owner); Agendamento 2: A0.
 
 ---
 
@@ -97,10 +97,55 @@ Decisões de pesquisa: (vazio)
 Marcos concluídos: (vazio)
 
 ## Agendamento 2 — Painel de Controle
-**Estado:** não iniciado. **Próximo passo exato:** Marco A0 — inventário tela a tela de `src/app/(app)/painel/**` e `src/app/(app)/admin/**` (rota, estados loading/empty/error presentes ou não, ações destrutivas sem confirmação, botões sem handler real, dados mockados) registrado nesta seção como checklist. Depois: A1 Central de Integrações & Contas (status real por conector, "Testar conexão", indicação da variável da Cloudflare; inclui trocar o rótulo "Vercel AI Gateway", ADR-005) → A2 padronização de tabela (busca, filtro, ordenação, paginação, números à direita em `pt-BR`/R$) → A3 formulários com validação inline e prevenção de duplo clique → CRUDs ligados à mesma fonte da loja (produtos/variações/estoque, pedidos/status, clientes, cupons, banners, configurações), um por rodada.
+**Estado:** A0 entregue (inventário, branch `feature/admin-a0-inventario`). **Próximo passo exato:** Marco **A0.1 — integridade e segurança dos endpoints da loja no painel** (só servidor + regra pura, sem redesenho de tela): (1) confirmar em staging, por consulta de leitura ao `information_schema`, o schema real de `store_orders`/`store_shipment_events` (ver divergência D1 abaixo; a consulta foi bloqueada nesta rodada sem autorização do owner) e alinhar `GET/PATCH /api/admin/store/orders` ao contrato do repositório (`src/lib/store/repository.ts`, que já mapeia `total_cents → total_amount_cents`); (2) `src/lib/admin/order-status.ts` com a máquina de transições de pedido (`pending_payment → paid → preparing → shipped → delivered`, `cancelled`/`refunded` só nos estados válidos; `paid` manual exige motivo e gera evento auditável) + testes; (3) allowlist e validação no `PATCH /api/admin/store/products` (hoje espalha o corpo inteiro com service role); (4) remover `score: 9.0`/"Verificado pela curadoria" e a imagem de marca usada como foto de produto. Depois: A1 Central de Integrações → A2 tabelas → A3 formulários → CRUDs, um por rodada.
+
+Decisão desta rodada: A0.1 entra **antes** do A1 porque o inventário achou escrita sem allowlist com service role, status de pedido livre e métricas financeiras que não batem com o schema da migration — integridade financeira e segurança vêm antes de feature (regras 4, 7 e "registro financeiro auditável").
 
 Decisões de pesquisa: (vazio)
-Marcos concluídos: (vazio)
+
+### Inventário A0 (05/12/2026) — tela a tela
+Método: leitura de cada arquivo do escopo, das rotas de API que ele chama e do schema em `supabase/migrations`; proteção de rota medida com `next dev` (Supabase de teste fictício) e `vite preview` (bundle do Worker, sem env). Telas autenticadas **não foram vistas no navegador**: não há credencial de teste nesta sessão. Trava automática: `tests/unit/admin-inventory-ratchet.test.ts` conta as dívidas abaixo e falha se aumentarem (cada correção baixa o número).
+
+Proteção de rota (medido): anônimo em `/painel`, `/admin`, `/admin/loja` → 307 para `/login?next=...`; `/api/admin/store/*` → 401; sem env de Auth → 503 (fail-closed). Papel: as 4 rotas `api/admin/store/*` exigem owner/admin e filtram por `organization_id` da sessão (fixado no teste). As **páginas** não checam papel: o menu mostra "Segurança e admin" e "Loja Virtual" a qualquer membro (`src/lib/navigation.ts:29-30`).
+
+**`/painel`** — `src/app/(app)/painel/page.tsx` (Server Component)
+- [x] Loading: `(app)/loading.tsx` · Empty: fila, publicações, domínios e onboarding com ação primária · Error: `feedback-error` com `role="alert"`
+- [ ] Erro sem retry (só texto "tente novamente", `page.tsx:221-225`)
+- [ ] R2 "Vendas próprias" lê só `sales_orders` (conectores, `workspace_overview` em `20261119030000_workspace_overview_trends.sql:120-129`); pedidos da **loja própria** (`store_orders`) não entram — a loja não alimenta o painel (`store_orders.sales_order_id` existe mas não é preenchido no painel). Texto "A ingestão de pedidos chega com o primeiro conector (S11)" (`page.tsx:397`) está desatualizado
+- [x] Sem botão fake; números com `Intl.NumberFormat("pt-BR")` e moeda de origem; domínios separados
+
+**`/admin`** — `src/app/(app)/admin/page.tsx` + `src/components/admin/*`
+- [x] Prontidão (`ReadinessPanel`): só owner/admin, mostra nomes de variáveis, nunca valores
+- [ ] Prontidão marca o modelo como pronto com `AGENT_MODEL_AUTH=oidc` (`src/lib/readiness/checks.ts:162-164`), modo que não existe na Cloudflare (ADR-005); rótulo "Vercel AI Gateway" em `checks.ts:60-61` (A1)
+- [ ] Prontidão não cobre Mercado Pago, Melhor Envio, Stripe, `STORE_TOKEN_ENCRYPTION_KEY`, e-mail e analytics (só núcleo, site-url, service, Metricool, Mercado Livre, Hotmart, agentes, IA, Kiwify) (A1)
+- [ ] Nenhum "Testar conexão" no painel; Metricool não tem tela de credencial no admin (só `api/integrations/metricool/sync`), embora `PENDENCIAS_MANUAIS.md` aponte "tela Integrações → Metricool" (A1)
+- [ ] Mercado Livre: rota `api/integrations/mercado-livre/disconnect` existe sem botão na UI (`MercadoLivreConnectCard.tsx`) (A1)
+- [x] Membros: troca de papel e remoção com `useActionState`, `disabled` no envio, confirmação na remoção (`MemberControls.tsx:57`); Convites: revogar com confirmação (`InvitationsPanel.tsx:93`), skeleton, vazio e erro
+- [ ] Ações externas (`ExternalActionsPanel.tsx`): "Cancelar" e "Recusar" sem confirmação (`:235`, `:247`); loading em texto simples (`:133`); 5 botões com `className="btn ..."`, classe inexistente no CSS → botões sem estilo (`:233-274`); textos com "↗" e "&"
+- [ ] Conteúdos (`ContentList.tsx`): sem paginação/busca; data sem fuso do workspace (`:69`)
+- [ ] "Modelo operacional" cita "Vercel" como escopo da área 08 (`src/lib/admin/constants.ts:29`, ADR-001)
+- [ ] Página não exige papel: membro comum vê painéis que dizem "visível só para owner" (ok), mas a página inteira é anunciada no menu
+
+**`/admin/loja`** — `src/app/(app)/admin/loja/page.tsx` + `StoreAdminClient.tsx` (1 403 linhas, 218 `style={{...}}` inline no escopo)
+- [ ] **D1 — divergência de schema (P0, a confirmar):** a migration `20261125120000_storefront_commerce.sql:233-275` cria `store_orders` com `total_cents`, `shipping_carrier`, status `pending_payment|paid|...`; `database.types.ts` (editado à mão em 02/12) e o admin usam `total_amount_cents`, `shipping_carrier_name`, `awaiting_payment|payment_confirmed`. Se o banco seguir a migration: total vira `NaN` na lista, faturamento/ticket ficam sempre 0, "Aguardando pagamento" sempre 0, e salvar "Pagamento Confirmado"/"Aguardando Pagamento" viola o `check` (500). `store_shipment_events.organization_id` é `not null` e o insert de `orders/route.ts:114` não o envia (erro ignorado)
+- [ ] **Status de pedido livre (P0):** `orders/route.ts:81` grava qualquer string; marcar "pago" à mão não mexe em `payment_status`, não registra quem/por quê e conta como faturamento (`:39`) — registro financeiro não auditável
+- [ ] **Mass assignment (P0):** `products/route.ts:148-157` espalha o corpo no `update` com service role (permite trocar `organization_id`, `score`, `slug`, `revenue_domain`...)
+- [ ] **Evidência fabricada (P0):** `products/route.ts:118-119` grava `score: 9.0` e "Verificado pela curadoria oficial SMKON" em todo produto novo; sem imagem, usa `/brand/brand-identity-board.jpg` como foto (`StoreAdminClient.tsx:323`)
+- [ ] **Status de integração falso (P0 de honestidade):** Mercado Pago e Melhor Envio aparecem "Ativo" fixo, sem checar credencial (`StoreAdminClient.tsx:789-815`) (A1)
+- [ ] Métricas "Faturamento Total" calculadas sobre os 100 pedidos mais recentes (`orders/route.ts:31`)
+- [ ] Erros silenciosos: falha de API vira lista vazia ("Nenhum produto cadastrado") — `:108`, `:124`, `:234`, `:251`, `:276`; respostas não-OK ignoradas em publicar/ocultar (`:301`), atualizar pedido (`:363`) e salvar configurações (`:385`). Membro sem papel recebe 403 e vê catálogo "vazio"
+- [ ] 7 `alert()` nativos como feedback (`:309-369`) (A3)
+- [ ] Sem confirmação: excluir cupom (`:1078`), ocultar produto publicado (`:536`), mudar status de pedido/cancelar (`:1339-1394`)
+- [ ] Sem prevenção de duplo clique: criar produto, salvar pedido, pausar/excluir cupom (só configurações e criar cupom têm `disabled`) (A3)
+- [ ] Validação só no envio, sem erro por campo; preço digitado em centavos ("9990") (`:1188`); CEP/WhatsApp/cores sem validação no servidor (`settings/route.ts:37-38`) (A3)
+- [ ] Tabelas de produtos/pedidos/cupons sem busca, filtro, ordenação e paginação; números alinhados à esquerda; status do pedido exibido cru em inglês (`:637`); "Pagamento" mostra "Pendente" para recusado/estornado (`:634`) (A2)
+- [ ] Modais sem `role="dialog"`, `aria-modal`, Esc e foco preso (`:1096`, `:1306`); abas sem `role="tablist"` e fora da URL (`:400-440`)
+- [ ] Loading em texto "Carregando..." em vez de skeleton (`:466`, `:585`, `:997`)
+- [ ] Visual: usa classes da vitrine (`store-btn`, `store-search-input`) e cores fixas `#fff` em vez dos tokens do app; produtos sem edição (só criar e publicar/ocultar), sem variações, estoque só na criação
+- [ ] Webhook exibido como `/api/webhooks/mercadopago` (rota real) — a linha do Mercado Pago em `PENDENCIAS_MANUAIS.md` (seção Loja) diz `/api/webhooks/mercado-pago`: aviso ao Agendamento 1
+
+Marcos concluídos:
+- **A0** (05/12/2026) — inventário acima + `tests/unit/admin-inventory-ratchet.test.ts` (7 catracas + 2 invariantes de autorização). Branch `feature/admin-a0-inventario`.
 
 ## Agendamento 3 — Content Studio
 **Estado:** não iniciado. **Próximo passo exato:** Marco S0 — pesquisa registrada (Web + GitHub) confirmando ADR-007 com medições (tamanho de bundle cliente, licença de cada modelo ONNX), e desenho do `StudioDocument v2` com migração v1 → v2 (ADR-004, aguardando confirmação do owner; enquanto não vier, seguir a proposta sem apagar o editor atual). Depois os 5 marcos da diretriz, nesta ordem, um por vez e 100% testado antes do próximo: M1 motor core + workspace → M2 recorte/borracha/limpeza/seleções/crop → M3 cor, efeitos e tipografia → M4 timeline multipista → M5 áudio, legendas, presets sociais e exportação MP4/WebM.
