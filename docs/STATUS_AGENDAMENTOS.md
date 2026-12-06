@@ -2,7 +2,7 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 06/12/2026 14:10 BRT — Integrador (rodada das 13:57).
+Última atualização: 06/12/2026 20:10 BRT — Integrador (rodada das 19:57).
 
 ---
 
@@ -10,20 +10,21 @@ Memória persistente das três frentes agendadas. Cada rodada começa do zero: *
 Atualizado a cada rodada do Agendamento 4. Nunca faz merge; a ordem abaixo é sugestão para o owner.
 
 **Saúde da `main` (`5da16ef`, 06/12/2026):** CI ✅ · Database migrations ✅ · Cloudflare Deploy ✅ (mas **pula o deploy**: `CLOUDFLARE_API_TOKEN` ausente) · **Playwright · Build local ❌** desde 04/12/2026.
-- Causa raiz do Playwright: o Supabase de **staging `xoyasrizivadxnpmzzno` está `INACTIVE` (pausado)** — conferido pela API do Supabase em 06/12 17:10 UTC. O login mapeava qualquer erro do Auth para "E-mail ou senha inválidos.", o que fez parecer senha errada da conta QA. PR **#153** (`fix/integracao-login-auth-indisponivel`) separa "serviço indisponível" de credencial inválida e deixa o `auth.setup.mjs` com mensagem acionável. O job só fica verde depois que o owner **reativar o staging** (PENDÊNCIAS).
+- Causa raiz do Playwright: o Supabase de **staging `xoyasrizivadxnpmzzno` está `INACTIVE` (pausado)**. Conferido pela API do Supabase em 06/12 às 17:10 UTC e de novo às 23:00 UTC (continua pausado). O login mapeava qualquer erro do Auth para "E-mail ou senha inválidos.", o que fez parecer senha errada da conta QA. PR **#153** (`fix/integracao-login-auth-indisponivel`) separa "serviço indisponível" de credencial inválida e deixa o `auth.setup.mjs` com mensagem acionável. O job só fica verde depois que o owner **reativar o staging** (PENDÊNCIAS).
 - Consequência para as frentes: enquanto o staging estiver pausado, nenhuma rodada valida tela logada no E2E e nenhuma migration pode ir para staging. Não é motivo para bloquear PR de frente; o integrador avalia pelos outros checks.
 
 **Fila sugerida de merge:**
 | # | PR | Frente | Veredito | Depende de |
 |---|---|---|---|---|
-| 1 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | aguardando CI | — |
-| 2 | PR deste status (`chore/integrador-status`) | Integrador | docs | — |
+| 1 | #155 `feature/store-l2-listagem` (Loja L2: card, listagem, filtros) | Loja | ✅ Pode entrar (revisão de `e0dca1d`; typecheck, lint, 776 testes, build, build:vinext e check:worker 0,93 MB verdes) | — (base `main`, sem migration) |
+| 2 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar. O Playwright só fica verde quando o staging for reativado | — |
+| 3 | PR deste status (`chore/integrador-status`) | Integrador | docs | — |
 
-PRs de frente abertos: **nenhum** nesta rodada (S0, M1, M2, M2.2, L0, L1, L1b e A0 já estão na `main`).
+PRs de frente abertos: só o **#155** (Loja). Studio e Painel não têm PR aberto: S0, M1, M2, M2.2 e A0 já estão na `main`.
 
 **PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6, drafts parados desde 01/12), #135 (auditoria), #131, #126, #113. Sugestão: o owner decidir fechar ou retomar; o integrador não mexe.
 
-**Saúde dos agendamentos (06/12):** sem PR duplicado; sem rodada falhando por limite de uso visível no GitHub.
+**Saúde dos agendamentos (06/12, 23:00 UTC):** nenhum PR duplicado. A cadência foi mudada em 06/12 às 17:09 UTC: as frentes rodam a cada 3 h e o Integrador às 01:57, 07:57, 13:57 e 19:57. Mesmo assim, **a última rodada do Studio (18:07 BRT) e a do Painel (17:47 BRT) falharam por limite de uso** (`USAGE_LIMIT_REACHED`, cerca de 12 s depois de começar). A Loja (19:27 BRT) rodou normalmente e entregou o L2. Últimos commits: Studio às 09:55 BRT (M2.2) e Painel em 05/12 às 19:01 BRT (A0). Se as próximas rodadas do Studio e do Painel falharem de novo, a recomendação é intercalar as frentes, para que não rodem no mesmo bloco de 3 h, ou pausar uma delas até o limite renovar. A decisão é do owner.
 
 ---
 
@@ -40,10 +41,10 @@ Trabalho anterior **não retomado** sem autorização do owner: PRs abertos #137
 ## Cadência (America/Sao_Paulo) — de hora em hora desde 05/12/2026 (pedido do owner)
 | Agendamento | Minuto de cada hora | Prefixo de branch | Prefixo de commit |
 |---|---|---|---|
-| 3 — Content Studio | :07 | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
-| 1 — Loja Virtual | :27 | `feature/store-*` | `feat(store):` / `fix(store):` |
-| 2 — Painel de Controle | :47 | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
-| 4 — Integrador | :57 | `fix/integracao-*`, `chore/integrador-status` | `fix(integracao):` / `chore(integrador):` |
+| 3 — Content Studio | :07 (a cada 3 h desde 06/12 17:09 UTC) | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
+| 1 — Loja Virtual | :27 (a cada 3 h) | `feature/store-*` | `feat(store):` / `fix(store):` |
+| 2 — Painel de Controle | :47 (a cada 3 h) | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
+| 4 — Integrador | 01:57, 07:57, 13:57, 19:57 | `fix/integracao-*`, `chore/integrador-status` | `fix(integracao):` / `chore(integrador):` |
 
 Escalonados 20 min para não disputarem o mesmo `main`. Com rodadas a cada hora, **uma rodada pode começar enquanto a anterior da mesma frente ainda está aberta**: antes de criar branch, confira se já existe `feature/<frente>-*` com commit há menos de 90 min e, se existir, continue nela (sem force-push) em vez de abrir outra; nunca abra dois PRs para o mesmo marco.
 
