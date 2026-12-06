@@ -466,3 +466,37 @@
   cursor: pointer;
 }
 .scene-check input { width: 16px; height: 16px; accent-color: var(--info); }
+
+/* Cortes automáticos (Fábrica R4): trechos clicáveis para ouvir antes de aplicar. */
+.auto-cuts-segments { list-style: none; padding-left: 0; gap: 6px; max-height: 240px; }
+.auto-cuts-segments li { display: grid; gap: 2px; }
+.auto-cuts-segment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.auto-cuts-segment:hover:not([aria-disabled="true"]) span:last-child { color: var(--text); text-decoration: underline; }
+.auto-cuts-segment:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; border-radius: 4px; }
+.auto-cuts-segment[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.auto-cuts-tag {
+  flex: none;
+  min-width: 58px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 10px;
+  text-align: center;
+  color: var(--text);
+}
+.auto-cuts-tag.silence { border-color: var(--muted); }
+.auto-cuts-tag.breath { border-color: var(--warn); color: var(--warn); }
+.auto-cuts-tag.retake { border-color: var(--danger); color: var(--danger); }
+.auto-cuts-tag.scene { border-color: var(--ok); color: var(--ok); }
+.auto-cuts-detail { padding-left: 66px; font-size: 10px; color: var(--muted); }
