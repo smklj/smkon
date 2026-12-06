@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import type { ShippingOption } from "@/lib/store/types";
-import { computeCardInstallments, formatMoney, maskCep } from "@/lib/store/format";
+import { formatMoney, maskCep } from "@/lib/store/format";
+import { interestFreeOffer } from "@/lib/commerce/pricing";
+import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { CheckoutStepper } from "@/components/store/CheckoutStepper";
 import { CouponBox } from "@/components/store/CouponBox";
 import {
@@ -43,6 +45,7 @@ export default function LojaCarrinhoPage() {
 
   const [cep, setCep] = useState("");
   const [quotes, setQuotes] = useState<ShippingOption[]>([]);
+  const [shippingNotice, setShippingNotice] = useState<string | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
@@ -54,7 +57,8 @@ export default function LojaCarrinhoPage() {
   const progressPct = Math.min(100, Math.round((subtotalCents / freeGoalCents) * 100));
   const totalCount = items.reduce((acc, i) => acc + i.quantity, 0);
 
-  const cardPreview = computeCardInstallments(totalCents, 6, 6).at(-1);
+  const paymentTerms = usePaymentTerms();
+  const cardPreview = interestFreeOffer(totalCents, paymentTerms);
 
   const runShippingQuote = useCallback(
     async (rawCep: string) => {
@@ -96,6 +100,7 @@ export default function LojaCarrinhoPage() {
         } else {
           const list = (data.options || []) as ShippingOption[];
           setQuotes(list);
+          setShippingNotice(typeof data.notice === "string" ? data.notice : null);
           if (list.length > 0) {
             const existing = shippingOption
               ? list.find((o) => o.serviceId === shippingOption.serviceId)
@@ -465,6 +470,12 @@ export default function LojaCarrinhoPage() {
                   </p>
                 )}
 
+                {quotes.length > 0 && shippingNotice && (
+                  <p className="pdp-shipping-notice" style={{ marginTop: "0.75rem" }} role="note">
+                    {shippingNotice}
+                  </p>
+                )}
+
                 {quotes.length > 0 && (
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", marginTop: "1rem" }}>
                     {quotes.map((opt) => {
@@ -560,7 +571,7 @@ export default function LojaCarrinhoPage() {
                 </strong>
                 {cardPreview && (
                   <span style={{ fontSize: "0.74rem", color: "#52525b" }}>
-                    ou em até {cardPreview.label}
+                    ou {cardPreview.count}x de {formatMoney(cardPreview.installmentCents)} sem juros
                   </span>
                 )}
               </div>

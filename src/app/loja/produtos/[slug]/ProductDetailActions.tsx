@@ -1,44 +1,58 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
-import { formatMoney, maskCep } from "@/lib/store/format";
-import { IconCart, IconCheck, IconTruck, IconZap } from "@/components/store/StoreIcons";
+import { maskCep } from "@/lib/store/format";
+import { formatBRL } from "@/lib/commerce/pricing";
+import { describeStock } from "@/lib/commerce/stock";
+import { formatDeliveryDays } from "@/lib/commerce/shipping";
+import { IconCart, IconCheck, IconTruck } from "@/components/store/StoreIcons";
 import type { ShippingOption, StoreProduct } from "@/lib/store/types";
 
 const LAST_CEP_STORAGE_KEY = "smkon_last_cep";
 
-export function ProductDetailActions({ product }: { product: StoreProduct }) {
+type QuoteState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "done"; options: ShippingOption[]; notice: string | null };
+
+/**
+ * Bloco de compra da PDP (venda própria): quantidade, adicionar/comprar, frete por CEP e a
+ * barra fixa do mobile, que só aparece quando os botões principais saem da tela (P1-3).
+ */
+export function ProductDetailActions({ product, isDemo }: { product: StoreProduct; isDemo: boolean }) {
+  const stock = describeStock(product);
+  const canBuy = stock.purchasable && !isDemo;
+  const isPhysical = product.fulfillment_mode === "internal_physical";
+
   const [quantity, setQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
   const [cep, setCep] = useState("");
-  const [quotes, setQuotes] = useState<ShippingOption[]>([]);
-  const [quoteLoading, setQuoteLoading] = useState(false);
-  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<QuoteState>({ status: "idle" });
+  const [stickyVisible, setStickyVisible] = useState(false);
   const addedTimerRef = useRef<number | null>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const cepId = useId();
 
   const { addItem, setShippingOption } = useCart();
   const { trackView } = useWishlist();
   const router = useRouter();
 
-  const isPhysical = product.fulfillment_mode === "internal_physical";
-
   useEffect(() => {
+    // Lido depois da hidratação: o HTML do servidor nunca depende do localStorage.
     const timer = window.setTimeout(() => {
       trackView(product.id);
-      if (isPhysical) {
-        try {
-          const saved = window.localStorage.getItem(LAST_CEP_STORAGE_KEY);
-          if (saved && saved.replace(/\D/g, "").length === 8) {
-            setCep(maskCep(saved));
-          }
-        } catch {
-          // Ignora falha de leitura
-        }
+      if (!isPhysical) return;
+      try {
+        const saved = window.localStorage.getItem(LAST_CEP_STORAGE_KEY);
+        if (saved && saved.replace(/\D/g, "").length === 8) setCep(maskCep(saved));
+      } catch {
+        // Armazenamento indisponível (aba anônima): o campo fica vazio.
       }
-    }, 120);
+    }, 0);
     return () => {
       window.clearTimeout(timer);
       if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
@@ -46,49 +60,75 @@ export function ProductDetailActions({ product }: { product: StoreProduct }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id]);
 
-  const maxStock = product.track_inventory ? product.stock_quantity : 99;
-  const isOutOfStock = product.track_inventory && product.stock_quantity <= 0;
-  const totalPreviewCents = product.price_cents * quantity;
+  useEffect(() => {
+    // Scroll + rAF em vez de IntersectionObserver: um arremesso rápido pode pular o CTA inteiro
+    // sem nenhum quadro de interseção, e o observer não dispararia.
+    const el = actionsRef.current;
+    if (!el) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      setStickyVisible(el.getBoundingClientRect().bottom < 0);
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    onScroll();
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  const safeQty = Math.min(Math.max(1, quantity), Math.max(1, stock.maxQuantity));
+  const totalCents = product.price_cents * safeQty;
+
+  // Frete depende da quantidade: cotação antiga sai da tela quando a quantidade muda.
+  const changeQuantity = (delta: number) => {
+    setQuantity((q) => Math.min(Math.max(1, stock.maxQuantity), Math.max(1, q + delta)));
+    setQuote((prev) => (prev.status === "done" || prev.status === "error" ? { status: "idle" } : prev));
+  };
 
   const handleAddToCart = () => {
-    addItem(product, quantity);
+    if (!canBuy) return;
+    addItem(product, safeQty);
     setJustAdded(true);
     if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
     addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1800);
   };
 
   const handleBuyNow = () => {
-    addItem(product, quantity);
+    if (!canBuy) return;
+    addItem(product, safeQty, { openDrawer: false });
     router.push("/loja/checkout");
   };
 
-  const handleSimulateShipping = async (e: React.FormEvent) => {
+  const handleQuote = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCep = cep.replace(/\D/g, "");
     if (cleanCep.length !== 8) {
-      setQuoteError("Informe um CEP válido com 8 dígitos.");
+      setQuote({ status: "error", message: "O CEP tem 8 números. Confira e tente de novo." });
       return;
     }
-
     try {
       window.localStorage.setItem(LAST_CEP_STORAGE_KEY, cleanCep);
     } catch {
-      // Ignora erro de quota
+      // Sem armazenamento local: segue sem lembrar o CEP.
     }
-
-    setQuoteLoading(true);
-    setQuoteError(null);
+    setQuote({ status: "loading" });
     try {
       const res = await fetch("/api/store/shipping/calculate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           destinationPostalCode: cleanCep,
-          subtotalCents: totalPreviewCents,
           items: [
             {
               productId: product.id,
-              quantity,
+              quantity: safeQty,
               priceCents: product.price_cents,
               weightGrams: product.weight_grams,
               dimensions: {
@@ -101,172 +141,156 @@ export function ProductDetailActions({ product }: { product: StoreProduct }) {
           ],
         }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        options?: ShippingOption[];
+        notice?: string;
+        error?: string;
+      };
       if (!res.ok) {
-        setQuoteError(data.error || "Não foi possível simular o frete.");
-      } else {
-        const list = (data.options || []) as ShippingOption[];
-        setQuotes(list);
-        if (list.length > 0) setShippingOption(list[0]);
+        setQuote({
+          status: "error",
+          message:
+            res.status === 429
+              ? "Muitas consultas seguidas. Espere alguns segundos e tente de novo."
+              : data.error || "Não conseguimos calcular o frete agora. Tente de novo em instantes.",
+        });
+        return;
       }
+      const options = data.options ?? [];
+      if (options.length === 0) {
+        setQuote({ status: "error", message: "Nenhuma entrega disponível para este CEP." });
+        return;
+      }
+      setQuote({ status: "done", options, notice: data.notice ?? null });
+      setShippingOption(options[0]);
     } catch {
-      setQuoteError("Erro ao conectar com o calculador de frete.");
-    } finally {
-      setQuoteLoading(false);
+      setQuote({ status: "error", message: "Sem conexão com o cálculo de frete. Verifique a internet e tente de novo." });
     }
   };
 
+  const buyLabel = isDemo ? "Produto de demonstração" : stock.state === "out" ? "Esgotado" : "Comprar agora";
+
   return (
     <>
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        {/* Seletor de Quantidade */}
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <span style={{ fontSize: "13px", color: "var(--store-muted)" }}>Quantidade:</span>
-          <div className="store-qty-stepper">
-            <button
-              type="button"
-              disabled={quantity <= 1 || isOutOfStock}
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              aria-label="Diminuir quantidade"
-            >
-              -
-            </button>
-            <span>{quantity}</span>
-            <button
-              type="button"
-              disabled={quantity >= maxStock || isOutOfStock}
-              onClick={() => setQuantity((q) => Math.min(maxStock, q + 1))}
-              aria-label="Aumentar quantidade"
-            >
-              +
-            </button>
+      <div ref={actionsRef} className="pdp-actions">
+        {canBuy && stock.maxQuantity > 1 && (
+          <div className="pdp-qty">
+            <span id={`${cepId}-qty`}>Quantidade</span>
+            <div className="pdp-qty-stepper" role="group" aria-labelledby={`${cepId}-qty`}>
+              <button
+                type="button"
+                disabled={safeQty <= 1}
+                onClick={() => changeQuantity(-1)}
+                aria-label="Diminuir quantidade"
+              >
+                −
+              </button>
+              <output aria-live="polite">{safeQty}</output>
+              <button
+                type="button"
+                disabled={safeQty >= stock.maxQuantity}
+                onClick={() => changeQuantity(1)}
+                aria-label="Aumentar quantidade"
+              >
+                +
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Botões de Ação */}
-        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+        <div className="pdp-cta-row">
+          <button type="button" disabled={!canBuy} onClick={handleBuyNow} className="pdp-btn pdp-btn-buy">
+            {buyLabel}
+          </button>
           <button
             type="button"
-            disabled={isOutOfStock}
+            disabled={!canBuy}
             onClick={handleAddToCart}
-            className={
-              justAdded
-                ? "store-btn store-card-btn-added"
-                : "store-btn store-btn-secondary"
-            }
-            style={{ flex: 1, minWidth: "160px", padding: "13px 16px", fontSize: "14px" }}
+            className={`pdp-btn pdp-btn-cart${justAdded ? " is-added" : ""}`}
           >
             {justAdded ? <IconCheck size={16} /> : <IconCart size={16} />}
-            <span>{justAdded ? "Adicionado à sacola!" : "Adicionar ao Carrinho"}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={isOutOfStock}
-            onClick={handleBuyNow}
-            className="store-btn store-btn-primary"
-            style={{ flex: 1, minWidth: "160px", padding: "13px 16px", fontSize: "14px" }}
-          >
-            <IconZap size={15} />
-            <span>{isOutOfStock ? "Produto Esgotado" : "Comprar Agora"}</span>
+            <span>{justAdded ? "Adicionado ao carrinho" : "Adicionar ao carrinho"}</span>
           </button>
         </div>
+        <p className="pdp-sr-status" role="status" aria-live="polite">
+          {justAdded ? `${product.name} adicionado ao carrinho.` : ""}
+        </p>
 
-        {/* Simulador rápido de frete direto na PDP */}
         {isPhysical && (
-          <div className="store-pdp-shipping-box">
-            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700, color: "#09090b", marginBottom: "8px" }}>
-              <IconTruck size={15} />
-              <span>Simular frete e prazo de entrega</span>
-            </div>
-
-            <form onSubmit={handleSimulateShipping} style={{ display: "flex", gap: "8px" }}>
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder="CEP (00000-000)"
-                value={cep}
-                onChange={(e) => setCep(maskCep(e.target.value))}
-                className="store-flow-input"
-                style={{ flex: 1, minWidth: 0, width: "auto", height: "38px", padding: "0 12px", fontSize: "13px" }}
-              />
-              <button
-                type="submit"
-                disabled={quoteLoading}
-                className="store-btn store-btn-secondary"
-                style={{ height: "38px", padding: "0 14px", fontSize: "12.5px", whiteSpace: "nowrap" }}
+          <div className="pdp-shipping">
+            <form onSubmit={handleQuote} className="pdp-shipping-form" noValidate>
+              <label htmlFor={cepId} className="pdp-shipping-label">
+                <IconTruck size={16} />
+                <span>Frete e prazo para o seu CEP</span>
+              </label>
+              <div className="pdp-shipping-row">
+                <input
+                  id={cepId}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="postal-code"
+                  placeholder="00000-000"
+                  value={cep}
+                  onChange={(e) => setCep(maskCep(e.target.value))}
+                  aria-invalid={quote.status === "error" ? true : undefined}
+                  className="pdp-input"
+                />
+                <button type="submit" disabled={quote.status === "loading"} className="pdp-btn pdp-btn-ghost">
+                  {quote.status === "loading" ? "Calculando…" : "Calcular"}
+                </button>
+              </div>
+              <a
+                className="pdp-shipping-help"
+                href="https://buscacepinter.correios.com.br/app/endereco/index.php"
+                target="_blank"
+                rel="noopener noreferrer"
               >
-                {quoteLoading ? "..." : "Calcular"}
-              </button>
+                Não sei meu CEP
+              </a>
             </form>
 
-            {quoteError && (
-              <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#b91c1c" }}>{quoteError}</p>
+            {quote.status === "error" && (
+              <p className="pdp-shipping-error" role="alert">
+                {quote.message}
+              </p>
             )}
 
-            {quotes.length > 0 && (
-              <div style={{ display: "grid", gap: "6px", marginTop: "10px" }}>
-                {quotes.slice(0, 3).map((q) => (
-                  <div
-                    key={q.serviceId}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      fontSize: "12px",
-                      padding: "6px 8px",
-                      borderRadius: "8px",
-                      background: "#ffffff",
-                      border: "1px solid rgba(9, 9, 11, 0.08)",
-                    }}
-                  >
-                    <span style={{ color: "#3f3f46" }}>
-                      <strong>{q.carrierName}</strong> · {q.deliveryDays} {q.deliveryDays === 1 ? "dia útil" : "dias úteis"}
-                    </span>
-                    <strong style={{ color: q.priceCents === 0 ? "#15803d" : "#09090b" }}>
-                      {q.priceCents === 0 ? "Grátis" : formatMoney(q.priceCents)}
-                    </strong>
-                  </div>
-                ))}
+            {quote.status === "done" && (
+              <div className="pdp-shipping-result" aria-live="polite">
+                <ul>
+                  {quote.options.slice(0, 4).map((q) => (
+                    <li key={q.serviceId}>
+                      <span>
+                        <strong>{q.serviceName}</strong>
+                        <span className="pdp-muted"> · chega em até {formatDeliveryDays(q.deliveryDays)}</span>
+                      </span>
+                      <strong className={q.priceCents === 0 ? "is-free" : undefined}>
+                        {q.priceCents === 0 ? "Grátis" : formatBRL(q.priceCents)}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+                {quote.notice && <p className="pdp-shipping-notice">{quote.notice}</p>}
               </div>
             )}
           </div>
         )}
       </div>
 
-      {/* Barra fixa de compra no mobile (<= 960px) */}
-      <div className="store-pdp-sticky-bar">
-        <div style={{ minWidth: 0 }}>
-          <span style={{ display: "block", fontSize: "11px", color: "#52525b", fontWeight: 600 }}>
-            {quantity}x · Total à vista
-          </span>
-          <strong style={{ fontSize: "1.15rem", color: "#9a6e08", lineHeight: 1.1 }}>
-            {formatMoney(totalPreviewCents)}
-          </strong>
+      <div className={`pdp-sticky${stickyVisible ? " is-visible" : ""}`} aria-hidden={!stickyVisible}>
+        <div className="pdp-sticky-price">
+          <span>{safeQty > 1 ? `${safeQty} unidades` : "Total"}</span>
+          <strong>{formatBRL(totalCents)}</strong>
         </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <button
-            type="button"
-            disabled={isOutOfStock}
-            onClick={handleAddToCart}
-            aria-label="Adicionar ao carrinho"
-            className={justAdded ? "store-btn store-card-btn-added" : "store-btn store-btn-secondary"}
-            style={{ height: "42px", padding: "0 12px" }}
-          >
-            {justAdded ? <IconCheck size={16} /> : <IconCart size={16} />}
-          </button>
-          <button
-            type="button"
-            disabled={isOutOfStock}
-            onClick={handleBuyNow}
-            className="store-btn store-btn-primary"
-            style={{ height: "42px", padding: "0 16px", fontSize: "13.5px", whiteSpace: "nowrap" }}
-          >
-            <IconZap size={14} />
-            <span>{isOutOfStock ? "Esgotado" : "Comprar"}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={!canBuy}
+          onClick={handleBuyNow}
+          className="pdp-btn pdp-btn-buy"
+          tabIndex={stickyVisible ? 0 : -1}
+        >
+          {buyLabel === "Comprar agora" ? "Comprar" : buyLabel}
+        </button>
       </div>
     </>
   );

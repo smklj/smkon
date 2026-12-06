@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { getStoreSettings } from "@/lib/store/repository";
 import { CartProvider } from "@/lib/store/cart-context";
 import { WishlistProvider } from "@/lib/store/wishlist-context";
+import { PaymentTermsProvider } from "@/lib/store/pricing-context";
 import { StoreHeader } from "@/components/store/StoreHeader";
 import { StoreFooter } from "@/components/store/StoreFooter";
 import { CartDrawer } from "@/components/store/CartDrawer";
@@ -34,26 +35,28 @@ export default async function LojaLayout({
   const settings = await getStoreSettings();
 
   return (
-    <CartProvider>
-      <WishlistProvider>
-        <Suspense fallback={<div style={{ minHeight: "100vh", background: "#f5f5f7" }} />}>
-          <StoreShell
-            settings={settings}
-            header={<StoreHeader settings={settings} />}
-            overlays={
-              <>
-                <CartDrawer />
-                <CartToast />
-                <WishlistDrawer />
-                <StoreSupportBot storeName={settings.store_name} />
-              </>
-            }
-            footer={<StoreFooter settings={settings} />}
-          >
-            {children}
-          </StoreShell>
-        </Suspense>
-      </WishlistProvider>
-    </CartProvider>
+    <PaymentTermsProvider terms={settings.payment_terms}>
+      <CartProvider>
+        <WishlistProvider>
+          <Suspense fallback={<div style={{ minHeight: "100vh", background: "#f5f5f7" }} />}>
+            <StoreShell
+              settings={settings}
+              header={<StoreHeader settings={settings} />}
+              overlays={
+                <>
+                  <CartDrawer />
+                  <CartToast />
+                  <WishlistDrawer />
+                  <StoreSupportBot storeName={settings.store_name} />
+                </>
+              }
+              footer={<StoreFooter settings={settings} />}
+            >
+              {children}
+            </StoreShell>
+          </Suspense>
+        </WishlistProvider>
+      </CartProvider>
+    </PaymentTermsProvider>
   );
 }

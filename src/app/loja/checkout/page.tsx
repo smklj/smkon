@@ -6,13 +6,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useCart } from "@/lib/store/cart-context";
 import type { ShippingOption, StorePaymentMethod } from "@/lib/store/types";
 import {
-  computeCardInstallments,
   formatMoney,
   maskCep,
   maskCpf,
   maskPhoneBr,
 } from "@/lib/store/format";
 import { CheckoutStepper } from "@/components/store/CheckoutStepper";
+import { interestFreeOffer } from "@/lib/commerce/pricing";
+import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { CouponBox } from "@/components/store/CouponBox";
 import {
   IconBag,
@@ -67,6 +68,7 @@ export default function LojaCheckoutPage() {
 
   // Cotações de frete
   const [shippingQuotes, setShippingQuotes] = useState<ShippingOption[]>([]);
+  const [shippingNotice, setShippingNotice] = useState<string | null>(null);
   const [quotesLoading, setQuotesLoading] = useState(false);
 
   // Pagamento
@@ -75,7 +77,9 @@ export default function LojaCheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const installments = computeCardInstallments(totalCents, 12, 6);
+  // Parcelas: só o "sem juros" que a loja configurou; o resto quem mostra é o Mercado Pago (P0-3).
+  const paymentTerms = usePaymentTerms();
+  const interestFree = interestFreeOffer(totalCents, paymentTerms);
 
   const fetchShippingAndAddress = useCallback(
     async (rawCep: string) => {
@@ -129,6 +133,7 @@ export default function LojaCheckoutPage() {
           const sData = await sRes.json();
           if (sData.options && sData.options.length > 0) {
             setShippingQuotes(sData.options);
+            setShippingNotice(typeof sData.notice === "string" ? sData.notice : null);
             const stillExists = shippingOption
               ? sData.options.find((o: ShippingOption) => o.serviceId === shippingOption.serviceId)
               : null;
@@ -584,6 +589,12 @@ export default function LojaCheckoutPage() {
                     {quotesLoading && <span style={{ fontSize: "0.78rem", color: "#9a6e08" }}>Atualizando cotações...</span>}
                   </div>
 
+                  {shippingQuotes.length > 0 && shippingNotice && (
+                    <p className="pdp-shipping-notice" style={{ margin: "0 0 0.65rem" }} role="note">
+                      {shippingNotice}
+                    </p>
+                  )}
+
                   {shippingQuotes.length > 0 ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
                       {shippingQuotes.map((opt) => {
@@ -704,13 +715,17 @@ export default function LojaCheckoutPage() {
                 onClick={() => setPaymentMethod("credit_card")}
                 className={`store-pay-method ${paymentMethod === "credit_card" ? "is-selected" : ""}`}
               >
-                <span className="store-pay-badge is-installment">Até 6x sem juros</span>
+                {interestFree && (
+                  <span className="store-pay-badge is-installment">Até {interestFree.count}x sem juros</span>
+                )}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.2rem" }}>
                   <IconCreditCard size={20} />
                   <strong style={{ fontSize: "0.98rem" }}>Cartão de Crédito</strong>
                 </div>
                 <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
-                  Parcele em até {installments.at(-1)?.count ?? 12}x com Checkout Pro
+                  {interestFree
+                    ? `${interestFree.count}x de ${formatMoney(interestFree.installmentCents)} sem juros`
+                    : "Parcelas escolhidas no Mercado Pago"}
                 </span>
               </button>
 
@@ -761,31 +776,10 @@ export default function LojaCheckoutPage() {
                   </div>
                 </div>
 
-                {installments.length > 0 && (
-                  <div className="store-installments-box">
-                    <div className="store-installments-grid">
-                      {installments.slice(0, 8).map((opt) => (
-                        <div
-                          key={opt.count}
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            padding: "0.28rem 0.45rem",
-                            borderRadius: "6px",
-                            background: opt.interestFree ? "rgba(22, 163, 74, 0.06)" : "transparent",
-                          }}
-                        >
-                          <span style={{ fontWeight: opt.interestFree ? 600 : 400 }}>{opt.count}x</span>
-                          <span style={{ fontWeight: 700, color: opt.interestFree ? "#15803d" : "#09090b" }}>
-                            {formatMoney(opt.installmentCents)}{" "}
-                            <small style={{ fontWeight: 500, color: "#71717a" }}>
-                              {opt.interestFree ? "s/ juros" : ""}
-                            </small>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                {interestFree && (
+                  <p style={{ margin: "0.6rem 0 0", fontSize: "0.85rem", color: "#15803d", fontWeight: 600 }}>
+                    Até {interestFree.count}x de {formatMoney(interestFree.installmentCents)} sem juros
+                  </p>
                 )}
 
                 <p style={{ margin: "0.85rem 0 0", fontSize: "0.8rem", color: "#52525b", lineHeight: 1.5 }}>

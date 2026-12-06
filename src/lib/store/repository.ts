@@ -2,6 +2,8 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
 import { getDefaultStoreSettings } from "./defaults";
 import { DEMO_STORE_PRODUCTS } from "./demo-catalog";
+import { fallbackCatalogSource, isDemoCatalogEnabled, type CatalogSource } from "./catalog-source";
+import { normalizePaymentTerms } from "@/lib/commerce/pricing";
 import type {
   StoreCouponInfo,
   StoreOrderView,
@@ -71,6 +73,13 @@ export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
       free_shipping_min_cents: row.free_shipping_min_cents ? Number(row.free_shipping_min_cents) : null,
       is_store_active: Boolean(row.is_store_active ?? true),
       updated_at: String(row.updated_at || new Date().toISOString()),
+      payment_terms: normalizePaymentTerms({
+        // O checkout (RPC store_create_order) ainda não aplica desconto Pix: anunciar sem cobrar
+        // seria publicidade enganosa. Liga no L4, junto com a regra no servidor.
+        pixDiscountPercent: null,
+        maxInterestFreeInstallments: row.max_interest_free_installments,
+        minInstallmentCents: row.min_installment_cents,
+      }),
     };
   } catch (err) {
     log("error", "store.getStoreSettings", { error: err instanceof Error ? err.message : String(err) });
@@ -161,7 +170,8 @@ function mapProductRow(row: Record<string, unknown>): StoreProduct {
     price_cents: Number(row.price_cents || 0),
     compare_at_price_cents: row.compare_at_price_cents ? Number(row.compare_at_price_cents) : null,
     currency: String(row.currency || "BRL"),
-    image_urls: images.length > 0 ? images : ["/brand/brand-identity-board.jpg"],
+    // Sem foto cadastrada a lista fica vazia: a vitrine mostra um espaço neutro, nunca outra foto.
+    image_urls: images.filter((url) => url.trim().length > 0),
     fulfillment_mode: fulfillmentMode,
     is_published_in_store: Boolean(row.is_published_in_store),
     is_featured: Boolean(row.is_featured),
@@ -183,7 +193,18 @@ function mapProductRow(row: Record<string, unknown>): StoreProduct {
   };
 }
 
-function filterDemoProducts(options: ListStoreProductsOptions): { products: StoreProduct[]; total: number } {
+export type StoreProductList = { products: StoreProduct[]; total: number; source: CatalogSource };
+
+function catalogFallback(
+  options: ListStoreProductsOptions,
+  failure: "no_client" | "query_error" | "no_rows",
+): StoreProductList {
+  const source = fallbackCatalogSource(failure, isDemoCatalogEnabled());
+  if (source === "demo") return filterDemoProducts(options);
+  return { products: [], total: 0, source };
+}
+
+function filterDemoProducts(options: ListStoreProductsOptions): StoreProductList {
   let items = [...DEMO_STORE_PRODUCTS];
 
   if (options.category) {
@@ -235,14 +256,14 @@ function filterDemoProducts(options: ListStoreProductsOptions): { products: Stor
   const total = items.length;
   const offset = options.offset || 0;
   const limit = options.limit || 24;
-  return { products: items.slice(offset, offset + limit), total };
+  return { products: items.slice(offset, offset + limit), total, source: "demo" };
 }
 
 export async function listStoreProducts(
   options: ListStoreProductsOptions = {},
-): Promise<{ products: StoreProduct[]; total: number }> {
+): Promise<StoreProductList> {
   const supabase = createServiceClient();
-  if (!supabase) return filterDemoProducts(options);
+  if (!supabase) return catalogFallback(options, "no_client");
 
   try {
     let query = supabase
@@ -310,35 +331,49 @@ export async function listStoreProducts(
     const { data, count, error } = await query;
     if (error) {
       log("error", "store.listStoreProducts", { error: error.message });
-      return filterDemoProducts(options);
+      return catalogFallback(options, "query_error");
     }
 
     const rows = (data ?? []) as unknown as Record<string, unknown>[];
     if (rows.length === 0) {
-      return filterDemoProducts(options);
+      return catalogFallback(options, "no_rows");
     }
     return {
       products: rows.map(mapProductRow),
       total: count ?? rows.length,
+      source: "live",
     };
   } catch (err) {
     log("error", "store.listStoreProducts.unhandled", { error: String(err) });
-    return filterDemoProducts(options);
+    return catalogFallback(options, "query_error");
   }
+}
+
+export type StoreProductLookup = {
+  product: StoreProduct | null;
+  related: StoreProduct[];
+  /** "unavailable" = o banco falhou; a página mostra erro com nova tentativa, não 404. */
+  source: CatalogSource;
+};
+
+function demoLookup(slug: string): StoreProductLookup | null {
+  if (!isDemoCatalogEnabled()) return null;
+  const demoMatch = DEMO_STORE_PRODUCTS.find((p) => p.slug === slug || p.id === slug);
+  if (!demoMatch) return null;
+  return {
+    product: demoMatch,
+    related: DEMO_STORE_PRODUCTS.filter((p) => p.id !== demoMatch.id).slice(0, 4),
+    source: "demo",
+  };
 }
 
 export async function getStoreProductBySlug(
   slug: string,
   organizationId?: string,
-): Promise<{ product: StoreProduct | null; related: StoreProduct[] }> {
-  const demoMatch = DEMO_STORE_PRODUCTS.find((p) => p.slug === slug || p.id === slug);
+): Promise<StoreProductLookup> {
   const supabase = createServiceClient();
   if (!supabase) {
-    if (!demoMatch) return { product: null, related: [] };
-    return {
-      product: demoMatch,
-      related: DEMO_STORE_PRODUCTS.filter((p) => p.id !== demoMatch.id).slice(0, 4),
-    };
+    return demoLookup(slug) ?? { product: null, related: [], source: "unavailable" };
   }
 
   try {
@@ -352,7 +387,7 @@ export async function getStoreProductBySlug(
       query = query.eq("organization_id", organizationId);
     }
 
-    // Try finding by slug or UUID
+    // Slug ou UUID
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(slug);
     if (isUuid) {
       query = query.or(`slug.eq.${slug},id.eq.${slug}`);
@@ -361,19 +396,17 @@ export async function getStoreProductBySlug(
     }
 
     const { data, error } = await query.maybeSingle();
-    if (error || !data) {
-      if (demoMatch) {
-        return {
-          product: demoMatch,
-          related: DEMO_STORE_PRODUCTS.filter((p) => p.id !== demoMatch.id).slice(0, 4),
-        };
-      }
-      return { product: null, related: [] };
+    if (error) {
+      log("error", "store.getStoreProductBySlug", { error: error.message });
+      return demoLookup(slug) ?? { product: null, related: [], source: "unavailable" };
+    }
+    if (!data) {
+      return demoLookup(slug) ?? { product: null, related: [], source: "empty" };
     }
 
     const product = mapProductRow(data as Record<string, unknown>);
 
-    // Fetch related items from the same category
+    // Relacionados da mesma categoria
     const { data: relatedData } = await supabase
       .from("products")
       .select("*")
@@ -388,16 +421,11 @@ export async function getStoreProductBySlug(
     return {
       product,
       related: relatedRows.map(mapProductRow),
+      source: "live",
     };
   } catch (err) {
-    log("error", "store.getStoreProductBySlug", { error: String(err) });
-    if (demoMatch) {
-      return {
-        product: demoMatch,
-        related: DEMO_STORE_PRODUCTS.filter((p) => p.id !== demoMatch.id).slice(0, 4),
-      };
-    }
-    return { product: null, related: [] };
+    log("error", "store.getStoreProductBySlug.unhandled", { error: String(err) });
+    return demoLookup(slug) ?? { product: null, related: [], source: "unavailable" };
   }
 }
 

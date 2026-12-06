@@ -91,13 +91,13 @@ Verificado nesta rodada (saída real): `typecheck` ok; `lint` ok; `test:unit` 63
 ---
 
 ## Agendamento 1 — Loja Virtual
-**Estado:** L0 entregue em 05/12/2026 (branch `feature/store-l0-pesquisa-auditoria`, PR aberto como rascunho, aguardando revisão). **Próximo passo exato:** Marco **L1 — PDP + verdade comercial**, em `feature/store-l1-pdp`. Ordem:
-1. P0-1: o catálogo demo só aparece fora de produção (`SMKON_ENV !== "production"`) e com selo "Demonstração". Em produção, estado vazio e estado de erro honestos (`src/lib/store/repository.ts`).
-2. P0-3/P0-4: `src/lib/commerce/pricing.ts` vira a fonte única de preço Pix, parcelas e formatação BRL, com testes. Parcelas sem juros e desconto Pix vêm da configuração; sem configuração, nada é anunciado. Para isso entra uma migration nova **só como arquivo** com `pix_discount_percent`/`max_interest_free_installments`/`min_installment_cents` em `store_settings`, com teste SQL.
-3. P0-5: a resposta de frete sem token sai marcada como estimativa na loja.
-4. PDP: galeria com zoom e miniaturas, variações (se o schema tiver), troca/garantia no bloco de compra, CTA fixo sem cobrir o preço, estoque sem número exato, breadcrumb semântico e "Score" sem estrela.
+**Estado:** L1 entregue em 06/12/2026 (branch `feature/store-l1-pdp`, PR empilhado sobre o L0 #147, aguardando revisão). **Próximo passo exato:** Marco **L1b — variações e avaliações verificadas**, em `feature/store-l1b-variacoes` (a partir da L1 enquanto ela não for mergeada). Ordem:
+1. Migration só em arquivo: `product_variants` (produto, opções tipo cor/tamanho, SKU próprio, preço, estoque, imagem; RLS por `organization_members`) e `product_reviews` (só de pedido pago: `order_item_id` obrigatório, nota 1–5, texto, moderação `pending/approved/rejected`), com testes SQL.
+2. Repositório + regras puras (`src/lib/commerce/variants.ts`: combinação válida, estoque/preço/imagem por variante; `src/lib/commerce/reviews.ts`: média só com avaliação aprovada) com testes.
+3. PDP: seletor de variação como botões (não dropdown), indisponível riscado, foto troca com a variante; bloco de avaliações só quando houver avaliação aprovada (sem estrela vazia nem nota inventada). Carrinho e checkout levando o `variant_id`.
+Depois: L2 (cards, listagem e home: P0-2, P0-6 no card, P0-8, P1-7, P1-9, P2-*).
 
-Lista completa (P0/P1/P2 com arquivo:linha) e plano por marco em `docs/LOJA_L0_PESQUISA_E_AUDITORIA.md`.
+Lista completa (P0/P1/P2 com arquivo:linha) e plano por marco em `docs/LOJA_L0_PESQUISA_E_AUDITORIA.md`. O que o L1 resolveu: `docs/LOJA_L1_PDP.md`.
 
 Decisões de pesquisa (L0, fontes no doc):
 - Abandono médio de 70,22%. A causa nº 1 é custo extra inesperado (40%), então frete e custo total ficam perto do CTA desde a PDP (Baymard).
@@ -106,10 +106,22 @@ Decisões de pesquisa (L0, fontes no doc):
 - Filtros em drawer, com chips aplicados e "Ver N resultados". Card com 2 ou mais imagens no hover. Busca tolerante a erro de digitação e "sem resultados" útil.
 - Direção visual: cromo preto/grafite, superfície de produto em neutro claro, dourado só para foco/ativo e logo, sem gradiente nem blur decorativo, copy factual.
 
-Achado crítico: **a produção (`smkon.smkonlj.workers.dev/loja/produtos`) exibe hoje o catálogo demo**, com produtos, descontos e notas inventados (P0-1).
+Decisões do L1 (06/12/2026):
+- Catálogo demo é **opt-in** (`STORE_DEMO_CATALOG=1`, ou `next dev`), não `SMKON_ENV !== "production"`: a variável é opcional no Worker e, vazia, a regra antiga voltaria a mostrar o demo. Sem banco → "Não conseguimos carregar o catálogo" com "Tentar de novo"; banco sem produto → "Catálogo em preparação".
+- Preço tem fonte única em `src/lib/commerce/pricing.ts`. "Nx sem juros" só com `store_settings.max_interest_free_installments` (migration nova, só arquivo). **Desconto Pix fica desligado até o L4**: o checkout (RPC `store_create_order`) não aplica desconto, e anunciar sem cobrar fere a Lei 13.455. A taxa de 2,49% a.m. inventada (`computeCardInstallments`) foi removida.
+- O "Score SMKON" sai da vitrine: no banco ele é o score interno de oportunidade (0–100) da inteligência de produto, não avaliação de cliente.
+- Frete sem `MELHOR_ENVIO_TOKEN` volta com `estimate: true` e aviso; o frete grátis usa o prazo do serviço mais barato (antes: 5 dias fixos), na simulação e no checkout (`src/lib/commerce/shipping.ts`).
+- Barra fixa do mobile aparece só depois que o CTA principal sai da tela (scroll + rAF; o IntersectionObserver perdia arremessos rápidos). O botão de suporte some da PDP no mobile.
+- Variações e avaliações não têm schema: ficaram para o L1b em vez de entrar pela metade.
+- Produto sem foto usa `/brand/sem-foto.svg` (neutro) em card, carrinho, busca, favoritos e prateleira; nunca a foto de outro produto.
+- Sem cotação da transportadora não existe mais "frete grátis" sozinho no checkout (antes era inserido mesmo sem nenhuma cotação): o pedido recebe `shipping_unavailable`.
+- Os campos de parcelas ainda não estão na tela de configurações (escopo do Painel); até lá, configuração por SQL (PENDÊNCIAS).
+
+Pendência conhecida fora da Loja: o job "Playwright · Build local" falha na `main` desde a Fase 0 (`auth.setup.mjs`, login QA). É prioridade do Integrador; a Loja não mexe.
 
 Marcos concluídos:
 - L0 (05/12/2026): pesquisa + auditoria + screenshots de referência (`docs/loja/l0/`) + script de captura (`tests/e2e/store/store-audit-screens.mjs`). Verificação: `typecheck` ok, `lint` ok, `test:unit` 634/634, `build` ok, `build:vinext` ok, `check:worker` OK (0,89 MB gzip).
+- L1 (06/12/2026): PDP + verdade comercial (P0-1, P0-3, P0-4, P0-5, P0-6 na PDP, P1-1…P1-6, P1-8). Verificação: `typecheck` ok, `lint` ok, `test:unit` 648/648, `test:db` 36 arquivos ok (inclui `store_payment_terms.test.sql`), `build` ok, `build:vinext` ok, `check:worker` OK (0,90 MB gzip), `tests/e2e/store/store-pdp-l1-screens.mjs` com 61 verificações passando em 1440 e 390 px (CLS 0,000, zero erro de console). Revisão independente (`revisor-smkon`) feita; achados corrigidos no mesmo PR. Screenshots em `docs/loja/l1/`.
 
 ## Agendamento 2 — Painel de Controle
 **Estado:** A0 entregue (inventário, branch `feature/admin-a0-inventario`). **Próximo passo exato:** Marco **A0.1 — integridade e segurança dos endpoints da loja no painel** (só servidor + regra pura, sem redesenho de tela): (1) confirmar em staging, por consulta de leitura ao `information_schema`, o schema real de `store_orders`/`store_shipment_events` (ver divergência D1 abaixo; a consulta foi bloqueada nesta rodada sem autorização do owner) e alinhar `GET/PATCH /api/admin/store/orders` ao contrato do repositório (`src/lib/store/repository.ts`, que já mapeia `total_cents → total_amount_cents`); (2) `src/lib/admin/order-status.ts` com a máquina de transições de pedido (`pending_payment → paid → preparing → shipped → delivered`, `cancelled`/`refunded` só nos estados válidos; `paid` manual exige motivo e gera evento auditável) + testes; (3) allowlist e validação no `PATCH /api/admin/store/products` (hoje espalha o corpo inteiro com service role); (4) remover `score: 9.0`/"Verificado pela curadoria" e a imagem de marca usada como foto de produto. Depois: A1 Central de Integrações → A2 tabelas → A3 formulários → CRUDs, um por rodada.

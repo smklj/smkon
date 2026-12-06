@@ -1,5 +1,6 @@
 "use client";
 
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -430,7 +431,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                 <>
                   <div className="store-search-section-label">Resultados sugeridos</div>
                   {results.map((prod, idx) => {
-                    const img = prod.image_urls[0] || "/brand/demo-keyboard.jpg";
+                    const img = prod.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
                     return (
                       <Link
                         key={prod.id}

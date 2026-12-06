@@ -1,261 +1,281 @@
-import React from "react";
+import React, { cache } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getStoreProductBySlug } from "@/lib/store/repository";
+import { getStoreProductBySlug, getStoreSettings } from "@/lib/store/repository";
 import { safeHttpUrl } from "@/lib/security/url-safety";
+import { getMercadoPagoAccessToken } from "@/lib/integrations/mercado-pago/client";
 import { ProductCard } from "@/components/store/ProductCard";
-import { ProductDetailActions } from "./ProductDetailActions";
 import { ProductGallery } from "@/components/store/ProductGallery";
+import { compareAtDiscountPercent, describePaymentOffer, formatBRL, splitBRL } from "@/lib/commerce/pricing";
+import { describeStock } from "@/lib/commerce/stock";
+import type { StoreProduct } from "@/lib/store/types";
+import { ProductDetailActions } from "./ProductDetailActions";
 
-function formatBRL(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
+// generateMetadata e a página pedem o mesmo produto: uma consulta por request.
+const getProduct = cache(getStoreProductBySlug);
 
 type Props = {
   params: Promise<{ slug: string }>;
 };
 
-export async function generateMetadata({ params }: Props) {
-  const { slug } = await params;
-  const { product } = await getStoreProductBySlug(slug);
+function siteUrl(): string {
+  return (process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "");
+}
 
-  if (!product) return { title: "Produto não encontrado | SMKON" };
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  const { product, source } = await getProduct(slug);
+
+  if (!product) {
+    return {
+      title: source === "unavailable" ? "Produto indisponível no momento | SMKON" : "Produto não encontrado | SMKON",
+      robots: { index: false },
+    };
+  }
 
   const title = `${product.name} | SMKON Loja Oficial`;
   const description =
-    product.short_description ||
-    product.description?.slice(0, 160) ||
-    `${product.name} por ${formatBRL(product.price_cents)} na SMKON.`;
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "");
-  const primaryImg = product.image_urls[0] || "/brand/demo-keyboard.jpg";
-  const resolvedOgImage = primaryImg.startsWith("http") ? primaryImg : `${baseUrl}${primaryImg}`;
+    product.short_description || product.description?.slice(0, 160) || `${product.name} por ${formatBRL(product.price_cents)} na SMKON.`;
+  const base = siteUrl();
+  const url = `${base}/loja/produtos/${product.slug}`;
+  const primary = product.image_urls[0];
+  const ogImage = primary ? (primary.startsWith("http") ? primary : `${base}${primary}`) : undefined;
 
   return {
     title,
     description,
+    alternates: { canonical: url },
+    ...(source === "demo" ? { robots: { index: false, follow: false } } : {}),
     openGraph: {
       title,
       description,
       type: "website",
       locale: "pt_BR",
-      url: `${baseUrl}/loja/produtos/${product.slug}`,
-      images: [{ url: resolvedOgImage, alt: product.name }],
+      url,
+      ...(ogImage ? { images: [{ url: ogImage, alt: product.name }] } : {}),
     },
     twitter: {
-      card: "summary_large_image",
+      card: ogImage ? "summary_large_image" : "summary",
       title,
       description,
-      images: [resolvedOgImage],
+      ...(ogImage ? { images: [ogImage] } : {}),
     },
   };
 }
 
+function formatWeight(grams: number): string {
+  return grams >= 1000
+    ? `${(grams / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} kg`
+    : `${Math.round(grams)} g`;
+}
+
+function specRows(product: StoreProduct): Array<[string, string]> {
+  const rows: Array<[string, string]> = [];
+  if (product.sku) rows.push(["Código (SKU)", product.sku]);
+  if (product.fulfillment_mode === "internal_physical") {
+    if (product.weight_grams) rows.push(["Peso com embalagem", formatWeight(product.weight_grams)]);
+    if (product.height_cm && product.width_cm && product.length_cm) {
+      rows.push(["Embalagem (A × L × C)", `${product.height_cm} × ${product.width_cm} × ${product.length_cm} cm`]);
+    }
+  }
+  rows.push([
+    "Entrega",
+    product.fulfillment_mode === "internal_digital"
+      ? "Digital, liberada depois da confirmação do pagamento"
+      : product.fulfillment_mode === "external_affiliate"
+        ? "Pela Shopee, pelo vendedor do anúncio"
+        : "Envio pela SMKON com código de rastreio",
+  ]);
+  rows.push(["Categoria", product.subcategory ? `${product.category} › ${product.subcategory}` : product.category]);
+  return rows;
+}
+
+function ProductUnavailable({ slug }: { slug: string }) {
+  return (
+    <section className="pdp-state" aria-labelledby="pdp-state-title">
+      <h1 id="pdp-state-title">Não conseguimos carregar este produto agora</h1>
+      <p>O catálogo não respondeu. Seu carrinho continua salvo neste aparelho.</p>
+      <div className="pdp-state-actions">
+        <Link href={`/loja/produtos/${encodeURIComponent(slug)}`} className="pdp-btn pdp-btn-buy" prefetch={false}>
+          Tentar de novo
+        </Link>
+        <Link href="/loja" className="pdp-btn pdp-btn-ghost">
+          Voltar para a loja
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 export default async function ProductDetailPage({ params }: Props) {
   const { slug } = await params;
-  const { product, related } = await getStoreProductBySlug(slug);
+  const [{ product, related, source }, settings] = await Promise.all([getProduct(slug), getStoreSettings()]);
 
   if (!product) {
+    if (source === "unavailable") return <ProductUnavailable slug={slug} />;
     notFound();
   }
 
-  const isShopee = product.fulfillment_mode === "external_affiliate";
+  const isDemo = source === "demo";
+  const isAffiliate = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
+  const stock = describeStock(product);
+  const discountPct = compareAtDiscountPercent(product.compare_at_price_cents, product.price_cents);
+  const offer = describePaymentOffer(product.price_cents, settings.payment_terms);
+  const price = splitBRL(product.price_cents);
+  const affiliateUrl = safeHttpUrl(product.affiliate_url);
+  const categoryHref = `/loja/produtos?categoria=${encodeURIComponent(product.category)}`;
+  const description = product.description || product.short_description;
+  // Só cita o meio de pagamento quando ele está de fato configurado neste ambiente.
+  const paymentsConfigured = Boolean(getMercadoPagoAccessToken());
 
   return (
-    <div>
-      {/* Breadcrumbs */}
-      <nav style={{ marginBottom: "20px", fontSize: "12px", color: "var(--store-muted)" }}>
-        <Link href="/loja" style={{ color: "var(--store-muted)" }}>Início</Link>
-        <span style={{ margin: "0 8px" }}>/</span>
-        <Link href="/loja/produtos" style={{ color: "var(--store-muted)" }}>Produtos</Link>
-        <span style={{ margin: "0 8px" }}>/</span>
-        <Link href={`/loja/produtos?categoria=${encodeURIComponent(product.category)}`} style={{ color: "var(--store-muted)" }}>
-          {product.category}
-        </Link>
-        <span style={{ margin: "0 8px" }}>/</span>
-        <span style={{ color: "var(--store-text)" }}>{product.name}</span>
+    <div className="pdp">
+      <nav aria-label="Trilha de navegação" className="pdp-breadcrumb">
+        <ol>
+          <li>
+            <Link href="/loja">Início</Link>
+          </li>
+          <li>
+            <Link href="/loja/produtos">Produtos</Link>
+          </li>
+          <li>
+            <Link href={categoryHref}>{product.category}</Link>
+          </li>
+          <li aria-current="page">{product.name}</li>
+        </ol>
       </nav>
 
-      {/* Main product presentation */}
-      <div className="store-pdp-card">
-        {/* Gallery */}
+      {isDemo && (
+        <p className="pdp-demo-banner" role="note">
+          <strong>Demonstração.</strong> Produto fictício, exibido só fora de produção. Não pode ser comprado.
+        </p>
+      )}
+
+      <div className="pdp-main">
         <ProductGallery images={product.image_urls} productName={product.name} />
 
-        {/* Product Details */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "8px" }}>
-              <span style={{ fontSize: "12px", color: "var(--store-muted)", textTransform: "uppercase" }}>
-                {product.category}
-              </span>
-              {isShopee && (
-                <span className="store-badge-shopee" style={{ fontSize: "11px", padding: "2px 8px", borderRadius: "4px" }}>
-                  Shopee Oficial
-                </span>
-              )}
-              {isDigital && (
-                <span className="store-badge-digital" style={{ fontSize: "11px", padding: "2px 8px", borderRadius: "4px" }}>
-                  Infoproduto Digital
-                </span>
-              )}
-              {product.score !== null && (
-                <span className="store-badge-score" style={{ position: "static" }}>
-                  ★ Score SMKON: {product.score.toFixed(1)}
-                </span>
-              )}
-            </div>
+        <div className="pdp-buybox">
+          <p className="pdp-kicker">
+            <span>{product.category}</span>
+            {isDigital && <span className="pdp-tag">Produto digital</span>}
+            {isAffiliate && <span className="pdp-tag is-affiliate">Link de afiliado</span>}
+          </p>
 
-            <h1 className="store-pdp-title" style={{ fontSize: "26px", fontWeight: "800", color: "var(--store-text)", lineHeight: "1.3" }}>
-              {product.name}
-            </h1>
+          <h1 className="pdp-title">{product.name}</h1>
+          {product.short_description && product.description && <p className="pdp-lead">{product.short_description}</p>}
 
-            {product.sku && (
-              <span style={{ fontSize: "12px", color: "var(--store-muted)" }}>
-                SKU: {product.sku}
+          <div className="pdp-price">
+            {discountPct !== null && (
+              <p className="pdp-price-before">
+                <span className="pdp-strike">{formatBRL(product.compare_at_price_cents!)}</span>
+                <span className="pdp-discount">−{discountPct}%</span>
+              </p>
+            )}
+            <p className="pdp-price-now">
+              <span aria-hidden="true">
+                {price.main}
+                <span className="pdp-price-frac">{price.frac}</span>
               </span>
+              <span className="pdp-sr-only">Preço: {formatBRL(product.price_cents)}</span>
+            </p>
+            {!isAffiliate && (
+              <>
+                {offer.pix && (
+                  <p className="pdp-price-line">
+                    <strong>{formatBRL(offer.pix.priceCents)}</strong> no Pix ({offer.pix.discountPercent}% de desconto)
+                  </p>
+                )}
+                <p className="pdp-price-line">{offer.cardLine}</p>
+              </>
             )}
           </div>
 
-          {/* Preço */}
-          <div
-            style={{
-              padding: "16px 20px",
-              background: "#f8f8fa",
-              borderRadius: "10px",
-              border: "1px solid var(--store-border)",
-            }}
-          >
-            {product.compare_at_price_cents && product.compare_at_price_cents > product.price_cents && (
-              <div style={{ fontSize: "13px", color: "var(--store-muted)", textDecoration: "line-through" }}>
-                De {formatBRL(product.compare_at_price_cents)}
-              </div>
-            )}
-            <div style={{ fontSize: "30px", fontWeight: "800", color: "var(--store-accent)" }}>
-              {formatBRL(product.price_cents)}
-            </div>
-            <div style={{ fontSize: "12px", color: "var(--store-muted)", marginTop: "4px" }}>
-              Em até 12x no cartão ou com desconto no PIX instantâneo
-            </div>
-          </div>
-
-          {/* Indicador de Estoque */}
-          {!isShopee && (
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
-              <span style={{ color: product.stock_quantity > 0 || !product.track_inventory ? "var(--store-success)" : "#ef4444" }}>
-                ●
-              </span>
-              <span>
-                {product.track_inventory
-                  ? product.stock_quantity > 0
-                    ? `Disponível em estoque (${product.stock_quantity} unidades)`
-                    : "Produto temporariamente esgotado"
-                  : "Disponível para envio imediato"}
-              </span>
-            </div>
+          {!isAffiliate && (
+            <p className={`pdp-stock is-${stock.state}`}>
+              <span className="pdp-stock-dot" aria-hidden="true" />
+              {stock.label}
+            </p>
           )}
 
-          {/* Shopee Notice or Action */}
-          {isShopee ? (
-            <div
-              style={{
-                background: "rgba(238, 77, 45, 0.08)",
-                border: "1px solid rgba(238, 77, 45, 0.3)",
-                borderRadius: "12px",
-                padding: "18px",
-                display: "flex",
-                flexDirection: "column",
-                gap: "12px",
-              }}
-            >
-              <div style={{ fontSize: "13px", color: "#9a3412", lineHeight: "1.5" }}>
-                <strong>Produto parceiro verificado:</strong> Este item é vendido e enviado diretamente por vendedores oficiais na Shopee com garantia e proteção ao consumidor.
-              </div>
-              <a
-                href={safeHttpUrl(product.affiliate_url) || "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="store-btn store-btn-shopee"
-                style={{ padding: "14px", fontSize: "15px" }}
-              >
-                Comprar com Desconto na Shopee ↗
-              </a>
+          {isAffiliate ? (
+            <div className="pdp-affiliate">
+              <p>
+                Este produto é vendido e entregue pela Shopee. A SMKON pode receber comissão se você comprar por este link.
+                Preço, estoque, frete e garantia são do anúncio na Shopee.
+              </p>
+              {affiliateUrl ? (
+                <a href={affiliateUrl} target="_blank" rel="noopener noreferrer sponsored" className="pdp-btn pdp-btn-affiliate">
+                  Ver anúncio na Shopee
+                </a>
+              ) : (
+                <p className="pdp-muted">O link deste anúncio está indisponível.</p>
+              )}
             </div>
           ) : (
-            <ProductDetailActions product={product} />
+            <ProductDetailActions product={product} isDemo={isDemo} />
           )}
 
-          {/* Benefícios se for Digital */}
-          {isDigital && product.digital_benefits.length > 0 && (
-            <div
-              style={{
-                background: "rgba(37, 99, 235, 0.08)",
-                border: "1px solid rgba(59, 130, 246, 0.3)",
-                borderRadius: "12px",
-                padding: "16px",
-              }}
-            >
-              <h4 style={{ fontSize: "13px", fontWeight: "700", color: "var(--store-accent)", marginBottom: "8px" }}>
-                Incluso nesta solução digital:
-              </h4>
-              <ul style={{ paddingLeft: "20px", margin: 0, fontSize: "13px", color: "var(--store-text)" }}>
-                {product.digital_benefits.map((b, idx) => (
-                  <li key={idx} style={{ marginBottom: "4px" }}>{b}</li>
-                ))}
-              </ul>
-              <div style={{ marginTop: "10px", fontSize: "12px", color: "var(--store-muted)" }}>
-                Acesso liberado automaticamente após confirmação do pagamento.
-              </div>
-            </div>
-          )}
-
-          {/* Especificações Técnicas estilo Marketplace */}
-          <div style={{ marginTop: "8px", border: "1px solid var(--store-border)", borderRadius: "10px", overflow: "hidden" }}>
-            <div style={{ padding: "10px 14px", background: "#f8f8fa", fontSize: "12px", fontWeight: 700, color: "var(--store-text)" }}>
-              Especificações Técnicas
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: "12px" }}>
-              <div style={{ padding: "9px 14px", color: "var(--store-muted)", borderTop: "1px solid var(--store-border)" }}>Categoria</div>
-              <div style={{ padding: "9px 14px", color: "var(--store-text)", borderTop: "1px solid var(--store-border)" }}>{product.category}</div>
-              {product.sku && (
-                <>
-                  <div style={{ padding: "9px 14px", color: "var(--store-muted)", borderTop: "1px solid var(--store-border)" }}>Código / SKU</div>
-                  <div style={{ padding: "9px 14px", color: "var(--store-text)", borderTop: "1px solid var(--store-border)" }}>{product.sku}</div>
-                </>
+          {!isAffiliate && (
+            <ul className="pdp-assurances">
+              {isDigital ? (
+                <li>
+                  Acesso enviado por e-mail e na página do pedido depois da confirmação do pagamento.
+                </li>
+              ) : (
+                <li>
+                  Devolução em até 7 dias após o recebimento.{" "}
+                  <Link href="/loja/trocas">Política de trocas</Link>
+                </li>
               )}
-              <div style={{ padding: "9px 14px", color: "var(--store-muted)", borderTop: "1px solid var(--store-border)" }}>Modalidade</div>
-              <div style={{ padding: "9px 14px", color: "var(--store-text)", borderTop: "1px solid var(--store-border)" }}>
-                {isShopee ? "Compra Externa Shopee" : isDigital ? "Entrega Digital Automática" : "Produto Físico com Rastreio"}
-              </div>
-            </div>
-          </div>
-
-          {/* Descrição */}
-          <div style={{ marginTop: "12px" }}>
-            <h3 style={{ fontSize: "16px", fontWeight: "700", color: "var(--store-text)", marginBottom: "8px" }}>
-              Descrição do Produto
-            </h3>
-            <div
-              style={{
-                fontSize: "14px",
-                color: "var(--store-muted)",
-                lineHeight: "1.7",
-                whiteSpace: "pre-line",
-              }}
-            >
-              {product.description || product.short_description || "Sem descrição detalhada cadastrada."}
-            </div>
-          </div>
+              {paymentsConfigured && (
+                <li>
+                  Pagamento processado pelo Mercado Pago. <Link href="/loja/privacidade">Privacidade</Link>
+                </li>
+              )}
+            </ul>
+          )}
         </div>
       </div>
 
-      {/* Produtos Relacionados */}
+      <div className="pdp-details">
+        {description && (
+          <section className="pdp-section" aria-labelledby="pdp-desc">
+            <h2 id="pdp-desc">Descrição</h2>
+            <div className="pdp-description">{description}</div>
+          </section>
+        )}
+
+        {isDigital && product.digital_benefits.length > 0 && (
+          <section className="pdp-section" aria-labelledby="pdp-included">
+            <h2 id="pdp-included">O que está incluído</h2>
+            <ul className="pdp-included">
+              {product.digital_benefits.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="pdp-section" aria-labelledby="pdp-specs">
+          <h2 id="pdp-specs">Especificações</h2>
+          <dl className="pdp-specs">
+            {specRows(product).map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
+
       {related.length > 0 && (
-        <section className="store-section">
-          <div className="store-section-header">
-            <h2 className="store-section-title">Produtos Relacionados</h2>
+        <section className="pdp-related" aria-labelledby="pdp-related-title">
+          <div className="pdp-related-head">
+            <h2 id="pdp-related-title">Da mesma categoria</h2>
+            <Link href={categoryHref}>Ver todos</Link>
           </div>
           <div className="store-grid">
             {related.map((rel) => (

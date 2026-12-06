@@ -5,6 +5,7 @@ import { HeroBanner } from "@/components/store/HeroBanner";
 import { FlashDealsBar } from "@/components/store/FlashDealsBar";
 import { ProductCard } from "@/components/store/ProductCard";
 import { SmartDiscoveryShelf } from "@/components/store/SmartDiscoveryShelf";
+import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
 import {
   IconArrowUpRight,
   IconCheck,
@@ -26,10 +27,24 @@ export default async function LojaHomePage() {
     listStoreProducts({ fulfillmentMode: "external_affiliate", limit: 4 }),
   ]);
 
+  const sources = [physicalRes.source, digitalRes.source, shopeeRes.source];
+  const catalogSource = sources.includes("live")
+    ? "live"
+    : sources.includes("demo")
+      ? "demo"
+      : sources.includes("unavailable")
+        ? "unavailable"
+        : "empty";
+
+  // Com catálogo real, uma seção sem produto fica vazia: nunca mistura demo com produto real.
+  const visible = (res: typeof physicalRes) =>
+    catalogSource === "live" && res.source !== "live" ? [] : res.products;
+  const physicalProducts = visible(physicalRes);
+  const digitalProducts = visible(digitalRes);
+  const shopeeProducts = visible(shopeeRes);
+
   const allProducts = Array.from(
-    new Map(
-      [...physicalRes.products, ...digitalRes.products, ...shopeeRes.products].map((p) => [p.id, p]),
-    ).values(),
+    new Map([...physicalProducts, ...digitalProducts, ...shopeeProducts].map((p) => [p.id, p])).values(),
   );
 
   return (
@@ -57,7 +72,11 @@ export default async function LojaHomePage() {
         </div>
       </section>
 
-      {/* 3. Barra Deslizante Inteligente + Vitrine Principal */}
+      {/* 3. Vitrine: estados honestos quando não há catálogo publicado (L1, P0-1) */}
+      {catalogSource === "demo" && <CatalogStatusNotice source="demo" retryHref="/loja" />}
+      {allProducts.length === 0 && catalogSource !== "live" && catalogSource !== "demo" ? (
+        <CatalogStatusNotice source={catalogSource} retryHref="/loja" />
+      ) : (
       <SmartDiscoveryShelf products={allProducts}>
         {/* Ofertas do Dia + Produtos Físicos / Hardware */}
         <section className="store-section">
@@ -74,9 +93,9 @@ export default async function LojaHomePage() {
             </Link>
           </div>
 
-          {physicalRes.products.length > 0 ? (
+          {physicalProducts.length > 0 ? (
             <div className="store-grid">
-              {physicalRes.products.map((product) => (
+              {physicalProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>
@@ -88,7 +107,7 @@ export default async function LojaHomePage() {
         </section>
 
         {/* Infoprodutos, Sistemas PDV & Soluções Digitais */}
-        {digitalRes.products.length > 0 && (
+        {digitalProducts.length > 0 && (
           <section className="store-section store-section-panel">
             <div className="store-section-header">
               <div>
@@ -102,7 +121,7 @@ export default async function LojaHomePage() {
             </div>
 
             <div className="store-grid store-grid-scroll-mobile">
-              {digitalRes.products.map((product) => (
+              {digitalProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>
@@ -110,7 +129,7 @@ export default async function LojaHomePage() {
         )}
 
         {/* Curadoria Oficial Shopee */}
-        {shopeeRes.products.length > 0 && (
+        {shopeeProducts.length > 0 && (
           <section className="store-section store-section-shopee">
             <div className="store-section-header" style={{ borderColor: "rgba(238, 77, 45, 0.22)" }}>
               <div>
@@ -126,13 +145,14 @@ export default async function LojaHomePage() {
             </div>
 
             <div className="store-grid store-grid-scroll-mobile">
-              {shopeeRes.products.map((product) => (
+              {shopeeProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>
           </section>
         )}
       </SmartDiscoveryShelf>
+      )}
 
       {/* 6. Bloco Único de Engenharia de Software (Sites, APIs, Sistemas) */}
       <section className="store-engineering-cta">
