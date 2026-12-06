@@ -6,14 +6,9 @@ import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { safeHttpUrl } from "@/lib/security/url-safety";
-import { IconArrowUpRight, IconCheck, IconStar, IconZap } from "./StoreIcons";
-
-function formatBRL(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
+import { IconArrowUpRight, IconCheck, IconZap } from "./StoreIcons";
+import { formatBRL, interestFreeOffer } from "@/lib/commerce/pricing";
+import { usePaymentTerms } from "@/lib/store/pricing-context";
 
 export function QuickViewModal({
   product,
@@ -26,7 +21,9 @@ export function QuickViewModal({
   const [qty, setQty] = useState(1);
   const isShopee = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
-  const imageUrl = product.image_urls[0] || "/brand/demo-keyboard.jpg";
+  const imageUrl = product.image_urls[0] || null;
+  const paymentTerms = usePaymentTerms();
+  const installments = isShopee ? null : interestFreeOffer(product.price_cents, paymentTerms);
 
   return (
     <div
@@ -43,13 +40,17 @@ export function QuickViewModal({
 
         <div className="store-quickview-grid">
           <div className="store-quickview-media">
-            <Image
-              src={imageUrl}
-              alt={product.name}
-              width={420}
-              height={420}
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-            />
+            {imageUrl ? (
+              <Image
+                src={imageUrl}
+                alt={product.name}
+                width={420}
+                height={420}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <span className="store-card-image-empty">Sem foto cadastrada</span>
+            )}
           </div>
 
           <div className="store-quickview-info">
@@ -58,12 +59,6 @@ export function QuickViewModal({
               {product.name}
             </h2>
 
-            {product.score !== null && (
-              <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "12px", color: "var(--store-accent)" }}>
-                <IconStar size={13} />
-                <span>Avaliação {product.score.toFixed(1)} · Curadoria SMKON</span>
-              </div>
-            )}
 
             <div style={{ margin: "4px 0" }}>
               {product.compare_at_price_cents && product.compare_at_price_cents > product.price_cents && (
@@ -72,9 +67,9 @@ export function QuickViewModal({
               <div style={{ fontSize: "26px", fontWeight: 800, color: "var(--store-text)" }}>
                 {formatBRL(product.price_cents)}
               </div>
-              {!isShopee && (
+              {installments && (
                 <div style={{ fontSize: "12px", color: "var(--store-success)", fontWeight: 600 }}>
-                  em até 12x de {formatBRL(Math.round(product.price_cents / 12))} sem juros · PIX imediato
+                  ou {installments.count}x de {formatBRL(installments.installmentCents)} sem juros
                 </div>
               )}
             </div>

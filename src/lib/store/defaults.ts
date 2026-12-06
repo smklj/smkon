@@ -1,4 +1,5 @@
 import type { StoreSettings } from "./types";
+import { NO_PAYMENT_TERMS } from "../commerce/pricing.ts";
 
 export function getDefaultStoreSettings(organizationId: string = "default"): StoreSettings {
   return {
@@ -65,5 +66,6 @@ export function getDefaultStoreSettings(organizationId: string = "default"): Sto
     free_shipping_min_cents: 24900, // Frete grátis acima de R$ 249,00
     is_store_active: true,
     updated_at: new Date().toISOString(),
+    payment_terms: { ...NO_PAYMENT_TERMS },
   };
 }

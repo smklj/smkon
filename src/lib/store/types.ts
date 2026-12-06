@@ -1,3 +1,5 @@
+import type { PaymentTerms } from "../commerce/pricing";
+
 export type StoreFulfillmentMode = "internal_physical" | "internal_digital" | "external_affiliate";
 
 export type StoreDigitalDeliveryType = "file_download" | "external_access" | "license_key" | "instructions_only";
@@ -86,6 +88,8 @@ export type StoreSettings = {
   free_shipping_min_cents: number | null;
   is_store_active: boolean;
   updated_at: string;
+  /** Pix e parcelamento: só o que a loja configurou (src/lib/commerce/pricing.ts). */
+  payment_terms: PaymentTerms;
 };
 
 export type CartItem = {
@@ -115,6 +119,8 @@ export type ShippingQuote = {
   priceCents: number;
   deliveryDays: number;
   description?: string;
+  /** true quando o valor vem da tabela da loja, não de cotação da transportadora. */
+  isEstimate?: boolean;
 };
 
 export type ShippingOption = ShippingQuote;

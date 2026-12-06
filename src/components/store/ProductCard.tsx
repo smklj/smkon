@@ -8,27 +8,15 @@ import { useWishlist } from "@/lib/store/wishlist-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { safeHttpUrl } from "@/lib/security/url-safety";
 import { QuickViewModal } from "./QuickViewModal";
-import { IconArrowUpRight, IconCheck, IconEye, IconHeart, IconStar, IconZap } from "./StoreIcons";
+import { IconArrowUpRight, IconCheck, IconEye, IconHeart, IconZap } from "./StoreIcons";
+import { formatBRL, interestFreeOffer, splitBRL } from "@/lib/commerce/pricing";
+import { usePaymentTerms } from "@/lib/store/pricing-context";
 
-function splitBRL(cents: number): { main: string; frac: string } {
-  const whole = Math.floor(cents / 100);
-  const dec = String(cents % 100).padStart(2, "0");
-  return {
-    main: `R$ ${whole.toLocaleString("pt-BR")}`,
-    frac: `,${dec}`,
-  };
-}
-
-function formatBRL(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
 
 export function ProductCard({ product }: { product: StoreProduct }) {
   const { addItem } = useCart();
   const { isFavorite, toggleFavorite, trackView } = useWishlist();
+  const paymentTerms = usePaymentTerms();
   const [quickViewOpen, setQuickViewOpen] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
   const addedTimerRef = useRef<number | null>(null);
@@ -41,7 +29,7 @@ export function ProductCard({ product }: { product: StoreProduct }) {
 
   const isShopee = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
-  const imageUrl = product.image_urls[0] || "/brand/demo-keyboard.jpg";
+  const imageUrl = product.image_urls[0] || null;
   const safeAffiliateUrl = safeHttpUrl(product.affiliate_url) || "#";
   const fav = isFavorite(product.id);
 
@@ -57,21 +45,26 @@ export function ProductCard({ product }: { product: StoreProduct }) {
     : 0;
 
   const price = splitBRL(product.price_cents);
-  const installmentCents = Math.round(product.price_cents / 12);
+  // Só anuncia "sem juros" com a condição configurada pela loja (P0-3).
+  const installments = isShopee ? null : interestFreeOffer(product.price_cents, paymentTerms);
 
   return (
     <>
       <article className="store-card">
         <div className="store-card-image-wrap">
           <Link href={`/loja/produtos/${product.slug}`} tabIndex={-1} onClick={() => trackView(product.id)}>
-            <Image
-              src={imageUrl}
-              alt={product.name}
-              className="store-card-image"
-              width={400}
-              height={400}
-              style={{ objectFit: "cover", width: "100%", height: "100%" }}
-            />
+            {imageUrl ? (
+              <Image
+                src={imageUrl}
+                alt={product.name}
+                className="store-card-image"
+                width={400}
+                height={400}
+                style={{ objectFit: "cover", width: "100%", height: "100%" }}
+              />
+            ) : (
+              <span className="store-card-image-empty">Sem foto cadastrada</span>
+            )}
           </Link>
 
           {isShopee ? (
@@ -111,12 +104,6 @@ export function ProductCard({ product }: { product: StoreProduct }) {
             </button>
           </div>
 
-          {product.score !== null && (
-            <span className="store-badge-score" title="Avaliação curadoria SMKON">
-              <IconStar size={10} />
-              <span>{product.score.toFixed(1)}</span>
-            </span>
-          )}
         </div>
 
         <div className="store-card-body">
@@ -140,9 +127,9 @@ export function ProductCard({ product }: { product: StoreProduct }) {
             </div>
           </div>
 
-          {!isShopee && product.price_cents >= 2400 && (
+          {installments && (
             <span className="store-card-installments-ok">
-              12x {formatBRL(installmentCents)} sem juros
+              {installments.count}x {formatBRL(installments.installmentCents)} sem juros
             </span>
           )}
 

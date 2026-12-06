@@ -5,6 +5,7 @@ import { HeroBanner } from "@/components/store/HeroBanner";
 import { FlashDealsBar } from "@/components/store/FlashDealsBar";
 import { ProductCard } from "@/components/store/ProductCard";
 import { SmartDiscoveryShelf } from "@/components/store/SmartDiscoveryShelf";
+import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
 import {
   IconArrowUpRight,
   IconCheck,
@@ -32,6 +33,15 @@ export default async function LojaHomePage() {
     ).values(),
   );
 
+  const sources = [physicalRes.source, digitalRes.source, shopeeRes.source];
+  const catalogSource = sources.includes("live")
+    ? "live"
+    : sources.includes("demo")
+      ? "demo"
+      : sources.includes("unavailable")
+        ? "unavailable"
+        : "empty";
+
   return (
     <>
       {/* 1. Hero Principal */}
@@ -57,7 +67,11 @@ export default async function LojaHomePage() {
         </div>
       </section>
 
-      {/* 3. Barra Deslizante Inteligente + Vitrine Principal */}
+      {/* 3. Vitrine: estados honestos quando não há catálogo publicado (L1, P0-1) */}
+      {catalogSource === "demo" && <CatalogStatusNotice source="demo" retryHref="/loja" />}
+      {allProducts.length === 0 && catalogSource !== "live" && catalogSource !== "demo" ? (
+        <CatalogStatusNotice source={catalogSource} retryHref="/loja" />
+      ) : (
       <SmartDiscoveryShelf products={allProducts}>
         {/* Ofertas do Dia + Produtos Físicos / Hardware */}
         <section className="store-section">
@@ -133,6 +147,7 @@ export default async function LojaHomePage() {
           </section>
         )}
       </SmartDiscoveryShelf>
+      )}
 
       {/* 6. Bloco Único de Engenharia de Software (Sites, APIs, Sistemas) */}
       <section className="store-engineering-cta">

@@ -5,6 +5,7 @@ import { log } from "@/lib/observability/log";
 import { createPixPayment, createPreference, getMercadoPagoAccessToken } from "@/lib/integrations/mercado-pago/client";
 import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
 import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
+import { withFreeShipping } from "@/lib/commerce/shipping";
 import { checkStoreRateLimit, getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
 
 function generateValidOrderCode(): string {
@@ -190,23 +191,16 @@ export async function POST(request: NextRequest) {
           };
         });
 
-      const serverQuotes = await calculateShipping({
-        originPostalCode,
-        destinationPostalCode: cleanDestCep,
-        items: physicalShippingItems,
-      });
-
-      if (settings.free_shipping_min_cents && itemsSubtotalCents >= settings.free_shipping_min_cents) {
-        serverQuotes.unshift({
-          serviceId: "free-shipping-promo",
-          serviceName: "Frete Grátis Promocional",
-          carrierName: "SMKON",
-          priceCents: 0,
-          deliveryDays: 5,
-          currency: "BRL",
-          description: "Benefício de frete grátis aplicado!",
-        });
-      }
+      // Mesma regra da simulação (src/lib/commerce/shipping.ts): frete grátis com o prazo real.
+      const serverQuotes = withFreeShipping(
+        await calculateShipping({
+          originPostalCode,
+          destinationPostalCode: cleanDestCep,
+          items: physicalShippingItems,
+        }),
+        itemsSubtotalCents,
+        settings.free_shipping_min_cents,
+      );
 
       if (serverQuotes.length === 0) {
         return NextResponse.json(

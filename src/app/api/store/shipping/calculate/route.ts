@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
+import { calculateShipping, getMelhorEnvioToken } from "@/lib/integrations/melhor-envio/client";
+import { SHIPPING_ESTIMATE_NOTICE, markEstimate, withFreeShipping } from "@/lib/commerce/shipping";
 import { getStoreSettings } from "@/lib/store/repository";
 import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
 
@@ -73,25 +74,19 @@ export async function POST(request: NextRequest) {
       })),
     });
 
-    // Verifica se atinge frete grátis configurado
+    // Sem token do Melhor Envio o cliente devolve a tabela da loja: a resposta sai marcada (P0-5).
+    const isEstimate = !getMelhorEnvioToken();
     const subtotalCents = typedItems.reduce(
       (acc, item) => acc + Number(item.priceCents || 0) * Number(item.quantity || 1),
       0,
     );
+    const options = withFreeShipping(markEstimate(quotes, isEstimate), subtotalCents, settings.free_shipping_min_cents);
 
-    if (settings.free_shipping_min_cents && subtotalCents >= settings.free_shipping_min_cents) {
-      quotes.unshift({
-        serviceId: "free-shipping-promo",
-        serviceName: "Frete Grátis Promocional",
-        carrierName: "SMKON",
-        priceCents: 0,
-        deliveryDays: 5,
-        currency: "BRL",
-        description: "Benefício de frete grátis aplicado!",
-      });
-    }
-
-    return NextResponse.json({ options: quotes });
+    return NextResponse.json({
+      options,
+      estimate: isEstimate,
+      ...(isEstimate ? { notice: SHIPPING_ESTIMATE_NOTICE } : {}),
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Erro ao calcular frete.", code: "shipping_error" },

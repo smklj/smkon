@@ -426,7 +426,7 @@ export function CartDrawer() {
                 <IconQrCode size={12} /> PIX imediato
               </span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "0.28rem" }}>
-                <IconCreditCard size={12} /> Até 12x
+                <IconCreditCard size={12} /> Cartão
               </span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: "0.28rem" }}>
                 <IconZap size={12} /> Mercado Pago

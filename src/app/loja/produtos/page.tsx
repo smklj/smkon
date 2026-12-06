@@ -5,6 +5,7 @@ import { ProductCard } from "@/components/store/ProductCard";
 import { CatalogSortSelect } from "@/components/store/CatalogSortSelect";
 import { CatalogFilterBar } from "@/components/store/CatalogFilterBar";
 import { IconSearch } from "@/components/store/StoreIcons";
+import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
 
 export const metadata = {
   title: "Catálogo de Produtos | SMKON Loja Oficial",
@@ -42,7 +43,7 @@ export default async function StoreProductsPage({ searchParams }: Props) {
       ? "internal_physical"
       : undefined;
 
-  const { products, total } = await listStoreProducts({
+  const { products, total, source } = await listStoreProducts({
     category,
     search,
     fulfillmentMode,
@@ -51,6 +52,12 @@ export default async function StoreProductsPage({ searchParams }: Props) {
     sort,
     limit: 48,
   });
+
+  const hasFilters = Boolean(category || search || fulfillmentMode || featured || bestseller);
+  const query = new URLSearchParams(
+    Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""),
+  ).toString();
+  const currentHref = query ? `/loja/produtos?${query}` : "/loja/produtos";
 
   return (
     <div>
@@ -108,8 +115,12 @@ export default async function StoreProductsPage({ searchParams }: Props) {
         </div>
       </div>
 
+      {source === "demo" && <CatalogStatusNotice source="demo" retryHref="/loja/produtos" />}
+
       {/* Grid de Produtos */}
-      {products.length === 0 ? (
+      {source === "unavailable" || (source === "empty" && !hasFilters) ? (
+        <CatalogStatusNotice source={source} retryHref={currentHref} />
+      ) : products.length === 0 ? (
         <div
           style={{
             textAlign: "center",

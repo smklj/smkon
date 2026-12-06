@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import type { ShippingOption } from "@/lib/store/types";
-import { computeCardInstallments, formatMoney, maskCep } from "@/lib/store/format";
+import { formatMoney, maskCep } from "@/lib/store/format";
+import { interestFreeOffer } from "@/lib/commerce/pricing";
+import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { CheckoutStepper } from "@/components/store/CheckoutStepper";
 import { CouponBox } from "@/components/store/CouponBox";
 import {
@@ -54,7 +56,8 @@ export default function LojaCarrinhoPage() {
   const progressPct = Math.min(100, Math.round((subtotalCents / freeGoalCents) * 100));
   const totalCount = items.reduce((acc, i) => acc + i.quantity, 0);
 
-  const cardPreview = computeCardInstallments(totalCents, 6, 6).at(-1);
+  const paymentTerms = usePaymentTerms();
+  const cardPreview = interestFreeOffer(totalCents, paymentTerms);
 
   const runShippingQuote = useCallback(
     async (rawCep: string) => {
@@ -560,7 +563,7 @@ export default function LojaCarrinhoPage() {
                 </strong>
                 {cardPreview && (
                   <span style={{ fontSize: "0.74rem", color: "#52525b" }}>
-                    ou em até {cardPreview.label}
+                    ou {cardPreview.count}x de {formatMoney(cardPreview.installmentCents)} sem juros
                   </span>
                 )}
               </div>
