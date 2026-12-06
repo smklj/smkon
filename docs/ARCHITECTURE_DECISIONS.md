@@ -130,4 +130,17 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 **Consequências.** M2 (workspace) usa `RenderEngine` e a matriz de `affine.ts`; M3 (máscaras) e M6 (ajustes) entram como passes no mesmo shader/plano — até lá o plano emite aviso honesto. Mudança de fórmula exige regravar a folha (`node tests/golden/studio/generate.ts`) e explicar no PR.
 
 **Verificar.** `npm run test:unit` (folha dourada na CPU) e `npm run test:gpu` (WebGL2 num navegador real: 72 cenas, paridade com os templates oficiais).
->>>>>>> origin/feature/studio-m1-compositor
+
+## ADR-010 — Workspace do Studio: histórico por comandos e persistência local primeiro
+**Status:** Aceita (06/12/2026, Marco M2 do Studio PRO; decisão de rodada agendada, registrada no PR)
+
+**Contexto.** O M2 pede matriz única tela ↔ canvas, histórico visual ilimitado (Command Pattern) e autosave em IndexedDB + nuvem com histórico de versões. O histórico do editor v1 (`src/lib/scene/history.ts`) guarda o documento inteiro por passo, limitado a 100 passos.
+
+**Decisão.**
+- Vista: `src/lib/studio/workspace/viewport.ts` é a única conversão tela ↔ documento (`tela = documento · zoom + (x, y)`); o canvas do motor cobre só a interseção do documento com a área, alinhada ao pixel do monitor (`RenderEngine.setPlacement`). Compositor e shaders não mudam.
+- Histórico: comandos (`src/lib/studio/commands/*`) com `apply`/`revert` que guardam só os campos/nós alterados; sem limite de passos, teto de memória de 64 MiB estimados; todo documento resultante passa por `parseStudioDocument` (comando inválido é recusado sem alterar o histórico).
+- Guias, layout de painéis e atalhos são do projeto/navegador, não do documento: não entram no `content_hash`.
+- Travas: `assertStudioLocksRespected` (v2) reusa a regra do v1; o editor confere cada comando com o papel lido no servidor, e a nuvem (M2.2) confere de novo ao salvar.
+- Persistência: IndexedDB (`smkon-studio`: `projects`, `versions`) com autosave e versões automáticas/manuais/de restauração. A nuvem (tabelas com RLS por organização) entra no M2.2 por migration em arquivo; aplicar remoto segue exigindo autorização do owner.
+
+**Verificar.** `npm run test:unit` (`tests/unit/studio-workspace.test.ts`) e `node tests/gpu/workspace.mjs` (23 verificações de interação num Chromium real).

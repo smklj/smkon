@@ -96,6 +96,12 @@ export class RenderEngine {
   private lastItems: string[] = [];
   private latencyEma = 0;
   private framesAtScale = 0;
+  /** Região do documento mostrada no canvas (workspace com zoom/pan, M2). Null = documento inteiro. */
+  private explicitView: Rect | null = null;
+  /** Workspace sem nenhuma parte do documento na tela: não desenha. */
+  private offscreen = false;
+  /** Tamanho do último buffer (reaproveitado durante o zoom, ver buildSpec). */
+  private lastBuffer: { width: number; height: number } | null = null;
 
   private constructor(options: EngineOptions, canvas: HTMLCanvasElement) {
     this.options = options;
@@ -200,6 +206,29 @@ export class RenderEngine {
     this.requestFrame();
   }
 
+  /**
+   * Workspace (M2): o canvas cobre só a parte visível do documento (`css`, relativa ao
+   * host, em px CSS) e mostra a região `view` do documento. Null = documento fora da tela.
+   */
+  setPlacement(placement: { css: Rect; view: Rect } | null, dpr: number): void {
+    if (!placement) {
+      this.offscreen = true;
+      this.canvas.style.visibility = "hidden";
+      return;
+    }
+    this.offscreen = false;
+    const { css, view } = placement;
+    const style = this.canvas.style;
+    style.visibility = "";
+    style.position = "absolute";
+    style.left = `${css.x}px`;
+    style.top = `${css.y}px`;
+    style.width = `${css.width}px`;
+    style.height = `${css.height}px`;
+    this.explicitView = view;
+    this.resize(css.width, css.height, dpr);
+  }
+
   /** Arrasto em curso: libera a resolução adaptativa. Ao terminar, um quadro nítido. */
   setInteracting(active: boolean): void {
     this.interacting = active;
@@ -215,9 +244,9 @@ export class RenderEngine {
 
   // ---- geometria tela ↔ documento ----------------------------------------------------
 
-  /** Documento inteiro dentro do canvas (o canvas já tem a proporção do documento). */
+  /** Região do documento no canvas: a do workspace (setPlacement) ou o documento inteiro. */
   private docRect(): Rect {
-    return { x: 0, y: 0, width: this.doc?.width ?? 1, height: this.doc?.height ?? 1 };
+    return this.explicitView ?? { x: 0, y: 0, width: this.doc?.width ?? 1, height: this.doc?.height ?? 1 };
   }
 
   cssToDoc(p: Point): Point {
@@ -232,12 +261,16 @@ export class RenderEngine {
 
   /** Camada mais acima sob o ponto (px CSS), considerando rotação. */
   hitTest(p: Point): string | null {
+    return this.hitTestDoc(this.cssToDoc(p));
+  }
+
+  /** Camada mais acima sob o ponto (unidades do documento). Camadas travadas são ignoradas, salvo `includeLocked`. */
+  hitTestDoc(docPoint: Point, includeLocked = false): string | null {
     if (!this.plan) return null;
-    const docPoint = this.cssToDoc(p);
     const layers = planLayers(this.plan.items);
     for (let i = layers.length - 1; i >= 0; i--) {
       const item = layers[i];
-      if (item.layer.locked) continue;
+      if (item.layer.locked && !includeLocked) continue;
       if (hitQuad(item.transform, this.selectionBox(item), docPoint)) return item.id;
     }
     return null;
@@ -253,6 +286,11 @@ export class RenderEngine {
 
   /** Quatro cantos da caixa da camada em px CSS (contorno de seleção que acompanha a rotação). */
   outline(id: string): Point[] | null {
+    return this.outlineDoc(id)?.map((corner) => this.docToCss(corner)) ?? null;
+  }
+
+  /** Quatro cantos da caixa da camada, em unidades do documento (null se oculta ou inexistente). */
+  outlineDoc(id: string): Point[] | null {
     const item = this.plan ? planLayers(this.plan.items).find((layer) => layer.id === id) : undefined;
     if (!item) return null;
     const box = this.selectionBox(item);
@@ -261,7 +299,20 @@ export class RenderEngine {
       { x: box.x + box.width, y: box.y },
       { x: box.x + box.width, y: box.y + box.height },
       { x: box.x, y: box.y + box.height },
-    ].map((corner) => this.docToCss(apply(item.transform, corner)));
+    ].map((corner) => apply(item.transform, corner));
+  }
+
+  /** Caixas alinhadas aos eixos (documento) das camadas visíveis, em ordem de pintura. */
+  layerBoxes(): Array<{ id: string; box: Rect; locked: boolean }> {
+    if (!this.plan) return [];
+    return planLayers(this.plan.items).map((item) => {
+      const pts = this.outlineDoc(item.id) ?? [];
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      return { id: item.id, box: { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }, locked: !!item.layer.locked };
+    });
   }
 
   // ---- quadros -----------------------------------------------------------------------
@@ -297,6 +348,12 @@ export class RenderEngine {
       best.lastUsed = this.frameNo;
       return best.key;
     }
+    // Durante a interação (zoom/pan no workspace) a textura um degrau abaixo serve de prévia: não
+    // rasteriza 50 camadas a cada √2 de zoom; o quadro nítido sai ao soltar (setInteracting(false)).
+    if (this.interacting && fallback && fallback.scale * 2 >= bucket && containsRect(fallback.region, needed)) {
+      fallback.lastUsed = this.frameNo;
+      return fallback.key;
+    }
     // Falta textura boa: pede (a região une a anterior para não alternar entre instâncias iguais).
     const key = textureKey(item.contentKey, bucket);
     const max = this.capabilities.maxTextureSize;
@@ -311,9 +368,22 @@ export class RenderEngine {
   }
 
   private buildSpec(): FrameSpec | null {
-    if (!this.doc || !this.plan) return null;
-    const width = Math.max(1, Math.round(this.cssSize.width * this.dpr * this.renderScale));
-    const height = Math.max(1, Math.round(this.cssSize.height * this.dpr * this.renderScale));
+    if (!this.doc || !this.plan || this.offscreen) return null;
+    let width = Math.max(1, Math.round(this.cssSize.width * this.dpr * this.renderScale));
+    let height = Math.max(1, Math.round(this.cssSize.height * this.dpr * this.renderScale));
+    // Zoom contínuo com o documento inteiro na tela: o canvas muda de tamanho a cada quadro e o
+    // compositor realocaria os buffers. Na interação, reaproveita o buffer anterior se a proporção
+    // é a mesma e o tamanho está a ±25% (vira só mais um degrau da resolução adaptativa).
+    const last = this.lastBuffer;
+    if (this.interacting && last) {
+      const ratio = width / last.width;
+      const sameAspect = Math.abs(width / height - last.width / last.height) <= 0.01 * (width / height);
+      if (sameAspect && ratio > 0.8 && ratio < 1.25) {
+        width = last.width;
+        height = last.height;
+      }
+    }
+    this.lastBuffer = { width, height };
     const view = this.docRect();
     // A densidade da textura segue a resolução cheia, não a da prévia: soltar o arrasto não rasteriza de novo.
     const fullPpu = (this.cssSize.width * this.dpr) / view.width;
@@ -332,7 +402,9 @@ export class RenderEngine {
     // Durante a interação, o início inalterado da pilha vem do cache do compositor.
     const serialized = items.map((item) => JSON.stringify(item));
     const prefix = this.interacting ? unchangedPrefix(this.lastItems, serialized) : 0;
-    if (prefix >= 2) spec.cacheBelow = { count: prefix, token: `${width}x${height}|${serialized.slice(0, prefix).join("|")}` };
+    // A região visível entra na chave: no pan/zoom do workspace os itens não mudam, a vista sim.
+    const viewKey = `${view.x},${view.y},${view.width},${view.height}`;
+    if (prefix >= 2) spec.cacheBelow = { count: prefix, token: `${width}x${height}|${viewKey}|${serialized.slice(0, prefix).join("|")}` };
     this.lastItems = serialized;
     return spec;
   }
