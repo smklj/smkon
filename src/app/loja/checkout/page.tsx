@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { useCart } from "@/lib/store/cart-context";
+import { cartLineKey, useCart } from "@/lib/store/cart-context";
 import type { ShippingOption, StorePaymentMethod } from "@/lib/store/types";
 import {
   formatMoney,
@@ -204,7 +204,7 @@ export default function LojaCheckoutPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+          items: items.map((i) => ({ productId: i.productId, variantId: i.variantId ?? null, quantity: i.quantity })),
           customer: {
             name: name.trim(),
             email: email.trim().toLowerCase(),
@@ -822,7 +822,7 @@ export default function LojaCheckoutPage() {
               const isDigital = item.fulfillmentMode === "internal_digital";
               return (
                 <div
-                  key={item.productId}
+                  key={cartLineKey(item)}
                   style={{
                     display: "grid",
                     gridTemplateColumns: "46px minmax(0, 1fr) auto",
@@ -854,6 +854,7 @@ export default function LojaCheckoutPage() {
                     <strong style={{ display: "block", color: "#09090b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {item.name}
                     </strong>
+                    {item.variantLabel && <span className="store-variant-label">{item.variantLabel}</span>}
                     <span style={{ fontSize: "0.74rem", color: "#71717a" }}>
                       {item.quantity}x · {isDigital ? "Digital" : "Físico"}
                     </span>

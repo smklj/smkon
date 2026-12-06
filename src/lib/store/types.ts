@@ -1,4 +1,6 @@
 import type { PaymentTerms } from "../commerce/pricing";
+import type { ProductReview, ReviewSummary } from "../commerce/reviews";
+import type { ProductVariant } from "../commerce/variants";
 
 export type StoreFulfillmentMode = "internal_physical" | "internal_digital" | "external_affiliate";
 
@@ -36,6 +38,16 @@ export type StoreProduct = {
   digital_instructions: string | null;
   score: number | null;
   updated_at: string;
+  /** Eixos de variação ("Cor", "Tamanho"). Vazio = produto sem variação (L1b). */
+  variant_option_names: string[];
+  /** Variações ativas; carregadas só na PDP (listagem traz apenas os eixos). */
+  variants?: ProductVariant[];
+};
+
+/** Avaliações aprovadas de um produto (L1b). `summary` null = nenhuma avaliação aprovada. */
+export type StoreProductReviews = {
+  summary: ReviewSummary | null;
+  reviews: ProductReview[];
 };
 
 export type StoreBanner = {
@@ -94,6 +106,10 @@ export type StoreSettings = {
 
 export type CartItem = {
   productId: string;
+  /** Variação escolhida (L1b); ausente em produto sem variação e em carrinhos antigos. */
+  variantId?: string | null;
+  /** "Cor: Preto · Tamanho: G". */
+  variantLabel?: string | null;
   name: string;
   slug: string;
   priceCents: number;
@@ -175,7 +191,7 @@ export type StoreOrderStatus =
   | "refunded";
 
 export type CreateStoreOrderDraft = {
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{ productId: string; variantId?: string | null; quantity: number }>;
   customer: StoreOrderCustomer;
   shippingAddress?: StoreOrderAddress;
   shippingOption?: {
@@ -201,6 +217,9 @@ export type StoreOrderItemView = {
   quantity: number;
   unit_price_cents: number;
   subtotal_cents: number;
+  variant_label: string | null;
+  /** Já existe avaliação enviada para este item (L1b). */
+  reviewed: boolean;
 };
 
 export type StoreDigitalDeliveryView = {

@@ -2,7 +2,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
 import { getDefaultStoreSettings } from "./defaults";
 import { DEMO_STORE_PRODUCTS } from "./demo-catalog";
-import { fallbackCatalogSource, isDemoCatalogEnabled, type CatalogSource } from "./catalog-source";
+import { fallbackCatalogSource, isDemoCatalogEnabled, isDemoProductId, type CatalogSource } from "./catalog-source";
 import { normalizePaymentTerms } from "@/lib/commerce/pricing";
 import type {
   StoreCouponInfo,
@@ -14,7 +14,10 @@ import type {
   StoreCategoryNav,
   StoreSocialLinks,
   StoreDigitalDeliveryType,
+  StoreProductReviews,
 } from "./types";
+import { hasVariants, type ProductVariant } from "@/lib/commerce/variants";
+import { summarizeReviews } from "@/lib/commerce/reviews";
 
 export type ListStoreProductsOptions = {
   organizationId?: string;
@@ -190,7 +193,105 @@ function mapProductRow(row: Record<string, unknown>): StoreProduct {
     digital_instructions: row.digital_instructions ? String(row.digital_instructions) : null,
     score: row.score !== null && row.score !== undefined ? Number(row.score) : null,
     updated_at: String(row.updated_at || new Date().toISOString()),
+    // Coluna da migration L1b: sem ela (banco ainda não migrado) o produto segue sem variação.
+    variant_option_names: Array.isArray(row.variant_option_names)
+      ? row.variant_option_names.map(String).filter((n) => n.trim().length > 0)
+      : [],
   };
+}
+
+function mapVariantRow(row: Record<string, unknown>): ProductVariant {
+  return {
+    id: String(row.id),
+    option_values: Array.isArray(row.option_values) ? row.option_values.map(String) : [],
+    sku: row.sku ? String(row.sku) : null,
+    price_cents: row.price_cents !== null && row.price_cents !== undefined ? Number(row.price_cents) : null,
+    compare_at_price_cents:
+      row.compare_at_price_cents !== null && row.compare_at_price_cents !== undefined
+        ? Number(row.compare_at_price_cents)
+        : null,
+    stock_quantity: Number(row.stock_quantity ?? 0),
+    image_url: row.image_url ? String(row.image_url) : null,
+    position: Number(row.position ?? 0),
+    is_active: Boolean(row.is_active ?? true),
+  };
+}
+
+/**
+ * Variações ativas do produto. Produto com eixos mas sem variação legível (erro ou tabela ainda
+ * não migrada) volta com lista vazia: a PDP mostra "indisponível" em vez de vender sem variação,
+ * e o checkout recusa de qualquer forma (variant_required).
+ */
+async function loadVariants(
+  supabase: NonNullable<ReturnType<typeof createServiceClient>>,
+  product: StoreProduct,
+): Promise<ProductVariant[]> {
+  if (!hasVariants(product.variant_option_names)) return [];
+  const { data, error } = await supabase
+    .from("product_variants" as never)
+    .select("id, option_values, sku, price_cents, compare_at_price_cents, stock_quantity, image_url, position, is_active")
+    .eq("product_id", product.id)
+    .eq("is_active", true)
+    .order("position", { ascending: true });
+  if (error) {
+    log("warn", "store.loadVariants", { error: error.message });
+    return [];
+  }
+  return ((data ?? []) as unknown as Record<string, unknown>[])
+    .map(mapVariantRow)
+    .filter((v) => v.option_values.length === product.variant_option_names.length);
+}
+
+const REVIEWS_PAGE = 20;
+
+/** Avaliações aprovadas do produto; sem tabela ou sem avaliação → resumo null (nada é exibido). */
+export async function getProductReviews(productId: string): Promise<StoreProductReviews> {
+  const empty: StoreProductReviews = { summary: null, reviews: [] };
+  if (isDemoProductId(productId)) return empty;
+  const supabase = createServiceClient();
+  if (!supabase) return empty;
+  try {
+    const { data, error } = await supabase
+      .from("product_reviews" as never)
+      .select("id, rating, title, body, author_display_name, status, created_at, order_item_id")
+      .eq("product_id", productId)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (error || !data) return empty;
+    const rows = data as unknown as Record<string, unknown>[];
+    const summary = summarizeReviews(rows.map((r) => ({ rating: Number(r.rating), status: "approved" as const })));
+    if (!summary) return empty;
+
+    const page = rows.slice(0, REVIEWS_PAGE);
+    const itemIds = page.map((r) => String(r.order_item_id));
+    const labels = new Map<string, string | null>();
+    if (itemIds.length > 0) {
+      const { data: items } = await supabase
+        .from("store_order_items")
+        .select("id, variant_label")
+        .in("id", itemIds);
+      for (const it of (items ?? []) as unknown as Record<string, unknown>[]) {
+        labels.set(String(it.id), it.variant_label ? String(it.variant_label) : null);
+      }
+    }
+    return {
+      summary,
+      reviews: page.map((r) => ({
+        id: String(r.id),
+        rating: Number(r.rating),
+        title: r.title ? String(r.title) : null,
+        body: String(r.body),
+        author_display_name: String(r.author_display_name),
+        status: "approved",
+        created_at: String(r.created_at),
+        variant_label: labels.get(String(r.order_item_id)) ?? null,
+      })),
+    };
+  } catch (err) {
+    log("warn", "store.getProductReviews", { error: String(err) });
+    return empty;
+  }
 }
 
 export type StoreProductList = { products: StoreProduct[]; total: number; source: CatalogSource };
@@ -404,7 +505,8 @@ export async function getStoreProductBySlug(
       return demoLookup(slug) ?? { product: null, related: [], source: "empty" };
     }
 
-    const product = mapProductRow(data as Record<string, unknown>);
+    const baseProduct = mapProductRow(data as Record<string, unknown>);
+    const product: StoreProduct = { ...baseProduct, variants: await loadVariants(supabase, baseProduct) };
 
     // Relacionados da mesma categoria
     const { data: relatedData } = await supabase
@@ -560,6 +662,18 @@ export async function getStoreOrderByCode(
       }
     }
 
+    // Itens já avaliados (L1b). Sem a tabela, nenhum aparece como avaliado.
+    const reviewedItemIds = new Set<string>();
+    if (itemsRows.length > 0) {
+      const { data: reviewRows } = await supabase
+        .from("product_reviews" as never)
+        .select("order_item_id")
+        .in("order_item_id", itemsRows.map((i) => String(i.id)));
+      for (const r of (reviewRows ?? []) as unknown as Record<string, unknown>[]) {
+        reviewedItemIds.add(String(r.order_item_id));
+      }
+    }
+
     // Fetch shipment events
     const { data: eventsData } = await supabase
       .from("store_shipment_events")
@@ -647,6 +761,8 @@ export async function getStoreOrderByCode(
           quantity: qty,
           unit_price_cents: unitPrice,
           subtotal_cents: Number(item.total_cents ?? item.subtotal_cents ?? unitPrice * qty),
+          variant_label: item.variant_label ? String(item.variant_label) : null,
+          reviewed: reviewedItemIds.has(String(item.id)),
         };
       }),
       digital_deliveries: deliveries.map((d) => {

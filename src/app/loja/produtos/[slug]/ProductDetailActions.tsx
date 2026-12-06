@@ -6,7 +6,7 @@ import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import { maskCep } from "@/lib/store/format";
 import { formatBRL } from "@/lib/commerce/pricing";
-import { describeStock } from "@/lib/commerce/stock";
+import { useProductVariant } from "@/components/store/ProductVariants";
 import { formatDeliveryDays } from "@/lib/commerce/shipping";
 import { IconCart, IconCheck, IconTruck } from "@/components/store/StoreIcons";
 import type { ShippingOption, StoreProduct } from "@/lib/store/types";
@@ -24,8 +24,11 @@ type QuoteState =
  * barra fixa do mobile, que só aparece quando os botões principais saem da tela (P1-3).
  */
 export function ProductDetailActions({ product, isDemo }: { product: StoreProduct; isDemo: boolean }) {
-  const stock = describeStock(product);
-  const canBuy = stock.purchasable && !isDemo;
+  const { stock, variant, missing, withVariants, priceCents } = useProductVariant();
+  const needsChoice = missing.length > 0;
+  const noVariantForSale = withVariants && (product.variants ?? []).length === 0;
+  const canBuy = stock.purchasable && !isDemo && !needsChoice && !noVariantForSale;
+  const [choiceHint, setChoiceHint] = useState(false);
   const isPhysical = product.fulfillment_mode === "internal_physical";
 
   const [quantity, setQuantity] = useState(1);
@@ -84,7 +87,17 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
   }, []);
 
   const safeQty = Math.min(Math.max(1, quantity), Math.max(1, stock.maxQuantity));
-  const totalCents = product.price_cents * safeQty;
+  const totalCents = priceCents * safeQty;
+
+  // Trocar de variação muda estoque e preço: volta para 1 unidade e descarta a cotação antiga.
+  const variantId = variant?.id ?? null;
+  const [lastVariantId, setLastVariantId] = useState(variantId);
+  if (lastVariantId !== variantId) {
+    setLastVariantId(variantId);
+    setQuantity(1);
+    setChoiceHint(false);
+    setQuote((prev) => (prev.status === "done" || prev.status === "error" ? { status: "idle" } : prev));
+  }
 
   // Frete depende da quantidade: cotação antiga sai da tela quando a quantidade muda.
   const changeQuantity = (delta: number) => {
@@ -92,17 +105,25 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
     setQuote((prev) => (prev.status === "done" || prev.status === "error" ? { status: "idle" } : prev));
   };
 
+  // Botão sem escolha completa continua clicável: avisa o que falta em vez de ficar mudo.
+  const requireChoice = () => {
+    if (!needsChoice) return false;
+    setChoiceHint(true);
+    document.querySelector<HTMLButtonElement>(".pdp-variant-option")?.closest("fieldset")?.scrollIntoView({ block: "center", behavior: "smooth" });
+    return true;
+  };
+
   const handleAddToCart = () => {
-    if (!canBuy) return;
-    addItem(product, safeQty);
+    if (requireChoice() || !canBuy) return;
+    if (!addItem(product, safeQty, { variant })) return;
     setJustAdded(true);
     if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
     addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1800);
   };
 
   const handleBuyNow = () => {
-    if (!canBuy) return;
-    addItem(product, safeQty, { openDrawer: false });
+    if (requireChoice() || !canBuy) return;
+    if (!addItem(product, safeQty, { openDrawer: false, variant })) return;
     router.push("/loja/checkout");
   };
 
@@ -129,7 +150,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
             {
               productId: product.id,
               quantity: safeQty,
-              priceCents: product.price_cents,
+              priceCents,
               weightGrams: product.weight_grams,
               dimensions: {
                 height: product.height_cm || 5,
@@ -168,7 +189,17 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
     }
   };
 
-  const buyLabel = isDemo ? "Produto de demonstração" : stock.state === "out" ? "Esgotado" : "Comprar agora";
+  const buyLabel = isDemo
+    ? "Produto de demonstração"
+    : noVariantForSale
+      ? "Indisponível"
+      : needsChoice
+        ? `Escolha ${missing.join(" e ").toLowerCase()}`
+        : stock.state === "out"
+          ? "Esgotado"
+          : "Comprar agora";
+  // Falta escolher: o botão fica ativo para explicar o que falta (não é compra).
+  const buyEnabled = canBuy || (needsChoice && !isDemo && !noVariantForSale);
 
   return (
     <>
@@ -199,12 +230,12 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
         )}
 
         <div className="pdp-cta-row">
-          <button type="button" disabled={!canBuy} onClick={handleBuyNow} className="pdp-btn pdp-btn-buy">
+          <button type="button" disabled={!buyEnabled} onClick={handleBuyNow} className="pdp-btn pdp-btn-buy">
             {buyLabel}
           </button>
           <button
             type="button"
-            disabled={!canBuy}
+            disabled={!buyEnabled}
             onClick={handleAddToCart}
             className={`pdp-btn pdp-btn-cart${justAdded ? " is-added" : ""}`}
           >
@@ -212,6 +243,11 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
             <span>{justAdded ? "Adicionado ao carrinho" : "Adicionar ao carrinho"}</span>
           </button>
         </div>
+        {choiceHint && needsChoice && (
+          <p className="pdp-choice-hint" role="alert">
+            Escolha {missing.join(" e ").toLowerCase()} para continuar.
+          </p>
+        )}
         <p className="pdp-sr-status" role="status" aria-live="polite">
           {justAdded ? `${product.name} adicionado ao carrinho.` : ""}
         </p>
@@ -284,7 +320,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
         </div>
         <button
           type="button"
-          disabled={!canBuy}
+          disabled={!buyEnabled}
           onClick={handleBuyNow}
           className="pdp-btn pdp-btn-buy"
           tabIndex={stickyVisible ? 0 : -1}

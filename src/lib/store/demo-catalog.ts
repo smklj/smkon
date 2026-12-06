@@ -36,6 +36,13 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.8,
     updated_at: NOW,
+    // Demonstração das variações (L1b): uma combinação esgotada e uma que não existe (Tátil + ANSI).
+    variant_option_names: ["Switch", "Layout"],
+    variants: [
+      { id: "demo-kb-01-lin-abnt", option_values: ["Linear", "ABNT2"], sku: "SMK-KB-075-LA", price_cents: null, compare_at_price_cents: null, stock_quantity: 9, image_url: null, position: 0, is_active: true },
+      { id: "demo-kb-01-lin-ansi", option_values: ["Linear", "ANSI"], sku: "SMK-KB-075-LU", price_cents: null, compare_at_price_cents: null, stock_quantity: 0, image_url: null, position: 1, is_active: true },
+      { id: "demo-kb-01-tat-abnt", option_values: ["Tátil", "ABNT2"], sku: "SMK-KB-075-TA", price_cents: 51900, compare_at_price_cents: 62900, stock_quantity: 9, image_url: "/brand/brand-identity-board.jpg", position: 2, is_active: true },
+    ],
   },
   {
     id: "demo-hs-02",
@@ -70,6 +77,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.7,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-ms-03",
@@ -104,6 +112,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.6,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-pdv-04",
@@ -143,6 +152,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: "Após confirmação do pagamento, o link de download e a licença aparecem na página do pedido.",
     score: 9.9,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-dig-05",
@@ -181,6 +191,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: "Disponível para download imediato após pagamento.",
     score: 9.5,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-shp-06",
@@ -215,6 +226,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.4,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-shp-07",
@@ -249,6 +261,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.5,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-shp-08",
@@ -283,6 +296,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.2,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-shp-09",
@@ -317,6 +331,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.3,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-mon-07",
@@ -351,6 +366,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: null,
     score: 9.7,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-dig-08",
@@ -389,6 +405,7 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: "Download liberado imediatamente após confirmação do pagamento.",
     score: 9.8,
     updated_at: NOW,
+    variant_option_names: [],
   },
   {
     id: "demo-dig-09",
@@ -426,5 +443,6 @@ export const DEMO_STORE_PRODUCTS: StoreProduct[] = [
     digital_instructions: "Disponível para leitura e download após aprovação do pagamento.",
     score: 9.6,
     updated_at: NOW,
+    variant_option_names: [],
   },
 ];

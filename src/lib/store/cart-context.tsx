@@ -1,8 +1,11 @@
 "use client";
 
-import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { buildCartLine, cartLineKey, mergeCartLine, parseStoredCart, setCartLineQuantity } from "@/lib/commerce/cart-lines";
+import type { ProductVariant } from "@/lib/commerce/variants";
 import type { CartItem, ShippingOption, StoreCouponInfo, StoreProduct } from "./types";
+
+export { cartLineKey };
 
 type CartToastPayload = {
   name: string;
@@ -14,9 +17,15 @@ type CartToastPayload = {
 type CartContextType = {
   items: CartItem[];
   hydrated: boolean;
-  addItem: (product: StoreProduct, quantity?: number, options?: { openDrawer?: boolean }) => void;
-  removeItem: (productId: string) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
+  /** Devolve false quando o item não pode ir ao carrinho (ex.: falta escolher a variação). */
+  addItem: (
+    product: StoreProduct,
+    quantity?: number,
+    options?: { openDrawer?: boolean; variant?: ProductVariant | null },
+  ) => boolean;
+  /** `lineKey` = cartLineKey(item): produto + variação. */
+  removeItem: (lineKey: string) => void;
+  updateQuantity: (lineKey: string, quantity: number) => void;
   clearCart: () => void;
   coupon: StoreCouponInfo | null;
   setCoupon: (coupon: StoreCouponInfo | null) => void;
@@ -54,8 +63,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       try {
         const storedItems = window.localStorage.getItem(STORAGE_KEY);
         if (storedItems) {
-          const parsed = JSON.parse(storedItems);
-          if (Array.isArray(parsed)) setItems(parsed);
+          setItems(parseStoredCart(JSON.parse(storedItems)));
         }
         const storedCoupon = window.localStorage.getItem(COUPON_STORAGE_KEY);
         if (storedCoupon) {
@@ -112,88 +120,38 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const addItem = (
     product: StoreProduct,
     quantity = 1,
-    options?: { openDrawer?: boolean },
-  ) => {
+    options?: { openDrawer?: boolean; variant?: ProductVariant | null },
+  ): boolean => {
     // Produtos Shopee/afiliados externos abrem direto o link oficial
-    if (product.fulfillment_mode === "external_affiliate" && product.affiliate_url) {
-      window.open(product.affiliate_url, "_blank", "noopener,noreferrer");
-      return;
+    if (product.fulfillment_mode === "external_affiliate") {
+      if (product.affiliate_url) window.open(product.affiliate_url, "_blank", "noopener,noreferrer");
+      return false;
     }
 
-    if (product.track_inventory && product.stock_quantity <= 0) {
-      return;
-    }
+    const line = buildCartLine(product, options?.variant ?? null, quantity);
+    if (!line.ok) return false;
 
-    const imageUrl = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
-
-    setItems((prev) => {
-      const existing = prev.find((i) => i.productId === product.id);
-      if (existing) {
-        const newQty = existing.quantity + quantity;
-        const cappedQty = product.track_inventory && product.stock_quantity < newQty
-          ? product.stock_quantity
-          : newQty;
-        return prev.map((i) =>
-          i.productId === product.id ? { ...i, quantity: cappedQty } : i
-        );
-      }
-
-      const initialQty =
-        product.track_inventory && product.stock_quantity < quantity
-          ? Math.max(1, product.stock_quantity)
-          : Math.max(1, quantity);
-
-      const newItem: CartItem = {
-        productId: product.id,
-        name: product.name,
-        slug: product.slug,
-        priceCents: product.price_cents,
-        compareAtPriceCents: product.compare_at_price_cents,
-        imageUrl,
-        quantity: initialQty,
-        fulfillmentMode: product.fulfillment_mode,
-        digitalDeliveryType: product.digital_delivery_type,
-        maxStock: product.stock_quantity,
-        trackInventory: product.track_inventory,
-        weightGrams: product.weight_grams,
-        dimensions: {
-          height: product.height_cm || 5,
-          width: product.width_cm || 15,
-          length: product.length_cm || 20,
-        },
-      };
-
-      return [...prev, newItem];
-    });
+    setItems((prev) => mergeCartLine(prev, line.item));
 
     if (options?.openDrawer) {
       setIsCartOpen(true);
     } else {
       setLastAdded({
-        name: product.name,
-        imageUrl,
-        quantity: Math.max(1, quantity),
+        name: line.item.variantLabel ? `${product.name} (${line.item.variantLabel})` : product.name,
+        imageUrl: line.item.imageUrl,
+        quantity: line.item.quantity,
         nonce: Date.now(),
       });
     }
+    return true;
   };
 
-  const removeItem = (productId: string) => {
-    setItems((prev) => prev.filter((i) => i.productId !== productId));
+  const removeItem = (lineKey: string) => {
+    setItems((prev) => prev.filter((i) => cartLineKey(i) !== lineKey));
   };
 
-  const updateQuantity = (productId: string, quantity: number) => {
-    if (quantity <= 0) {
-      removeItem(productId);
-      return;
-    }
-    setItems((prev) =>
-      prev.map((i) => {
-        if (i.productId !== productId) return i;
-        const cappedQty = i.trackInventory && i.maxStock < quantity ? i.maxStock : quantity;
-        return { ...i, quantity: cappedQty };
-      })
-    );
+  const updateQuantity = (lineKey: string, quantity: number) => {
+    setItems((prev) => setCartLineQuantity(prev, lineKey, quantity));
   };
 
   const clearCart = () => {

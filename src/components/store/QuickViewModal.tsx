@@ -11,6 +11,7 @@ import { formatBRL, interestFreeOffer } from "@/lib/commerce/pricing";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { isDemoProductId } from "@/lib/store/catalog-source";
 import { describeStock } from "@/lib/commerce/stock";
+import { hasVariants } from "@/lib/commerce/variants";
 
 export function QuickViewModal({
   product,
@@ -111,6 +112,15 @@ export function QuickViewModal({
                   <span>Comprar na Shopee</span>
                   <IconArrowUpRight size={14} />
                 </a>
+              ) : hasVariants(product.variant_option_names) && canBuy ? (
+                <Link
+                  href={`/loja/produtos/${product.slug}`}
+                  onClick={onClose}
+                  className="store-btn store-btn-primary"
+                  style={{ flex: 1 }}
+                >
+                  Escolher {product.variant_option_names.join(" e ").toLowerCase()}
+                </Link>
               ) : (
                 <>
                   <div className="store-qty-stepper">
@@ -123,8 +133,7 @@ export function QuickViewModal({
                     disabled={!canBuy}
                     onClick={() => {
                       if (!canBuy) return;
-                      addItem(product, qty, { openDrawer: true });
-                      onClose();
+                      if (addItem(product, qty, { openDrawer: true })) onClose();
                     }}
                     className="store-btn store-btn-primary"
                     style={{ flex: 1 }}

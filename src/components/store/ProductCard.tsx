@@ -12,6 +12,7 @@ import { IconArrowUpRight, IconCheck, IconEye, IconHeart, IconZap } from "./Stor
 import { formatBRL, interestFreeOffer, splitBRL } from "@/lib/commerce/pricing";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { isDemoProductId } from "@/lib/store/catalog-source";
+import { hasVariants } from "@/lib/commerce/variants";
 
 
 export function ProductCard({ product }: { product: StoreProduct }) {
@@ -167,13 +168,21 @@ export function ProductCard({ product }: { product: StoreProduct }) {
               <span>Ver na Shopee</span>
               <IconArrowUpRight size={13} />
             </a>
+          ) : hasVariants(product.variant_option_names) && !isOut && !isDemo ? (
+            // Com variação, a escolha acontece na PDP (cor/tamanho à vista), nunca no escuro.
+            <Link
+              href={`/loja/produtos/${product.slug}`}
+              className="store-btn store-card-btn-luxury store-card-btn"
+            >
+              Escolher opções
+            </Link>
           ) : (
             <button
               type="button"
               disabled={isOut || isDemo}
               onClick={() => {
                 if (isOut || isDemo) return;
-                addItem(product);
+                if (!addItem(product)) return;
                 setJustAdded(true);
                 if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
                 addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1600);

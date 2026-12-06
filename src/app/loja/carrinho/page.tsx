@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useCart } from "@/lib/store/cart-context";
+import { cartLineKey, useCart } from "@/lib/store/cart-context";
 import type { ShippingOption } from "@/lib/store/types";
 import { formatMoney, maskCep } from "@/lib/store/format";
 import { interestFreeOffer } from "@/lib/commerce/pricing";
@@ -286,7 +286,7 @@ export default function LojaCarrinhoPage() {
               {items.map((item) => {
                 const isDigital = item.fulfillmentMode === "internal_digital";
                 return (
-                  <div key={item.productId} className="store-cart-page-item">
+                  <div key={cartLineKey(item)} className="store-cart-page-item">
                     <Link
                       href={`/loja/produtos/${item.slug}`}
                       style={{
@@ -326,6 +326,7 @@ export default function LojaCarrinhoPage() {
                       >
                         {item.name}
                       </Link>
+                      {item.variantLabel && <p className="store-variant-label">{item.variantLabel}</p>}
                       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.3rem" }}>
                         <span
                           className={`store-mode-pill ${isDigital ? "is-digital" : "is-physical"}`}
@@ -342,7 +343,7 @@ export default function LojaCarrinhoPage() {
                         <div className="store-qty-stepper">
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                            onClick={() => updateQuantity(cartLineKey(item), item.quantity - 1)}
                             aria-label="Diminuir quantidade"
                           >
                             -
@@ -350,7 +351,7 @@ export default function LojaCarrinhoPage() {
                           <span>{item.quantity}</span>
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                            onClick={() => updateQuantity(cartLineKey(item), item.quantity + 1)}
                             aria-label="Aumentar quantidade"
                           >
                             +
@@ -358,7 +359,7 @@ export default function LojaCarrinhoPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => removeItem(item.productId)}
+                          onClick={() => removeItem(cartLineKey(item))}
                           style={{
                             display: "inline-flex",
                             alignItems: "center",
