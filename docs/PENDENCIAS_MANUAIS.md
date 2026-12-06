@@ -43,7 +43,8 @@ Onde colar cada tipo de valor (Cloudflare):
 - [ ] Painel | Kiwify (desligado por padrão) | Webhook de vendas | Kiwify → Apps → Webhooks | `KIWIFY_WEBHOOK_SECRET`, `KIWIFY_WEBHOOK_ENABLED=true` (só depois de confirmar o esquema de assinatura) | Evento de teste registrado
 
 ## Content Studio (Agendamento 3)
-- (nenhuma ainda além do R2 acima; o Studio é custo zero e roda no navegador)
+- [ ] Studio | Cloudflare R2 (mesmo bucket `smkon-studio-assets` da linha da Fase 0) | A partir do M2: servir do próprio domínio o WASM WebGPU do ONNX Runtime (28,2 MiB) e modelos acima de 25 MiB (BiRefNet lite fp16 109 MiB, LaMa int4/int8 35 MiB); sem isso o Studio baixa do CDN do Hugging Face/jsDelivr, que funciona mas depende de terceiro | mesmo passo da linha R2 da Fase 0 (camada grátis) | GitHub Secret `NEXT_PUBLIC_ORT_CDN_URL` | `curl -I $NEXT_PUBLIC_ORT_CDN_URL/vendor/ort/ort-wasm-simd-threaded.jsep.wasm` → 200 com `access-control-allow-origin`
+- [ ] Studio | Agendamento 3 (configuração da tarefa agendada) | Permitir ler repositórios públicos de referência no GitHub (MiniPaint, OpenCut, OmniClip etc.) para conferir licença na fonte; hoje a sessão agendada só acessa `smklj/smkon` | claude.ai → recriar a tarefa agendada numa conversa que adicione os repositórios de referência | — | Rodada seguinte consegue `GET /repos/<dono>/<repo>` sem "access is not enabled"
 
 ---
 

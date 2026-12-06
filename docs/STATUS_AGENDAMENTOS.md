@@ -148,9 +148,15 @@ Marcos concluídos:
 - **A0** (05/12/2026) — inventário acima + `tests/unit/admin-inventory-ratchet.test.ts` (7 catracas + 2 invariantes de autorização). Branch `feature/admin-a0-inventario`.
 
 ## Agendamento 3 — Content Studio
-**Estado:** não iniciado. **Próximo passo exato:** Marco S0 — pesquisa registrada (Web + GitHub) confirmando ADR-007 com medições (tamanho de bundle cliente, licença de cada modelo ONNX), e desenho do `StudioDocument v2` com migração v1 → v2 (ADR-004, aguardando confirmação do owner; enquanto não vier, seguir a proposta sem apagar o editor atual). Depois os 5 marcos da diretriz, nesta ordem, um por vez e 100% testado antes do próximo: M1 motor core + workspace → M2 recorte/borracha/limpeza/seleções/crop → M3 cor, efeitos e tipografia → M4 timeline multipista → M5 áudio, legendas, presets sociais e exportação MP4/WebM.
+**Estado:** S0 entregue em `feature/studio-s0-documento-v2` (PR aberto, aguardando autorização de merge do owner). **Próximo passo exato:** Marco M1 — motor core + workspace sobre o `StudioDocument v2` (`src/lib/studio/document/*`), em branch empilhada sobre a do S0 enquanto ela não estiver na `main`: (1) `src/lib/studio/viewport.ts` com matriz afim única tela↔canvas (zoom no cursor, pan, `screenToCanvas`/`canvasToScreen`, testes de ida e volta); (2) `src/lib/studio/commands/*` com histórico por Command Pattern (do/undo, mesclagem de arrastos contínuos, histórico ilimitado com teto de memória) e operações sobre a árvore (adicionar, remover, mover, agrupar, desagrupar, reordenar, duplicar, ocultar, travar, opacidade, mesclagem), todas validadas por `parseStudioDocument`; (3) só então a tela nova em `/studio` (Canvas 2D próprio + Konva Core seletivo via `dynamic(ssr:false)` e `CLIENT_ONLY_STUDIO_MODULES`), réguas/guias/snapping, painel de camadas com arrastar e soltar, painel de histórico, exportação PNG/JPG/WEBP com qualidade e escala, projeto abrir/salvar `.json`. Se não couber numa rodada, entregar (1)+(2) testados e a tela na rodada seguinte.
 
-Regras fixas da frente: todo motor novo entra por `dynamic(ssr:false)` e em `CLIENT_ONLY_STUDIO_MODULES`; `npm run check:worker` precisa continuar OK; COOP/COEP já ativos em `/studio` e `/admin/studio` (confira `crossOriginIsolated` no navegador antes de usar `SharedArrayBuffer`); `@imgly/background-removal` e modelos RMBG da Bria vetados por licença.
+Regras fixas da frente: todo motor novo entra por `dynamic(ssr:false)` e em `CLIENT_ONLY_STUDIO_MODULES`; `npm run check:worker` precisa continuar OK; COOP/COEP já ativos em `/studio` e `/admin/studio` (confira `crossOriginIsolated` no navegador antes de usar `SharedArrayBuffer`); `@imgly/background-removal`, ISNet (AGPL) e modelos RMBG da Bria vetados por licença; FFmpeg.wasm (`@ffmpeg/core`, GPL) fora.
 
-Decisões de pesquisa: ver ADR-007.
-Marcos concluídos: (vazio)
+Decisões de pesquisa (S0, medidas em 05/12/2026 — detalhes em ADR-007 e `docs/STUDIO_S0_PESQUISA_E_DOCUMENTO_V2.md`):
+- Estado do editor = `StudioDocument v2` puro; motor de desenho substituível. M1: Canvas 2D próprio + Konva Core seletivo (44 KB gzip). Fabric (90 KB) não entra; PixiJS (275 KB) só se o preview de vídeo exigir.
+- M2: MODNet quantizado (Apache-2.0, 6 MiB) para recorte; BiRefNet lite fp16 (MIT, 109 MiB) opcional sob demanda; inpainting padrão em TS (Telea/PatchMatch), LaMa int4/int8 (Apache-2.0, 35 MiB) opcional.
+- WASM do ORT: `simd-threaded` (14,2 MiB) cabe em `public/vendor`; `jsep` WebGPU (28,2 MiB) e `asyncify` (27,4 MiB) exigem R2/CDN.
+- Persistência da v2 decidida no M1 (a publicação segue recebendo a projeção v1 e o `content_hash` não muda).
+
+Marcos concluídos:
+- **S0** (05/12/2026) — pesquisa medida (ADR-007) + `StudioDocument v2` com migração v1 → v2, projeção v2 → v1 estrita, abrir/salvar JSON canônico; 9 testes novos em `tests/unit/studio-document.test.ts`. Branch `feature/studio-s0-documento-v2`.
