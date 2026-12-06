@@ -55,6 +55,8 @@ const CLIENT_ONLY_STUDIO_MODULES: Record<string, string[]> = {
   "/src/components/studio/video-editor/VideoStudio.tsx": ["VideoStudio"],
   // Motor de render WebGL2 do Studio PRO (M1): WebGL2, OffscreenCanvas, Worker.
   "/src/components/studio/compositor-lab/CompositorLab.tsx": ["CompositorLab"],
+  // Editor PRO (M2): motor WebGL2 + IndexedDB + eventos de ponteiro.
+  "/src/components/studio/workspace/StudioWorkspace.tsx": ["StudioWorkspace"],
 };
 
 function stubClientOnlyStudioOnServer(): Plugin {

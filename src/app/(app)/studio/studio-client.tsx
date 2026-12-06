@@ -477,6 +477,7 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
             <Link className="link" href="/calendario">Calendário</Link>
             <Link className="link" href="/studio/referencias">Referências</Link>
             <Link className="link" href="/studio/motor">Motor de render</Link>
+            <Link className="link" href="/studio/editor">Editor PRO</Link>
             <button className="button button-primary" onClick={newDraft} disabled={saving}>Novo conteúdo</button>
           </>
         }
