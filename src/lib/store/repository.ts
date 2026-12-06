@@ -18,6 +18,8 @@ import type {
 } from "./types";
 import { hasVariants, type ProductVariant } from "@/lib/commerce/variants";
 import { summarizeReviews } from "@/lib/commerce/reviews";
+import { sanitizeSearchTerm } from "@/lib/commerce/catalog-filters";
+import { summarizeVariants, type VariantSummary } from "@/lib/commerce/product-card";
 
 export type ListStoreProductsOptions = {
   organizationId?: string;
@@ -29,6 +31,8 @@ export type ListStoreProductsOptions = {
   fulfillmentMode?: StoreFulfillmentMode;
   minPriceCents?: number;
   maxPriceCents?: number;
+  /** Só o que pode ir ao carrinho agora: sem controle de estoque, ou com estoque > 0 (L2). */
+  inStockOnly?: boolean;
   sort?: "price_asc" | "price_desc" | "newest" | "score";
   limit?: number;
   offset?: number;
@@ -242,6 +246,42 @@ async function loadVariants(
     .filter((v) => v.option_values.length === product.variant_option_names.length);
 }
 
+/**
+ * Card da listagem com variação (L2): menor/maior preço e quantas variações têm estoque, numa
+ * consulta só para a página inteira. Falha de leitura deixa o card no total somado pelo gatilho.
+ */
+async function attachVariantSummaries(
+  supabase: NonNullable<ReturnType<typeof createServiceClient>>,
+  products: StoreProduct[],
+): Promise<void> {
+  const withVariants = products.filter((p) => hasVariants(p.variant_option_names));
+  if (withVariants.length === 0) return;
+  const { data, error } = await supabase
+    .from("product_variants" as never)
+    .select("product_id, price_cents, stock_quantity, is_active")
+    .in("product_id", withVariants.map((p) => p.id))
+    .eq("is_active", true);
+  if (error) {
+    log("warn", "store.attachVariantSummaries", { error: error.message });
+    return;
+  }
+  const byProduct = new Map<string, Array<{ price_cents: number | null; stock_quantity: number; is_active: boolean }>>();
+  for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
+    const id = String(row.product_id);
+    const list = byProduct.get(id) ?? [];
+    list.push({
+      price_cents: row.price_cents === null || row.price_cents === undefined ? null : Number(row.price_cents),
+      stock_quantity: Number(row.stock_quantity ?? 0),
+      is_active: Boolean(row.is_active ?? true),
+    });
+    byProduct.set(id, list);
+  }
+  for (const product of withVariants) {
+    const summary: VariantSummary | null = summarizeVariants(product.price_cents, product.track_inventory, byProduct.get(product.id) ?? []);
+    product.variant_summary = summary;
+  }
+}
+
 const REVIEWS_PAGE = 20;
 
 /** Avaliações aprovadas do produto; sem tabela ou sem avaliação → resumo null (nada é exibido). */
@@ -330,8 +370,12 @@ function filterDemoProducts(options: ListStoreProductsOptions): StoreProductList
   if (options.maxPriceCents !== undefined) {
     items = items.filter((p) => p.price_cents <= options.maxPriceCents!);
   }
-  if (options.search) {
-    const q = options.search.toLowerCase();
+  if (options.inStockOnly) {
+    items = items.filter((p) => !p.track_inventory || p.stock_quantity > 0);
+  }
+  const demoSearch = sanitizeSearchTerm(options.search);
+  if (demoSearch) {
+    const q = demoSearch.toLowerCase();
     items = items.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
@@ -357,7 +401,12 @@ function filterDemoProducts(options: ListStoreProductsOptions): StoreProductList
   const total = items.length;
   const offset = options.offset || 0;
   const limit = options.limit || 24;
-  return { products: items.slice(offset, offset + limit), total, source: "demo" };
+  const page = items.slice(offset, offset + limit).map((p) =>
+    hasVariants(p.variant_option_names) && p.variants
+      ? { ...p, variant_summary: summarizeVariants(p.price_cents, p.track_inventory, p.variants) }
+      : p,
+  );
+  return { products: page, total, source: "demo" };
 }
 
 export async function listStoreProducts(
@@ -377,8 +426,11 @@ export async function listStoreProducts(
       query = query.eq("organization_id", options.organizationId);
     }
 
-    if (options.category) {
-      query = query.ilike("category", `%${options.category}%`);
+    // Categoria e busca chegam da URL: só o termo saneado entra no filtro (sem curinga, vírgula
+    // ou parêntese, que mudariam o `or()` do PostgREST em vez de buscar o texto).
+    const category = sanitizeSearchTerm(options.category);
+    if (category) {
+      query = query.ilike("category", `%${category}%`);
     }
 
     if (options.fulfillmentMode) {
@@ -405,8 +457,13 @@ export async function listStoreProducts(
       query = query.lte("price_cents", options.maxPriceCents);
     }
 
-    if (options.search) {
-      query = query.or(`name.ilike.%${options.search}%,short_description.ilike.%${options.search}%,category.ilike.%${options.search}%`);
+    if (options.inStockOnly) {
+      query = query.or("track_inventory.eq.false,stock_quantity.gt.0");
+    }
+
+    const search = sanitizeSearchTerm(options.search);
+    if (search) {
+      query = query.or(`name.ilike.%${search}%,short_description.ilike.%${search}%,category.ilike.%${search}%`);
     }
 
     switch (options.sort) {
@@ -439,8 +496,10 @@ export async function listStoreProducts(
     if (rows.length === 0) {
       return catalogFallback(options, "no_rows");
     }
+    const products = rows.map(mapProductRow);
+    await attachVariantSummaries(supabase, products);
     return {
-      products: rows.map(mapProductRow),
+      products,
       total: count ?? rows.length,
       source: "live",
     };

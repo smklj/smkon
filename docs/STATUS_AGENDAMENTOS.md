@@ -91,13 +91,13 @@ Verificado nesta rodada (saída real): `typecheck` ok; `lint` ok; `test:unit` 63
 ---
 
 ## Agendamento 1 — Loja Virtual
-**Estado:** L0 (#147), L1 (#149) e **L1b — variações e avaliações verificadas** (`feature/store-l1b-variacoes`) integrados na `main` em 06/12/2026; as migrations `20261206030000_store_payment_terms.sql` e `20261206130000_store_variants_reviews.sql` estão **só em arquivo** (aplicar remoto exige autorização do owner). **Próximo passo exato:** Marco **L2 — card de produto, listagem e home** (P0-2, P0-6 no card, P0-8, P1-7, P1-9, P2-*). Ordem sugerida de referência no L0:
+**Estado:** L0 (#147), L1 (#149) e L1b integrados na `main` em 06/12/2026; as migrations `20261206030000_store_payment_terms.sql` e `20261206130000_store_variants_reviews.sql` estão **só em arquivo** (aplicar remoto exige autorização do owner). **L2 — card, listagem e filtros** entregue em `feature/store-l2-listagem` (PR aberto, aguardando autorização de merge). **Próximo passo exato:** Marco **L2b — cabeçalho, rodapé e tokens**, em branch `feature/store-l2b-*` a partir da `main` (ou empilhada no L2 se ele ainda não tiver entrado):
 
-1. Cards e listagem (P0-2 selo/estoque coerente com variação, P0-6 aviso Shopee visível no card, 2+ fotos no hover, filtros combináveis em drawer com chips e contagem).
-2. Rodapé/dados legais ligados a `store_settings` quando configurados (Decreto 7.962/2013).
-3. Seguir trabalhando em branch `feature/store-l2-*` a partir da `main` atualizada.
+1. Rodapé com dados legais ligados a `store_settings` (P0-8, Decreto 7.962/2013): migration só em arquivo com `legal_name`, `cnpj`, `address`, `sac_hours`; sem dado, a linha não aparece. Tirar "Criptografia SSL 256-bit ponta a ponta" e "PIX com confirmação em tempo real".
+2. Navegação duplicada trilho lateral + menu superior (P1-7 no cabeçalho) e rótulos ("Sites & APIs", "Infoprodutos").
+3. Tokens sem gradiente/blur no hero, barra de anúncio, cabeçalho e botões antigos (P2-1) e limpeza das regras `.store-card*` que o card novo deixou sem uso.
 
-Lista completa (P0/P1/P2 com arquivo:linha) e plano por marco em `docs/LOJA_L0_PESQUISA_E_AUDITORIA.md`. O que o L1 resolveu: `docs/LOJA_L1_PDP.md`.
+Depois: L3 (carrinho em drawer). Lista completa (P0/P1/P2 com arquivo:linha) em `docs/LOJA_L0_PESQUISA_E_AUDITORIA.md`; L1 em `docs/LOJA_L1_PDP.md`; L2 em `docs/LOJA_L2_LISTAGEM.md`.
 
 Decisões de pesquisa (L0, fontes no doc):
 - Abandono médio de 70,22%. A causa nº 1 é custo extra inesperado (40%), então frete e custo total ficam perto do CTA desde a PDP (Baymard).
@@ -117,12 +117,21 @@ Decisões do L1 (06/12/2026):
 - Sem cotação da transportadora não existe mais "frete grátis" sozinho no checkout (antes era inserido mesmo sem nenhuma cotação): o pedido recebe `shipping_unavailable`.
 - Os campos de parcelas ainda não estão na tela de configurações (escopo do Painel); até lá, configuração por SQL (PENDÊNCIAS).
 
+Decisões do L2 (06/12/2026, detalhes em `docs/LOJA_L2_LISTAGEM.md`):
+- Card com regra pura única (`src/lib/commerce/product-card.ts`): no máximo 2 selos (tipo + comercial), Pix/parcelas só com condição configurada, aviso de comissão no afiliado (`rel="sponsored"`), foto do hover só com 2ª foto real.
+- Card de produto com variação não mostra "Últimas N" a partir do estoque somado; "A partir de" quando as variações têm preços diferentes (sem "De/Por" nem Pix). Resumo de variações numa consulta por página.
+- Filtros numa leitura só da URL (`src/lib/commerce/catalog-filters.ts`) para página, API e chips; drawer com contagem ao vivo pela API pública; ordenação preserva filtros; `ordem=score` (nota interna) saiu.
+- Busca e categoria saneadas antes do `or()`/`ilike` do PostgREST (antes, `q=x,status.eq.archived)` alterava o filtro).
+- Contagem regressiva falsa removida da home; fatos verificáveis no lugar dos "selos de garantia"; bloco de serviço de software fora da vitrine; hero com 1 CTA e sem troca automática.
+- L2 dividido: rodapé legal (precisa de migration + dados do owner), navegação duplicada e tokens do cabeçalho/hero ficam no L2b.
+
 Pendência conhecida fora da Loja: o job "Playwright · Build local" falha na `main` desde a Fase 0 (`auth.setup.mjs`, login QA). É prioridade do Integrador; a Loja não mexe.
 
 Marcos concluídos:
 - L0 (05/12/2026): pesquisa + auditoria + screenshots de referência (`docs/loja/l0/`) + script de captura (`tests/e2e/store/store-audit-screens.mjs`). Verificação: `typecheck` ok, `lint` ok, `test:unit` 634/634, `build` ok, `build:vinext` ok, `check:worker` OK (0,89 MB gzip).
 - L1 (06/12/2026): PDP + verdade comercial (P0-1, P0-3, P0-4, P0-5, P0-6 na PDP, P1-1…P1-6, P1-8). Verificação: `typecheck` ok, `lint` ok, `test:unit` 648/648, `test:db` 36 arquivos ok (inclui `store_payment_terms.test.sql`), `build` ok, `build:vinext` ok, `check:worker` OK (0,90 MB gzip), `tests/e2e/store/store-pdp-l1-screens.mjs` com 61 verificações passando em 1440 e 390 px (CLS 0,000, zero erro de console). Revisão independente (`revisor-smkon`) feita; achados corrigidos no mesmo PR. Screenshots em `docs/loja/l1/`.
 - L1b (06/12/2026): variações de produto e avaliações de compra verificada — migration `20261206130000_store_variants_reviews.sql` (prefixo ajustado de `20261206120000` para evitar colisão com `studio_projects`) + testes SQL (`store_variants_reviews.test.sql`), `src/lib/commerce/{variants,reviews,cart-lines}.ts`, `ProductVariants.tsx`, `ProductReviews.tsx`, `POST /api/store/reviews`, `OrderItemReview.tsx` e validação Playwright (`tests/e2e/store/store-pdp-l1b-screens.mjs`, screenshots em `docs/loja/l1b/`). Branch `feature/store-l1b-variacoes`.
+- L2 (06/12/2026): card de produto, listagem com filtros combináveis em drawer, ordenação, trilha, paginação, estado vazio útil e home sem urgência falsa (P0-2, P0-6, P1-1, P1-9, P2-3…P2-5, P2-7, P2-8). Verificação: `typecheck` ok, `lint` ok, `test:unit` 771/771, `build` ok, `build:vinext` ok, `check:worker` OK (0,93 MB gzip), `tests/e2e/store/store-l2-listing-screens.mjs` 70 verificações ok em 1440 e 390 px (CLS 0,000, zero erro de console), regressão L1 (61 ok) e L1b ok. Screenshots em `docs/loja/l2/`. Branch `feature/store-l2-listagem`.
 
 ## Agendamento 2 — Painel de Controle
 **Estado:** A0 entregue e integrado na `main` em 06/12/2026 (#145, branch `feature/admin-a0-inventario`). **Próximo passo exato:** Marco **A0.1 — integridade e segurança dos endpoints da loja no painel** (só servidor + regra pura, sem redesenho de tela): (1) confirmar em staging, por consulta de leitura ao `information_schema`, o schema real de `store_orders`/`store_shipment_events` (ver divergência D1 abaixo; a consulta foi bloqueada nesta rodada sem autorização do owner) e alinhar `GET/PATCH /api/admin/store/orders` ao contrato do repositório (`src/lib/store/repository.ts`, que já mapeia `total_cents → total_amount_cents`); (2) `src/lib/admin/order-status.ts` com a máquina de transições de pedido (`pending_payment → paid → preparing → shipped → delivered`, `cancelled`/`refunded` só nos estados válidos; `paid` manual exige motivo e gera evento auditável) + testes; (3) allowlist e validação no `PATCH /api/admin/store/products` (hoje espalha o corpo inteiro com service role); (4) remover `score: 9.0`/"Verificado pela curadoria" e a imagem de marca usada como foto de produto. Depois: A1 Central de Integrações → A2 tabelas → A3 formulários → CRUDs, um por rodada.

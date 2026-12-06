@@ -1,154 +1,216 @@
 import React from "react";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { listStoreProducts, getStoreSettings } from "@/lib/store/repository";
 import { ProductCard } from "@/components/store/ProductCard";
 import { CatalogSortSelect } from "@/components/store/CatalogSortSelect";
-import { CatalogFilterBar } from "@/components/store/CatalogFilterBar";
-import { IconSearch } from "@/components/store/StoreIcons";
+import { CatalogFiltersDrawer } from "@/components/store/CatalogFiltersDrawer";
 import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
-
-export const metadata = {
-  title: "Catálogo de Produtos | SMKON Loja Oficial",
-  description: "Explore periféricos, achados Shopee, tecnologia e infoprodutos testados e validados.",
-};
+import { StoreBreadcrumbs } from "@/components/store/StoreBreadcrumbs";
+import {
+  KIND_LABELS,
+  activeFilterChips,
+  catalogBreadcrumbs,
+  catalogHeading,
+  catalogHref,
+  clearFiltersHref,
+  hasAnyFilter,
+  paginate,
+  parseCatalogFilters,
+  resultCountLabel,
+  toListOptions,
+  withFilters,
+  type CatalogFilters,
+  type CatalogKind,
+  type CategoryRef,
+  type FilterChip,
+} from "@/lib/commerce/catalog-filters";
 
 type Props = {
-  searchParams: Promise<{
-    categoria?: string;
-    q?: string;
-    tipo?: string;
-    destaque?: string;
-    mais_vendidos?: string;
-    ordem?: "price_asc" | "price_desc" | "newest" | "score";
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default async function StoreProductsPage({ searchParams }: Props) {
-  const params = await searchParams;
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const filters = parseCatalogFilters(await searchParams);
   const settings = await getStoreSettings();
+  const heading = catalogHeading(filters, settings.categories_nav);
+  return {
+    title: `${heading} | ${settings.store_name}`,
+    description: "Produtos físicos, digitais e achados da Shopee com preço, prazo e condições à vista.",
+    // Busca e combinações de filtro não entram no índice; a listagem base e os tipos entram (L6 completa).
+    robots: filters.query || filters.minPriceCents !== null || filters.maxPriceCents !== null || filters.inStockOnly || filters.page > 1
+      ? { index: false, follow: true }
+      : undefined,
+  };
+}
 
-  const category = params.categoria || undefined;
-  const search = params.q || undefined;
-  const tipo = params.tipo || undefined;
-  const featured = params.destaque === "true";
-  const bestseller = params.mais_vendidos === "true";
-  const sort = params.ordem || "newest";
+/**
+ * Sem resultado: para cada filtro aplicado, quantos produtos aparecem sem ele. Só mostra o que
+ * de fato traz resultado (consultas com limite 1, em paralelo, no máximo 3).
+ */
+async function relaxations(filters: CatalogFilters, chips: FilterChip[]) {
+  const candidates = chips.slice(0, 3);
+  const results = await Promise.all(
+    candidates.map(async (chip) => {
+      const relaxed = parseCatalogFilters(new URL(chip.removeHref, "https://loja.local").searchParams);
+      const { total, source } = await listStoreProducts({ ...toListOptions(relaxed, 1) });
+      return source === "live" || source === "demo" ? { chip, total } : null;
+    }),
+  );
+  return results.filter((r): r is { chip: FilterChip; total: number } => r !== null && r.total > 0);
+}
 
-  const fulfillmentMode =
-    tipo === "digital"
-      ? "internal_digital"
-      : tipo === "shopee" || tipo === "afiliado"
-      ? "external_affiliate"
-      : tipo === "fisico"
-      ? "internal_physical"
-      : undefined;
+export default async function StoreProductsPage({ searchParams }: Props) {
+  const filters = parseCatalogFilters(await searchParams);
+  const settings = await getStoreSettings();
+  const categories: CategoryRef[] = settings.categories_nav.map((c) => ({ name: c.name, slug: c.slug }));
 
-  const { products, total, source } = await listStoreProducts({
-    category,
-    search,
-    fulfillmentMode,
-    featured,
-    bestseller,
-    sort,
-    limit: 48,
-  });
+  const { products, total, source } = await listStoreProducts(toListOptions(filters));
+  const pagination = paginate(filters, total);
+  const chips = activeFilterChips(filters, categories);
+  const filtered = hasAnyFilter(filters);
+  const noResults = products.length === 0 && (source === "live" || source === "demo" || (source === "empty" && filtered));
+  const suggestions = noResults && chips.length > 0 ? await relaxations(filters, chips) : [];
+  const pageHref = catalogHref(filters);
 
-  const hasFilters = Boolean(category || search || fulfillmentMode || featured || bestseller);
-  const query = new URLSearchParams(
-    Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""),
-  ).toString();
-  const currentHref = query ? `/loja/produtos?${query}` : "/loja/produtos";
+  const kindTabs: Array<{ value: CatalogKind | null; label: string }> = [
+    { value: null, label: "Todos" },
+    ...(Object.keys(KIND_LABELS) as CatalogKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] })),
+  ];
 
   return (
-    <div>
-      {/* Header do Catálogo */}
-      <div style={{ marginBottom: "28px" }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: "12px", flexWrap: "wrap" }}>
-          <h1 style={{ fontSize: "28px", fontWeight: "800", color: "var(--store-text)" }}>
-            {category ? `Categoria: ${category}` : search ? `Busca: "${search}"` : "Catálogo de Produtos"}
-          </h1>
-          <span style={{ color: "var(--store-muted)", fontSize: "14px" }}>
-            ({total} {total === 1 ? "produto encontrado" : "produtos encontrados"})
-          </span>
+    <div className="catalog">
+      <StoreBreadcrumbs crumbs={catalogBreadcrumbs(filters, categories)} />
+
+      <header className="catalog-head">
+        <h1>{catalogHeading(filters, categories)}</h1>
+        {(source === "live" || source === "demo") && (
+          <p className="catalog-count" aria-live="polite">
+            {resultCountLabel(total)}
+          </p>
+        )}
+      </header>
+
+      <div className="catalog-toolbar">
+        <nav aria-label="Tipo de produto" className="catalog-kinds">
+          {kindTabs.map((tab) => {
+            const active = filters.kind === tab.value;
+            return (
+              <Link
+                key={tab.label}
+                href={catalogHref(withFilters(filters, { kind: tab.value }))}
+                className={active ? "catalog-kind is-active" : "catalog-kind"}
+                aria-current={active ? "page" : undefined}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="catalog-toolbar-actions">
+          <CatalogFiltersDrawer key={pageHref} filters={filters} categories={categories} total={total} />
+          <CatalogSortSelect filters={filters} />
         </div>
       </div>
 
-      {/* Barra de Filtros Rápidos Deslizante */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "16px",
-          background: "var(--store-surface)",
-          border: "1px solid var(--store-border)",
-          borderRadius: "14px",
-          padding: "10px 14px",
-          marginBottom: "32px",
-        }}
-      >
-        {/* Tipos com Sliding Pill Arrastável */}
-        <CatalogFilterBar activeTipo={tipo} />
-
-        {/* Categorias Pills + Ordenação */}
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px", maxWidth: "100%" }}>
-          <div className="store-cat-scroll">
-            {settings.categories_nav.map((cat) => (
-              <Link
-                key={cat.id}
-                href={`/loja/produtos?categoria=${cat.slug}`}
-                style={{
-                  fontSize: "12px",
-                  color: category === cat.slug ? "var(--store-accent)" : "var(--store-muted)",
-                  textDecoration: "none",
-                  padding: "4px 8px",
-                  borderRadius: "6px",
-                  background: category === cat.slug ? "rgba(212, 175, 55, 0.14)" : "transparent",
-                }}
-              >
-                {cat.name}
+      {chips.length > 0 && (
+        <ul className="catalog-chips" aria-label="Filtros aplicados">
+          {chips.map((chip) => (
+            <li key={chip.key}>
+              <Link href={chip.removeHref} className="catalog-chip" aria-label={`Remover filtro ${chip.label}`}>
+                <span>{chip.label}</span>
+                <span aria-hidden="true" className="catalog-chip-x">×</span>
               </Link>
+            </li>
+          ))}
+          {chips.length > 1 && (
+            <li>
+              <Link href={clearFiltersHref(filters)} className="catalog-chip-clear">
+                Limpar tudo
+              </Link>
+            </li>
+          )}
+        </ul>
+      )}
+
+      {source === "demo" && !noResults && <CatalogStatusNotice source="demo" retryHref="/loja/produtos" />}
+
+      {source === "unavailable" || (source === "empty" && !filtered) ? (
+        <CatalogStatusNotice source={source} retryHref={pageHref} />
+      ) : noResults ? (
+        <section className="catalog-empty" aria-labelledby="catalog-empty-title">
+          <h2 id="catalog-empty-title">
+            {filters.query ? `Nada encontrado para “${filters.query}”` : "Nenhum produto com esses filtros"}
+          </h2>
+          {filters.query && (
+            <p>Confira a grafia ou tente um termo mais curto, como o tipo do produto (“teclado”, “planilha”).</p>
+          )}
+          {suggestions.length > 0 && (
+            <ul className="catalog-empty-suggestions">
+              {suggestions.map(({ chip, total: n }) => (
+                <li key={chip.key}>
+                  <Link href={chip.removeHref}>
+                    Sem “{chip.label}”: {resultCountLabel(n).toLowerCase()}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="catalog-empty-actions">
+            {filtered && (
+              <Link href={clearFiltersHref(filters)} className="catalog-btn catalog-btn-solid">
+                Limpar filtros
+              </Link>
+            )}
+            <Link href="/loja/produtos" className="catalog-btn catalog-btn-outline">
+              Ver todos os produtos
+            </Link>
+          </div>
+          {categories.length > 0 && (
+            <nav aria-label="Categorias" className="catalog-empty-cats">
+              <p>Categorias</p>
+              <ul>
+                {categories.map((c) => (
+                  <li key={c.slug}>
+                    <Link href={catalogHref({ ...filters, query: null, category: c.slug, page: 1, minPriceCents: null, maxPriceCents: null, inStockOnly: false })}>
+                      {c.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+        </section>
+      ) : (
+        <>
+          <div className="store-grid catalog-grid">
+            {products.map((product, i) => (
+              <ProductCard key={product.id} product={product} priority={i < 2} />
             ))}
           </div>
-          <CatalogSortSelect currentSort={sort} />
-        </div>
-      </div>
 
-      {source === "demo" && <CatalogStatusNotice source="demo" retryHref="/loja/produtos" />}
-
-      {/* Grid de Produtos */}
-      {source === "unavailable" || (source === "empty" && !hasFilters) ? (
-        <CatalogStatusNotice source={source} retryHref={currentHref} />
-      ) : products.length === 0 ? (
-        <div
-          style={{
-            textAlign: "center",
-            padding: "80px 20px",
-            background: "var(--store-surface)",
-            borderRadius: "16px",
-            border: "1px solid var(--store-border)",
-          }}
-        >
-          <div style={{ color: "var(--store-accent)", display: "inline-grid", placeItems: "center" }}>
-            <IconSearch size={34} />
-          </div>
-          <h3 style={{ fontSize: "18px", color: "var(--store-text)", marginTop: "16px", marginBottom: "8px" }}>
-            Nenhum produto encontrado
-          </h3>
-          <p style={{ color: "var(--store-muted)", fontSize: "14px", maxWidth: "440px", margin: "0 auto 24px" }}>
-            Tente buscar com outros termos ou selecione uma categoria diferente.
-          </p>
-          <Link href="/loja/produtos" className="store-btn store-btn-primary">
-            Ver Todos os Produtos
-          </Link>
-        </div>
-      ) : (
-        <div className="store-grid">
-          {products.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
+          {pagination.totalPages > 1 && (
+            <nav className="catalog-pages" aria-label="Paginação">
+              {pagination.prevHref ? (
+                <Link href={pagination.prevHref} className="catalog-btn catalog-btn-outline" rel="prev">
+                  Anterior
+                </Link>
+              ) : (
+                <span className="catalog-btn catalog-btn-outline is-disabled" aria-disabled="true">Anterior</span>
+              )}
+              <p>
+                {pagination.rangeLabel} · página {pagination.page} de {pagination.totalPages}
+              </p>
+              {pagination.nextHref ? (
+                <Link href={pagination.nextHref} className="catalog-btn catalog-btn-outline" rel="next">
+                  Próxima
+                </Link>
+              ) : (
+                <span className="catalog-btn catalog-btn-outline is-disabled" aria-disabled="true">Próxima</span>
+              )}
+            </nav>
+          )}
+        </>
       )}
     </div>
   );

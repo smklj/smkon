@@ -8,14 +8,17 @@ import { useWishlist } from "@/lib/store/wishlist-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { safeHttpUrl } from "@/lib/security/url-safety";
 import { QuickViewModal } from "./QuickViewModal";
-import { IconArrowUpRight, IconCheck, IconEye, IconHeart, IconZap } from "./StoreIcons";
-import { formatBRL, interestFreeOffer, splitBRL } from "@/lib/commerce/pricing";
+import { IconArrowUpRight, IconCheck, IconEye, IconHeart } from "./StoreIcons";
+import { formatBRL, splitBRL } from "@/lib/commerce/pricing";
+import { describeProductCard } from "@/lib/commerce/product-card";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { isDemoProductId } from "@/lib/store/catalog-source";
-import { hasVariants } from "@/lib/commerce/variants";
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 
+/** Larguras reais do card na grade (4 → 3 → 2 colunas), para o navegador baixar o tamanho certo. */
+const CARD_IMAGE_SIZES = "(max-width: 780px) 50vw, (max-width: 1120px) 33vw, 300px";
 
-export function ProductCard({ product }: { product: StoreProduct }) {
+export function ProductCard({ product, priority = false }: { product: StoreProduct; priority?: boolean }) {
   const { addItem } = useCart();
   const { isFavorite, toggleFavorite, trackView } = useWishlist();
   const paymentTerms = usePaymentTerms();
@@ -29,70 +32,66 @@ export function ProductCard({ product }: { product: StoreProduct }) {
     };
   }, []);
 
-  const isShopee = product.fulfillment_mode === "external_affiliate";
-  const isDigital = product.fulfillment_mode === "internal_digital";
   const isDemo = isDemoProductId(product.id);
-  const isOut = product.track_inventory && product.stock_quantity <= 0;
-  const imageUrl = product.image_urls[0] || null;
-  const safeAffiliateUrl = safeHttpUrl(product.affiliate_url) || "#";
+  const card = describeProductCard(product, paymentTerms, { isDemo });
+  const href = `/loja/produtos/${product.slug}`;
+  const imageUrl = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
   const fav = isFavorite(product.id);
+  const price = splitBRL(card.priceCents);
+  const titleId = `pcard-title-${product.id}`;
 
-  const hasDiscount =
-    product.compare_at_price_cents !== null &&
-    product.compare_at_price_cents > product.price_cents;
-  const discountPct = hasDiscount
-    ? Math.round(
-        ((product.compare_at_price_cents! - product.price_cents) /
-          product.compare_at_price_cents!) *
-          100,
-      )
-    : 0;
-
-  const price = splitBRL(product.price_cents);
-  // Só anuncia "sem juros" com a condição configurada pela loja (P0-3).
-  const installments = isShopee ? null : interestFreeOffer(product.price_cents, paymentTerms);
+  const handleAdd = () => {
+    if (card.cta.kind !== "add") return;
+    if (!addItem(product)) return;
+    setJustAdded(true);
+    if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1600);
+  };
 
   return (
     <>
-      <article className="store-card">
-        <div className="store-card-image-wrap">
-          <Link href={`/loja/produtos/${product.slug}`} tabIndex={-1} onClick={() => trackView(product.id)}>
-            {imageUrl ? (
+      <article className={card.hoverImage ? "pcard pcard-has-alt" : "pcard"} aria-labelledby={titleId}>
+        <div className="pcard-media">
+          <Link href={href} tabIndex={-1} aria-hidden="true" onClick={() => trackView(product.id)} className="pcard-media-link">
+            <Image
+              src={imageUrl}
+              alt=""
+              fill
+              sizes={CARD_IMAGE_SIZES}
+              priority={priority}
+              className="pcard-img"
+            />
+            {card.hoverImage && (
               <Image
-                src={imageUrl}
-                alt={product.name}
-                className="store-card-image"
-                width={400}
-                height={400}
-                style={{ objectFit: "cover", width: "100%", height: "100%" }}
+                src={card.hoverImage}
+                alt=""
+                fill
+                sizes={CARD_IMAGE_SIZES}
+                loading="lazy"
+                className="pcard-img pcard-img-alt"
               />
-            ) : (
-              <span className="store-card-image-empty">Sem foto cadastrada</span>
             )}
           </Link>
 
-          {isShopee ? (
-            <span className="store-badge store-badge-shopee">Shopee</span>
-          ) : isDigital ? (
-            <span className="store-badge store-badge-digital">Digital</span>
-          ) : product.is_featured ? (
-            <span className="store-badge store-badge-featured">Destaque</span>
-          ) : null}
-
-          {discountPct > 0 && (
-            <span className="store-badge-discount">{discountPct}% OFF</span>
+          {card.badges.length > 0 && (
+            <ul className="pcard-badges" aria-label="Selos">
+              {card.badges.map((b) => (
+                <li key={b.label} className={`pcard-badge pcard-badge-${b.tone}`}>
+                  {b.label}
+                </li>
+              ))}
+            </ul>
           )}
 
-          {/* Ações Flutuantes estilo Shein */}
-          <div className="store-card-actions-float">
+          <div className="pcard-tools">
             <button
               type="button"
               onClick={() => toggleFavorite(product.id)}
-              className={fav ? "store-float-btn active" : "store-float-btn"}
-              aria-label={fav ? "Remover dos favoritos" : "Salvar nos favoritos"}
-              title={fav ? "Remover dos favoritos" : "Favoritar"}
+              className={fav ? "pcard-tool is-active" : "pcard-tool"}
+              aria-pressed={fav}
+              aria-label={fav ? `Remover ${product.name} dos favoritos` : `Salvar ${product.name} nos favoritos`}
             >
-              <IconHeart size={14} filled={fav} />
+              <IconHeart size={15} filled={fav} />
             </button>
             <button
               type="button"
@@ -100,119 +99,91 @@ export function ProductCard({ product }: { product: StoreProduct }) {
                 trackView(product.id);
                 setQuickViewOpen(true);
               }}
-              className="store-float-btn"
-              aria-label="Visualização rápida"
-              title="Visualização rápida"
+              className="pcard-tool pcard-tool-quick"
+              aria-label={`Ver detalhes rápidos de ${product.name}`}
             >
-              <IconEye size={14} />
+              <IconEye size={15} />
             </button>
           </div>
-
         </div>
 
-        <div className="store-card-body">
-          <span className="store-card-category">{product.category}</span>
-
-          <h3 className="store-card-title">
-            <Link href={`/loja/produtos/${product.slug}`}>
+        <div className="pcard-body">
+          <p className="pcard-category">{product.category}</p>
+          <h3 className="pcard-title" id={titleId}>
+            <Link href={href} onClick={() => trackView(product.id)}>
               {product.name}
             </Link>
           </h3>
 
-          <div className="store-card-prices">
-            {hasDiscount && (
-              <span className="store-compare-price">
-                {formatBRL(product.compare_at_price_cents!)}
-              </span>
-            )}
-            <div className="store-price-split">
-              <span className="store-price">{price.main}</span>
-              <span className="store-price-cents">{price.frac}</span>
+          <div className="pcard-price" aria-label={card.accessiblePrice}>
+            <div aria-hidden="true">
+              {card.compareAtCents !== null && (
+                <p className="pcard-compare">
+                  <s>{formatBRL(card.compareAtCents)}</s>
+                </p>
+              )}
+              <p className="pcard-now">
+                {card.priceFrom && <span className="pcard-from">A partir de</span>}
+                <span className="pcard-now-main">{price.main}</span>
+                <span className="pcard-now-frac">{price.frac}</span>
+              </p>
+              {card.pixLine && <p className="pcard-pix">{card.pixLine}</p>}
+              {card.installmentsLine && <p className="pcard-installments">{card.installmentsLine}</p>}
             </div>
           </div>
 
-          {installments && (
-            <span className="store-card-installments-ok">
-              {installments.count}x {formatBRL(installments.installmentCents)} sem juros
-            </span>
-          )}
+          <p className={`pcard-stock pcard-stock-${card.availability.state}`}>{card.availability.label}</p>
 
-          <div className="store-card-meta-line">
-            {isDigital ? (
-              <span style={{ color: "#0369a1", display: "inline-flex", alignItems: "center", gap: "4px", fontWeight: 600 }}>
-                <IconZap size={12} />
-                <span>Entrega imediata</span>
-              </span>
-            ) : isShopee ? (
-              <span style={{ color: "#c2410c", display: "inline-flex", alignItems: "center", gap: "4px", fontWeight: 600 }}>
-                <IconArrowUpRight size={12} />
-                <span>Compra na Shopee</span>
-              </span>
-            ) : product.track_inventory && product.stock_quantity <= 0 ? (
-              <span style={{ color: "#b91c1c", fontWeight: 600 }}>Esgotado</span>
+          {card.affiliateDisclosure && <p className="pcard-disclosure">{card.affiliateDisclosure}</p>}
+
+          <div className="pcard-cta">
+            {card.cta.kind === "affiliate" ? (
+              safeHttpUrl(product.affiliate_url) ? (
+                <a
+                  href={safeHttpUrl(product.affiliate_url)!}
+                  target="_blank"
+                  rel="noopener noreferrer sponsored"
+                  className="pcard-btn pcard-btn-outline"
+                >
+                  <span>{card.cta.label}</span>
+                  <IconArrowUpRight size={13} />
+                  <span className="sr-only"> (abre a Shopee em nova aba)</span>
+                </a>
+              ) : (
+                <span className="pcard-btn pcard-btn-disabled" aria-disabled="true">
+                  Link indisponível
+                </span>
+              )
+            ) : card.cta.kind === "choose" ? (
+              <Link href={href} className="pcard-btn pcard-btn-outline" onClick={() => trackView(product.id)}>
+                {card.cta.label}
+              </Link>
+            ) : card.cta.kind === "add" ? (
+              <button
+                type="button"
+                onClick={handleAdd}
+                className={justAdded ? "pcard-btn pcard-btn-solid is-added" : "pcard-btn pcard-btn-solid"}
+                aria-live="polite"
+              >
+                {justAdded ? (
+                  <>
+                    <IconCheck size={13} />
+                    <span>Adicionado</span>
+                  </>
+                ) : (
+                  card.cta.label
+                )}
+              </button>
             ) : (
-              <span style={{ color: "#15803d", display: "inline-flex", alignItems: "center", gap: "4px", fontWeight: 600 }}>
-                <IconCheck size={12} />
-                <span>Envio rastreado</span>
-              </span>
+              <button type="button" disabled className="pcard-btn pcard-btn-disabled">
+                {card.cta.label}
+              </button>
             )}
           </div>
-
-          {isShopee ? (
-            <a
-              href={safeAffiliateUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="store-btn store-btn-shopee store-card-btn"
-            >
-              <span>Ver na Shopee</span>
-              <IconArrowUpRight size={13} />
-            </a>
-          ) : hasVariants(product.variant_option_names) && !isOut && !isDemo ? (
-            // Com variação, a escolha acontece na PDP (cor/tamanho à vista), nunca no escuro.
-            <Link
-              href={`/loja/produtos/${product.slug}`}
-              className="store-btn store-card-btn-luxury store-card-btn"
-            >
-              Escolher opções
-            </Link>
-          ) : (
-            <button
-              type="button"
-              disabled={isOut || isDemo}
-              onClick={() => {
-                if (isOut || isDemo) return;
-                if (!addItem(product)) return;
-                setJustAdded(true);
-                if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
-                addedTimerRef.current = window.setTimeout(() => setJustAdded(false), 1600);
-              }}
-              className={
-                justAdded
-                  ? "store-btn store-card-btn-added store-card-btn"
-                  : "store-btn store-card-btn-luxury store-card-btn"
-              }
-            >
-              {justAdded ? (
-                <>
-                  <IconCheck size={13} />
-                  <span>Adicionado</span>
-                </>
-              ) : isDemo ? (
-                "Demonstração"
-              ) : isOut ? (
-                "Indisponível"
-              ) : (
-                "Adicionar ao Carrinho"
-              )}
-            </button>
-          )}
         </div>
       </article>
 
-      {quickViewOpen && (
-        <QuickViewModal product={product} onClose={() => setQuickViewOpen(false)} />
-      )}
+      {quickViewOpen && <QuickViewModal product={product} onClose={() => setQuickViewOpen(false)} />}
     </>
   );
 }

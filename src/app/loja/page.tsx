@@ -2,18 +2,11 @@ import React from "react";
 import Link from "next/link";
 import { getStoreSettings, listStoreProducts } from "@/lib/store/repository";
 import { HeroBanner } from "@/components/store/HeroBanner";
-import { FlashDealsBar } from "@/components/store/FlashDealsBar";
 import { ProductCard } from "@/components/store/ProductCard";
 import { SmartDiscoveryShelf } from "@/components/store/SmartDiscoveryShelf";
 import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
-import {
-  IconArrowUpRight,
-  IconCheck,
-  IconCode,
-  IconShield,
-  IconTruck,
-  IconZap,
-} from "@/components/store/StoreIcons";
+import { IconArrowUpRight } from "@/components/store/StoreIcons";
+import { formatBRL } from "@/lib/commerce/pricing";
 
 export const revalidate = 60;
 
@@ -47,30 +40,26 @@ export default async function LojaHomePage() {
     new Map([...physicalProducts, ...digitalProducts, ...shopeeProducts].map((p) => [p.id, p])).values(),
   );
 
+  const freeShipping =
+    settings.free_shipping_min_cents && settings.free_shipping_min_cents > 0
+      ? formatBRL(settings.free_shipping_min_cents).replace(/,00$/, "")
+      : null;
+
   return (
     <>
       {/* 1. Hero Principal */}
       <HeroBanner banners={settings.hero_banners} />
 
-      {/* 2. Faixa de Confiança Compacta (1 linha limpa, sem caixas gigantes) */}
-      <section className="store-benefits-strip" aria-label="Garantias da loja">
-        <div className="store-benefit-item">
-          <IconZap size={15} />
-          <span>PIX com aprovação instantânea</span>
-        </div>
-        <div className="store-benefit-item">
-          <IconTruck size={15} />
-          <span>Envio rastreado para todo o Brasil</span>
-        </div>
-        <div className="store-benefit-item">
-          <IconCheck size={15} />
-          <span>Entrega digital imediata</span>
-        </div>
-        <div className="store-benefit-item">
-          <IconShield size={15} />
-          <span>Compra segura e curadoria verificada</span>
-        </div>
-      </section>
+      {/* 2. Fatos da loja: só o que existe e pode ser conferido (L2, P1-9/P2-4). */}
+      <ul className="home-facts" aria-label="Como a loja funciona">
+        {freeShipping && <li>Frete grátis acima de {freeShipping}</li>}
+        <li>
+          <Link href="/loja/trocas">Devolução em até 7 dias após o recebimento</Link>
+        </li>
+        <li>
+          <Link href="/loja/rastrear">Acompanhe o pedido pelo código</Link>
+        </li>
+      </ul>
 
       {/* 3. Vitrine: estados honestos quando não há catálogo publicado (L1, P0-1) */}
       {catalogSource === "demo" && <CatalogStatusNotice source="demo" retryHref="/loja" />}
@@ -80,12 +69,10 @@ export default async function LojaHomePage() {
       <SmartDiscoveryShelf products={allProducts}>
         {/* Ofertas do Dia + Produtos Físicos / Hardware */}
         <section className="store-section">
-          <FlashDealsBar />
-
           <div className="store-section-header">
             <div>
-              <span className="store-section-kicker">Loja Própria · Envio Rastrado</span>
-              <h2 className="store-section-title">Hardware, Setup & Periféricos</h2>
+              <span className="store-section-kicker">Vendido e entregue pela SMKON</span>
+              <h2 className="store-section-title">Setup e periféricos</h2>
             </div>
             <Link href="/loja/produtos?tipo=fisico" className="store-section-link">
               <span>Ver todos</span>
@@ -100,9 +87,7 @@ export default async function LojaHomePage() {
               ))}
             </div>
           ) : (
-            <p style={{ color: "var(--store-muted)", fontSize: "13px" }}>
-              Nenhum produto físico publicado no momento.
-            </p>
+            <p className="home-section-empty">Nenhum produto físico publicado no momento.</p>
           )}
         </section>
 
@@ -111,11 +96,11 @@ export default async function LojaHomePage() {
           <section className="store-section store-section-panel">
             <div className="store-section-header">
               <div>
-                <span className="store-section-kicker">Liberação Automática Pós-Pagamento</span>
-                <h2 className="store-section-title">Infoprodutos, Sistemas PDV & Planilhas</h2>
+                <span className="store-section-kicker">Acesso liberado após o pagamento</span>
+                <h2 className="store-section-title">Produtos digitais</h2>
               </div>
               <Link href="/loja/produtos?tipo=digital" className="store-section-link">
-                <span>Ver soluções digitais</span>
+                <span>Ver todos</span>
                 <IconArrowUpRight size={14} />
               </Link>
             </div>
@@ -128,21 +113,23 @@ export default async function LojaHomePage() {
           </section>
         )}
 
-        {/* Curadoria Oficial Shopee */}
+        {/* Afiliados Shopee: comissão declarada antes do clique (L0 P0-6, CONAR; regra 7) */}
         {shopeeProducts.length > 0 && (
-          <section className="store-section store-section-shopee">
-            <div className="store-section-header" style={{ borderColor: "rgba(238, 77, 45, 0.22)" }}>
+          <section className="store-section store-section-shopee" aria-describedby="home-affiliate-note">
+            <div className="store-section-header">
               <div>
-                <span className="store-section-kicker" style={{ color: "var(--store-shopee)" }}>
-                  Compra Externa no Site Oficial Shopee
-                </span>
-                <h2 className="store-section-title">Achados Verificados</h2>
+                <span className="store-section-kicker">Compra feita no site da Shopee</span>
+                <h2 className="store-section-title">Achados da Shopee</h2>
               </div>
-              <Link href="/loja/produtos?tipo=shopee" className="store-section-link" style={{ color: "var(--store-shopee)" }}>
-                <span>Ver todos na Shopee</span>
+              <Link href="/loja/produtos?tipo=afiliado" className="store-section-link">
+                <span>Ver todos</span>
                 <IconArrowUpRight size={14} />
               </Link>
             </div>
+            <p id="home-affiliate-note" className="home-affiliate-note">
+              Links de afiliado: a SMKON pode receber comissão pelas compras feitas por eles. Preço, estoque,
+              entrega e troca são da Shopee.
+            </p>
 
             <div className="store-grid store-grid-scroll-mobile">
               {shopeeProducts.map((product) => (
@@ -154,28 +141,6 @@ export default async function LojaHomePage() {
       </SmartDiscoveryShelf>
       )}
 
-      {/* 6. Bloco Único de Engenharia de Software (Sites, APIs, Sistemas) */}
-      <section className="store-engineering-cta">
-        <div style={{ maxWidth: "620px" }}>
-          <span className="store-section-kicker">SMKON Engineering Studio</span>
-          <h2 style={{ fontSize: "22px", fontWeight: 800, color: "var(--store-text)", margin: "6px 0 8px" }}>
-            Precisa de um site, loja virtual, API ou automação sob medida?
-          </h2>
-          <p style={{ fontSize: "13px", color: "var(--store-muted)", margin: 0, lineHeight: "1.6" }}>
-            Use nosso simulador automático para calcular faixa de investimento, prazo em dias úteis e gerar uma proposta técnica na hora.
-          </p>
-        </div>
-
-        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-          <Link href="/loja/orcamentos" className="store-btn store-btn-primary">
-            <IconCode size={15} />
-            <span>Simular Orçamento Agora</span>
-          </Link>
-          <Link href="/loja/rastrear" className="store-btn store-btn-secondary">
-            Rastrear Pedido
-          </Link>
-        </div>
-      </section>
     </>
   );
 }

@@ -111,7 +111,7 @@ for (const [w, h, tag] of [[1440, 900, "1440"], [390, 844, "390"]]) {
   // Home e listagem com demo: card de produto demo não vai para o carrinho
   {
     const { page, errors } = await open(ctx, `${DEMO}/loja/produtos`);
-    const buttons = page.locator(".store-card button.store-card-btn");
+    const buttons = page.locator(".pcard button.pcard-btn");
     const n = await buttons.count();
     let enabled = 0;
     for (let i = 0; i < n; i += 1) if (await buttons.nth(i).isEnabled()) enabled += 1;
