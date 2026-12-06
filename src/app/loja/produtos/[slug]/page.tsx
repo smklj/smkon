@@ -2,13 +2,20 @@ import React, { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getStoreProductBySlug, getStoreSettings } from "@/lib/store/repository";
+import { getProductReviews, getStoreProductBySlug, getStoreSettings } from "@/lib/store/repository";
 import { safeHttpUrl } from "@/lib/security/url-safety";
 import { getMercadoPagoAccessToken } from "@/lib/integrations/mercado-pago/client";
 import { ProductCard } from "@/components/store/ProductCard";
-import { ProductGallery } from "@/components/store/ProductGallery";
-import { compareAtDiscountPercent, describePaymentOffer, formatBRL, splitBRL } from "@/lib/commerce/pricing";
-import { describeStock } from "@/lib/commerce/stock";
+import {
+  ProductVariantProvider,
+  VariantGallery,
+  VariantPrice,
+  VariantSelector,
+  VariantStock,
+} from "@/components/store/ProductVariants";
+import { ProductReviews, ReviewSummaryLink } from "@/components/store/ProductReviews";
+import { formatBRL } from "@/lib/commerce/pricing";
+import { hasVariants } from "@/lib/commerce/variants";
 import type { StoreProduct } from "@/lib/store/types";
 import { ProductDetailActions } from "./ProductDetailActions";
 
@@ -17,6 +24,7 @@ const getProduct = cache(getStoreProductBySlug);
 
 type Props = {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 function siteUrl(): string {
@@ -73,6 +81,9 @@ function formatWeight(grams: number): string {
 function specRows(product: StoreProduct): Array<[string, string]> {
   const rows: Array<[string, string]> = [];
   if (product.sku) rows.push(["Código (SKU)", product.sku]);
+  if (hasVariants(product.variant_option_names) && (product.variants ?? []).length > 0) {
+    rows.push(["Opções", product.variant_option_names.join(", ")]);
+  }
   if (product.fulfillment_mode === "internal_physical") {
     if (product.weight_grams) rows.push(["Peso com embalagem", formatWeight(product.weight_grams)]);
     if (product.height_cm && product.width_cm && product.length_cm) {
@@ -108,8 +119,8 @@ function ProductUnavailable({ slug }: { slug: string }) {
   );
 }
 
-export default async function ProductDetailPage({ params }: Props) {
-  const { slug } = await params;
+export default async function ProductDetailPage({ params, searchParams }: Props) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
   const [{ product, related, source }, settings] = await Promise.all([getProduct(slug), getStoreSettings()]);
 
   if (!product) {
@@ -120,10 +131,9 @@ export default async function ProductDetailPage({ params }: Props) {
   const isDemo = source === "demo";
   const isAffiliate = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
-  const stock = describeStock(product);
-  const discountPct = compareAtDiscountPercent(product.compare_at_price_cents, product.price_cents);
-  const offer = describePaymentOffer(product.price_cents, settings.payment_terms);
-  const price = splitBRL(product.price_cents);
+  const requestedVariant = typeof query.variante === "string" ? query.variante : null;
+  // Só avaliações aprovadas de compra verificada; afiliado não tem avaliação nossa.
+  const reviews = isAffiliate || isDemo ? { summary: null, reviews: [] } : await getProductReviews(product.id);
   const affiliateUrl = safeHttpUrl(product.affiliate_url);
   const categoryHref = `/loja/produtos?categoria=${encodeURIComponent(product.category)}`;
   const description = product.description || product.short_description;
@@ -153,91 +163,67 @@ export default async function ProductDetailPage({ params }: Props) {
         </p>
       )}
 
-      <div className="pdp-main">
-        <ProductGallery images={product.image_urls} productName={product.name} />
+      <ProductVariantProvider product={product} initialVariantId={requestedVariant}>
+        <div className="pdp-main">
+          <VariantGallery />
 
-        <div className="pdp-buybox">
-          <p className="pdp-kicker">
-            <span>{product.category}</span>
-            {isDigital && <span className="pdp-tag">Produto digital</span>}
-            {isAffiliate && <span className="pdp-tag is-affiliate">Link de afiliado</span>}
-          </p>
-
-          <h1 className="pdp-title">{product.name}</h1>
-          {product.short_description && product.description && <p className="pdp-lead">{product.short_description}</p>}
-
-          <div className="pdp-price">
-            {discountPct !== null && (
-              <p className="pdp-price-before">
-                <span className="pdp-strike">{formatBRL(product.compare_at_price_cents!)}</span>
-                <span className="pdp-discount">−{discountPct}%</span>
-              </p>
-            )}
-            <p className="pdp-price-now">
-              <span aria-hidden="true">
-                {price.main}
-                <span className="pdp-price-frac">{price.frac}</span>
-              </span>
-              <span className="pdp-sr-only">Preço: {formatBRL(product.price_cents)}</span>
+          <div className="pdp-buybox">
+            <p className="pdp-kicker">
+              <span>{product.category}</span>
+              {isDigital && <span className="pdp-tag">Produto digital</span>}
+              {isAffiliate && <span className="pdp-tag is-affiliate">Link de afiliado</span>}
             </p>
-            {!isAffiliate && (
-              <>
-                {offer.pix && (
-                  <p className="pdp-price-line">
-                    <strong>{formatBRL(offer.pix.priceCents)}</strong> no Pix ({offer.pix.discountPercent}% de desconto)
-                  </p>
+
+            <h1 className="pdp-title">{product.name}</h1>
+            {reviews.summary && <ReviewSummaryLink summary={reviews.summary} />}
+            {product.short_description && product.description && <p className="pdp-lead">{product.short_description}</p>}
+
+            <VariantPrice terms={settings.payment_terms} isAffiliate={isAffiliate} />
+
+            {!isAffiliate && <VariantSelector />}
+
+            {!isAffiliate && <VariantStock />}
+
+            {isAffiliate ? (
+              <div className="pdp-affiliate">
+                <p>
+                  Este produto é vendido e entregue pela Shopee. A SMKON pode receber comissão se você comprar por este link.
+                  Preço, estoque, frete e garantia são do anúncio na Shopee.
+                </p>
+                {affiliateUrl ? (
+                  <a href={affiliateUrl} target="_blank" rel="noopener noreferrer sponsored" className="pdp-btn pdp-btn-affiliate">
+                    Ver anúncio na Shopee
+                  </a>
+                ) : (
+                  <p className="pdp-muted">O link deste anúncio está indisponível.</p>
                 )}
-                <p className="pdp-price-line">{offer.cardLine}</p>
-              </>
+              </div>
+            ) : (
+              <ProductDetailActions product={product} isDemo={isDemo} />
+            )}
+
+            {!isAffiliate && (
+              <ul className="pdp-assurances">
+                {isDigital ? (
+                  <li>
+                    Acesso enviado por e-mail e na página do pedido depois da confirmação do pagamento.
+                  </li>
+                ) : (
+                  <li>
+                    Devolução em até 7 dias após o recebimento.{" "}
+                    <Link href="/loja/trocas">Política de trocas</Link>
+                  </li>
+                )}
+                {paymentsConfigured && (
+                  <li>
+                    Pagamento processado pelo Mercado Pago. <Link href="/loja/privacidade">Privacidade</Link>
+                  </li>
+                )}
+              </ul>
             )}
           </div>
-
-          {!isAffiliate && (
-            <p className={`pdp-stock is-${stock.state}`}>
-              <span className="pdp-stock-dot" aria-hidden="true" />
-              {stock.label}
-            </p>
-          )}
-
-          {isAffiliate ? (
-            <div className="pdp-affiliate">
-              <p>
-                Este produto é vendido e entregue pela Shopee. A SMKON pode receber comissão se você comprar por este link.
-                Preço, estoque, frete e garantia são do anúncio na Shopee.
-              </p>
-              {affiliateUrl ? (
-                <a href={affiliateUrl} target="_blank" rel="noopener noreferrer sponsored" className="pdp-btn pdp-btn-affiliate">
-                  Ver anúncio na Shopee
-                </a>
-              ) : (
-                <p className="pdp-muted">O link deste anúncio está indisponível.</p>
-              )}
-            </div>
-          ) : (
-            <ProductDetailActions product={product} isDemo={isDemo} />
-          )}
-
-          {!isAffiliate && (
-            <ul className="pdp-assurances">
-              {isDigital ? (
-                <li>
-                  Acesso enviado por e-mail e na página do pedido depois da confirmação do pagamento.
-                </li>
-              ) : (
-                <li>
-                  Devolução em até 7 dias após o recebimento.{" "}
-                  <Link href="/loja/trocas">Política de trocas</Link>
-                </li>
-              )}
-              {paymentsConfigured && (
-                <li>
-                  Pagamento processado pelo Mercado Pago. <Link href="/loja/privacidade">Privacidade</Link>
-                </li>
-              )}
-            </ul>
-          )}
         </div>
-      </div>
+      </ProductVariantProvider>
 
       <div className="pdp-details">
         {description && (
@@ -257,6 +243,8 @@ export default async function ProductDetailPage({ params }: Props) {
             </ul>
           </section>
         )}
+
+        {reviews.summary && <ProductReviews summary={reviews.summary} reviews={reviews.reviews} />}
 
         <section className="pdp-section" aria-labelledby="pdp-specs">
           <h2 id="pdp-specs">Especificações</h2>

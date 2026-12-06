@@ -8,6 +8,8 @@ import { CheckoutStepper } from "@/components/store/CheckoutStepper";
 import { OrderAccessGate } from "./OrderAccessGate";
 import { OrderPixBox } from "./OrderPixBox";
 import { OrderStatusPoller } from "./OrderStatusPoller";
+import { OrderItemReview } from "./OrderItemReview";
+import { canReviewOrderItem, suggestedDisplayName } from "@/lib/commerce/reviews";
 import {
   IconArrowUpRight,
   IconBarcode,
@@ -445,6 +447,16 @@ export default async function OrderPage({ params }: Props) {
                         {item.quantity}x {formatMoney(item.unit_price_cents)}
                       </span>
                     </div>
+                    {item.variant_label && <p className="store-variant-label">{item.variant_label}</p>}
+                    {canReviewOrderItem(order, item.fulfillment_mode) && (
+                      <OrderItemReview
+                        orderCode={order.order_code}
+                        orderItemId={item.id}
+                        productName={item.product_name}
+                        suggestedName={suggestedDisplayName(order.customer_name)}
+                        alreadyReviewed={item.reviewed}
+                      />
+                    )}
                   </div>
                   <strong style={{ color: "#09090b", fontSize: "0.98rem" }}>
                     {formatMoney(item.subtotal_cents)}

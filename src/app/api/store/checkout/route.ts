@@ -6,6 +6,7 @@ import { createPixPayment, createPreference, getMercadoPagoAccessToken } from "@
 import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
 import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
 import { withFreeShipping } from "@/lib/commerce/shipping";
+import { hasVariants, variantLabel } from "@/lib/commerce/variants";
 import { checkStoreRateLimit, getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
 
 function generateValidOrderCode(): string {
@@ -56,7 +57,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Busca os dados reais dos produtos no banco (nunca confia no preço enviado pelo navegador)
-    const productIds = (items as Array<{ productId: string; quantity: number }>).map((i) => i.productId);
+    type RawItem = { productId: string; variantId?: string | null; quantity: number };
+    const productIds = (items as RawItem[]).map((i) => String(i.productId));
     if (productIds.some((id) => String(id).startsWith("demo-"))) {
       return NextResponse.json(
         { error: "Item de demonstração visual: cadastre produtos reais no painel para realizar compras.", code: "demo_item_not_purchasable" },
@@ -82,10 +84,35 @@ export async function POST(request: NextRequest) {
       price_cents: number; image_urls: unknown; fulfillment_mode: string;
       organization_id: string; track_inventory: boolean; stock_quantity: number;
       weight_grams: number | null; height_cm: number | null; width_cm: number | null; length_cm: number | null;
+      variant_option_names?: string[] | null;
+    };
+    type DbVariant = {
+      id: string; product_id: string; option_values: string[]; sku: string | null;
+      price_cents: number | null; stock_quantity: number; image_url: string | null; is_active: boolean;
     };
     const prodMap = new Map<string, DbProduct>(
       (dbProducts as unknown as DbProduct[]).map((p) => [p.id, p])
     );
+
+    // Variações (L1b): preço e estoque vêm da variação escolhida, lida do banco.
+    const variantIds = Array.from(
+      new Set((items as RawItem[]).map((i) => (i.variantId ? String(i.variantId) : "")).filter(Boolean)),
+    );
+    const variantMap = new Map<string, DbVariant>();
+    if (variantIds.length > 0) {
+      const { data: dbVariants, error: variantError } = await supabase
+        .from("product_variants" as never)
+        .select("id, product_id, option_values, sku, price_cents, stock_quantity, image_url, is_active")
+        .in("id", variantIds);
+      if (variantError) {
+        log("error", "store.checkout.variants_failed", { error: variantError.message });
+        return NextResponse.json(
+          { error: "Não conseguimos conferir as opções escolhidas agora. Tente de novo em instantes.", code: "service_unavailable" },
+          { status: 503 },
+        );
+      }
+      for (const v of (dbVariants ?? []) as unknown as DbVariant[]) variantMap.set(v.id, v);
+    }
 
     let itemsSubtotalCents = 0;
     let hasPhysical = false;
@@ -94,7 +121,7 @@ export async function POST(request: NextRequest) {
 
     const organizationId = dbProducts[0]?.organization_id;
 
-    for (const rawItem of (items as Array<{ productId: string; quantity: number }>)) {
+    for (const rawItem of (items as RawItem[])) {
       const item = rawItem;
       const prod = prodMap.get(item.productId);
       if (!prod) {
@@ -113,11 +140,36 @@ export async function POST(request: NextRequest) {
       }
       const qty = rawQty;
 
-      // Verificação de estoque para produtos com controle ativo
-      if (prod.track_inventory && prod.stock_quantity < qty) {
+      const optionNames = Array.isArray(prod.variant_option_names) ? prod.variant_option_names : [];
+      const requestedVariantId = item.variantId ? String(item.variantId) : null;
+      if (hasVariants(optionNames) && !requestedVariantId) {
+        return NextResponse.json(
+          { error: `Escolha ${optionNames.join(" e ").toLowerCase()} de "${prod.name}" antes de finalizar.`, code: "variant_required" },
+          { status: 400 },
+        );
+      }
+      const variant = requestedVariantId ? variantMap.get(requestedVariantId) : undefined;
+      if (
+        requestedVariantId &&
+        (!hasVariants(optionNames) || !variant || variant.product_id !== prod.id || !variant.is_active ||
+          variant.option_values.length !== optionNames.length)
+      ) {
+        return NextResponse.json(
+          { error: `A opção escolhida de "${prod.name}" não está mais à venda. Escolha outra na página do produto.`, code: "variant_unavailable" },
+          { status: 400 },
+        );
+      }
+      const label = variant ? variantLabel(optionNames, variant.option_values) : null;
+      const displayName = label ? `${prod.name} (${label})` : prod.name;
+      const availableStock = variant ? Number(variant.stock_quantity) : prod.stock_quantity;
+
+      // Verificação de estoque para produtos com controle ativo (da variação, quando houver)
+      if (prod.fulfillment_mode === "internal_physical" && prod.track_inventory && availableStock < qty) {
         return NextResponse.json(
           {
-            error: `Estoque insuficiente para o produto "${prod.name}". Disponível: ${prod.stock_quantity}.`,
+            error: availableStock > 0
+              ? `Restam ${availableStock} unidade(s) de "${displayName}". Ajuste a quantidade no carrinho.`
+              : `"${displayName}" esgotou. Remova do carrinho para continuar.`,
             code: "insufficient_stock",
           },
           { status: 400 },
@@ -128,7 +180,7 @@ export async function POST(request: NextRequest) {
         hasPhysical = true;
       }
 
-      const unitPriceCents = Number(prod.price_cents);
+      const unitPriceCents = Number(variant?.price_cents ?? prod.price_cents);
       const subtotalCents = unitPriceCents * qty;
       itemsSubtotalCents += subtotalCents;
 
@@ -140,10 +192,12 @@ export async function POST(request: NextRequest) {
 
       validatedOrderItems.push({
         product_id: prod.id,
+        variant_id: variant?.id ?? null,
+        variant_label: label,
         product_name: prod.name,
         product_slug: prod.slug || prod.id,
-        sku: prod.sku || null,
-        image_url: images[0] || null,
+        sku: variant?.sku || prod.sku || null,
+        image_url: variant?.image_url || images[0] || null,
         fulfillment_mode: prod.fulfillment_mode || "internal_physical",
         quantity: qty,
         unit_price_cents: unitPriceCents,
@@ -151,9 +205,9 @@ export async function POST(request: NextRequest) {
       });
 
       mpItems.push({
-        id: prod.id,
-        title: prod.name,
-        description: prod.name,
+        id: variant ? `${prod.id}:${variant.id}` : prod.id,
+        title: displayName,
+        description: displayName,
         quantity: qty,
         unit_price: Number((unitPriceCents / 100).toFixed(2)),
       });
@@ -181,7 +235,7 @@ export async function POST(request: NextRequest) {
         .map((i) => {
           const prod = prodMap.get(String(i.product_id));
           return {
-            id: String(i.product_id),
+            id: i.variant_id ? `${String(i.product_id)}:${String(i.variant_id)}` : String(i.product_id),
             width: Number(prod?.width_cm || 15),
             height: Number(prod?.height_cm || 5),
             length: Number(prod?.length_cm || 20),
@@ -247,8 +301,10 @@ export async function POST(request: NextRequest) {
     let orderRecord: Record<string, unknown> | null = null;
     const rpcItems = validatedOrderItems.map((item) => ({
       product_id: String(item.product_id),
+      ...(item.variant_id ? { variant_id: String(item.variant_id) } : {}),
       quantity: Number(item.quantity),
     }));
+    const hasVariantItems = validatedOrderItems.some((item) => Boolean(item.variant_id));
 
     const { data: rpcData, error: rpcError } = await (supabase.rpc as unknown as (
       fn: string,
@@ -287,6 +343,8 @@ export async function POST(request: NextRequest) {
         coupon_limit_reached: { status: 400, error: "Este cupom atingiu o limite máximo de utilizações." },
         coupon_min_order_not_met: { status: 400, error: "O valor mínimo para uso do cupom não foi atingido." },
         shipping_address_required: { status: 400, error: "Endereço de entrega completo é obrigatório." },
+        variant_required: { status: 400, error: "Escolha as opções do produto antes de finalizar." },
+        variant_unavailable: { status: 400, error: "Uma opção escolhida não está mais à venda. Escolha outra na página do produto." },
       };
 
       const matchedKey = Object.keys(businessErrors).find((k) => msg.includes(k));
@@ -298,6 +356,14 @@ export async function POST(request: NextRequest) {
       }
 
       log("warn", "store.checkout.rpc_fallback", { message: msg, code: rpcError.code });
+      // Sem a RPC atualizada não há como reservar o estoque da variação de forma atômica:
+      // melhor recusar do que vender o que pode não existir.
+      if (hasVariantItems) {
+        return NextResponse.json(
+          { error: "Não conseguimos reservar as opções escolhidas agora. Tente de novo em instantes.", code: "service_unavailable" },
+          { status: 503 },
+        );
+      }
     }
 
     if (!orderRecord) {

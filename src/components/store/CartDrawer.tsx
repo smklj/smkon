@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
-import { useCart } from "@/lib/store/cart-context";
+import { cartLineKey, useCart } from "@/lib/store/cart-context";
 import { formatMoney } from "@/lib/store/format";
 import { CouponBox } from "@/components/store/CouponBox";
 import {
@@ -183,7 +183,7 @@ export function CartDrawer() {
               {items.map((item) => {
                 const isDigital = item.fulfillmentMode === "internal_digital";
                 return (
-                  <div key={item.productId} className="store-drawer-item-card">
+                  <div key={cartLineKey(item)} className="store-drawer-item-card">
                     <Link
                       href={`/loja/produtos/${item.slug}`}
                       onClick={closeCart}
@@ -232,7 +232,7 @@ export function CartDrawer() {
                         </Link>
                         <button
                           type="button"
-                          onClick={() => removeItem(item.productId)}
+                          onClick={() => removeItem(cartLineKey(item))}
                           aria-label={`Remover ${item.name}`}
                           style={{
                             background: "transparent",
@@ -246,6 +246,7 @@ export function CartDrawer() {
                           <IconClose size={14} />
                         </button>
                       </div>
+                      {item.variantLabel && <p className="store-variant-label">{item.variantLabel}</p>}
 
                       <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap", marginTop: "0.28rem" }}>
                         <span
@@ -278,7 +279,7 @@ export function CartDrawer() {
                         <div className="store-qty-stepper">
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                            onClick={() => updateQuantity(cartLineKey(item), item.quantity - 1)}
                             aria-label="Diminuir quantidade"
                           >
                             -
@@ -286,7 +287,7 @@ export function CartDrawer() {
                           <span>{item.quantity}</span>
                           <button
                             type="button"
-                            onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                            onClick={() => updateQuantity(cartLineKey(item), item.quantity + 1)}
                             aria-label="Aumentar quantidade"
                           >
                             +

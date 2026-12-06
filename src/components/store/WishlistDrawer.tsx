@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
+import { hasVariants } from "@/lib/commerce/variants";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import type { StoreProduct } from "@/lib/store/types";
 import { IconArrowUpRight, IconCart, IconClose, IconHeart, IconHistory } from "./StoreIcons";
@@ -221,12 +222,20 @@ export function WishlistDrawer() {
                           <span>Shopee</span>
                           <IconArrowUpRight size={11} />
                         </a>
+                      ) : hasVariants(product.variant_option_names) ? (
+                        <Link
+                          href={`/loja/produtos/${product.slug}`}
+                          onClick={closeWishlist}
+                          className="store-btn store-btn-primary"
+                          style={{ padding: "5px 10px", fontSize: "11px", borderRadius: "6px" }}
+                        >
+                          <span>Escolher opções</span>
+                        </Link>
                       ) : (
                         <button
                           type="button"
                           onClick={() => {
-                            addItem(product, 1);
-                            closeWishlist();
+                            if (addItem(product, 1)) closeWishlist();
                           }}
                           className="store-btn store-btn-primary"
                           style={{ padding: "5px 10px", fontSize: "11px", borderRadius: "6px" }}

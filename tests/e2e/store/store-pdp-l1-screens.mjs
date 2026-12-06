@@ -68,7 +68,8 @@ for (const [w, h, tag] of [[1440, 900, "1440"], [390, 844, "390"]]) {
     check(await page.locator(".pdp-gallery-thumb").count() === 2, `${tag} miniaturas visíveis (2 fotos)`);
     if (tag === "390") {
       check(!(await page.locator(".pdp-sticky").evaluate((el) => el.classList.contains("is-visible"))), "390 barra fixa escondida com o CTA na tela");
-      await page.mouse.wheel(0, 1400);
+      // L1b: o seletor de variação desce o CTA; 2000 px garante que ele saiu da tela.
+      await page.mouse.wheel(0, 2000);
       await page.waitForTimeout(600);
       check(await page.locator(".pdp-sticky").evaluate((el) => el.classList.contains("is-visible")), "390 barra fixa aparece quando o CTA sai da tela");
       check(!(await page.locator(".store-support-bot-wrap").isVisible().catch(() => false)), "390 botão de suporte fora da PDP");
