@@ -13,6 +13,7 @@
     "test": "npm run test:unit",
     "test:unit": "node --test \"tests/unit/**/*.test.ts\"",
     "test:db": "bash scripts/test-db.sh",
+    "test:gpu": "node tests/gpu/run.mjs",
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "vite build",
     "start:vinext": "vite preview",

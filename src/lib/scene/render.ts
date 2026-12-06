@@ -23,6 +23,12 @@ export type RenderOptions = {
   time?: number;
   /** SVG interno desenhado por cima das camadas (legenda do vídeo). Nunca texto do usuário sem escapar. */
   overlay?: string;
+  /**
+   * Motor do Studio (M1): recorte do documento a desenhar (viewBox) e tamanho em pixels da
+   * imagem. Padrão: o documento inteiro no tamanho do documento.
+   */
+  viewBox?: { x: number; y: number; width: number; height: number };
+  pixelSize?: { width: number; height: number };
 };
 
 const FONT_CLASS: Record<FontRole, string> = {
@@ -109,6 +115,16 @@ function renderBrand(layer: BrandLayer, doc: SceneDocument, uidPrefix: string, d
   return `<g transform="${transform.join(" ")}"${common(layer, null)}>${out.body}</g>`;
 }
 
+function svgOpenTag(doc: SceneDocument, options: RenderOptions): string {
+  const box = options.viewBox;
+  const viewBox = box ? `${fmt(box.x)} ${fmt(box.y)} ${fmt(box.width)} ${fmt(box.height)}` : `0 0 ${doc.width} ${doc.height}`;
+  const width = options.pixelSize?.width ?? doc.width;
+  const height = options.pixelSize?.height ?? doc.height;
+  // "none": o recorte pode ter proporção ligeiramente diferente da imagem (arredondamento do pixel).
+  const aspect = box || options.pixelSize ? ` preserveAspectRatio="none"` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${width}" height="${height}"${aspect}>`;
+}
+
 /** SVG de uma página do documento. */
 export function renderPageSvg(doc: SceneDocument, options: RenderOptions = {}): string {
   const pageIndex = options.pageIndex ?? 0;
@@ -142,7 +158,7 @@ export function renderPageSvg(doc: SceneDocument, options: RenderOptions = {}): 
   }
   const uniqueDefs = [...new Set(defs)];
   return applySvgTypography(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${doc.width} ${doc.height}" width="${doc.width}" height="${doc.height}">` +
+    svgOpenTag(doc, options) +
       (uniqueDefs.length ? `<defs>${uniqueDefs.join("")}</defs>` : "") +
       body.join("\n") +
       (options.overlay ?? "") +
