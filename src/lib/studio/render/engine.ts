@@ -102,6 +102,10 @@ export class RenderEngine {
   private offscreen = false;
   /** Tamanho do último buffer (reaproveitado durante o zoom, ver buildSpec). */
   private lastBuffer: { width: number; height: number } | null = null;
+  /** Revisão do bitmap de cada mídia (M2.3): entra na chave do desenho das camadas de imagem. */
+  private assetRevisions = new Map<string, number>();
+  /** Chave nova → chave antiga da mesma camada: a textura antiga serve de prévia até a nova chegar. */
+  private aliases = new Map<string, string>();
 
   private constructor(options: EngineOptions, canvas: HTMLCanvasElement) {
     this.options = options;
@@ -238,8 +242,34 @@ export class RenderEngine {
 
   private replan(): void {
     if (!this.doc) return;
-    this.plan = buildRenderPlan(this.doc, this.pageIndex, { measureText: measureTextLayer, memo: this.memo });
+    this.plan = buildRenderPlan(this.doc, this.pageIndex, { measureText: measureTextLayer, memo: this.memo, assetRevision: (id) => this.assetRevisions.get(id) ?? 0 });
     this.requestFrame();
+  }
+
+  /**
+   * A imagem destas mídias mudou (o bitmap chegou da biblioteca ou foi trocado): as camadas
+   * que as usam são rasterizadas de novo. Até a textura nova chegar, a antiga (marcador de
+   * posição ou a versão anterior) continua na tela — sem piscar.
+   */
+  refreshAssets(assetIds: readonly string[]): void {
+    if (!assetIds.length) return;
+    const ids = new Set(assetIds);
+    const before = new Map<string, string>();
+    if (this.plan) {
+      for (const item of planLayers(this.plan.items)) {
+        if (item.layer.type === "image" && ids.has(item.layer.assetId)) before.set(item.id, this.aliases.get(item.contentKey) ?? item.contentKey);
+      }
+    }
+    for (const id of ids) this.assetRevisions.set(id, (this.assetRevisions.get(id) ?? 0) + 1);
+    this.memo = new WeakMap();
+    const stale = new Set(before.values());
+    this.rasterQueue = this.rasterQueue.filter((job) => !stale.has(job.contentKey));
+    this.replan();
+    if (!this.plan) return;
+    for (const item of planLayers(this.plan.items)) {
+      const old = before.get(item.id);
+      if (old && old !== item.contentKey) this.aliases.set(item.contentKey, old);
+    }
   }
 
   // ---- geometria tela ↔ documento ----------------------------------------------------
@@ -338,7 +368,13 @@ export class RenderEngine {
   private pickTexture(item: RenderLayerItem, needed: Rect, request: Rect, bucket: number): string | null {
     let best: CacheEntry | null = null;
     let fallback: CacheEntry | null = null;
+    const alias = this.aliases.get(item.contentKey);
+    let previous: CacheEntry | null = null;
     for (const entry of this.cache.values()) {
+      if (alias && entry.contentKey === alias) {
+        if (!previous || entry.scale > previous.scale) previous = entry;
+        continue;
+      }
       if (entry.contentKey !== item.contentKey) continue;
       const covers = containsRect(entry.region, needed);
       if (covers && entry.scale >= bucket && (!best || entry.scale < best.scale)) best = entry;
@@ -363,6 +399,10 @@ export class RenderEngine {
     if (fallback) {
       fallback.lastUsed = this.frameNo;
       return fallback.key;
+    }
+    if (previous) {
+      previous.lastUsed = this.frameNo;
+      return previous.key;
     }
     return null;
   }
@@ -520,6 +560,12 @@ export class RenderEngine {
       const superseded = [...this.cache.values()]
         .filter((entry) => entry.key !== job.key && entry.contentKey === job.contentKey && entry.scale <= job.scale && containsRect(job.region, entry.region))
         .map((entry) => entry.key);
+      // Imagem nova da biblioteca chegou: a textura da versão anterior sai.
+      const old = this.aliases.get(job.contentKey);
+      if (old) {
+        this.aliases.delete(job.contentKey);
+        for (const entry of this.cache.values()) if (entry.contentKey === old) superseded.push(entry.key);
+      }
       for (const key of superseded) this.cache.delete(key);
       this.backend.drop(superseded);
       this.requestFrame();

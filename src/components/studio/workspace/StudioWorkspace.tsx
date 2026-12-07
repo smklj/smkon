@@ -13,7 +13,7 @@
  * em CLIENT_ONLY_STUDIO_MODULES no vite.config.ts (ADR-002).
  */
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { parseStudioDocument } from "@/lib/studio/document/schema";
 import { parseStudioJson, serializeStudioDocument } from "@/lib/studio/document/migrate";
 import type { StudioDocument, StudioNode } from "@/lib/studio/document/types";
@@ -48,7 +48,12 @@ import * as storage from "@/lib/studio/workspace/storage";
 import { AUTOSAVE_DELAY_MS, formatVersionTime, mergeVersions, shouldAutoVersion, type VersionMeta } from "@/lib/studio/workspace/versions";
 import { CloudSync, lineageAfterSync, type SyncStatus, type TabLineage } from "@/lib/studio/cloud/sync";
 import { canArchiveCloud, canWriteCloud, type CloudApi, type CloudProject, type CloudProjectMeta } from "@/lib/studio/cloud/types";
+import { LICENSE_STATUS_LABEL } from "@/lib/media/types";
+import { documentAssetIds, imageLayerFor, imageLayersUsing } from "@/lib/studio/media/assets";
+import { fetchImageBitmap, MediaBitmapCache } from "@/lib/studio/media/cache";
+import { SIGNED_URL_TTL_SECONDS, type MediaApi } from "@/lib/studio/media/types";
 import { CloudChip, ConflictPanel } from "./CloudParts";
+import { MediaLibraryDialog, type PickedLibraryImage } from "./MediaLibraryDialog";
 import { CommandPalette, type PaletteItem } from "./CommandPalette";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -136,7 +141,7 @@ const validate = (doc: StudioDocument) => parseStudioDocument(doc);
  * `canEditBrand`: owner/admin do workspace (camadas de marca e destravar posição), como no editor v1.
  * `cloud`: nuvem do workspace (M2.2). Sem ela (sem sessão), o editor fica só no navegador.
  */
-export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: boolean; cloud?: CloudApi | null }) {
+export function StudioWorkspace({ canEditBrand, cloud = null, media = null }: { canEditBrand: boolean; cloud?: CloudApi | null; media?: MediaApi | null }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -161,6 +166,8 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
   const versionsTicket = useRef(0);
   const refreshVersionsRef = useRef<(id: string) => Promise<void>>(async () => undefined);
   const cloudWrite = cloud ? canWriteCloud(cloud.session.role) : false;
+  /** Bitmaps da biblioteca (M2.3); o motor lê daqui ao rasterizar camadas de imagem. */
+  const mediaRef = useRef<MediaBitmapCache | null>(null);
 
   const [status, setStatus] = useState<"iniciando" | "pronto" | "erro">("iniciando");
   const [fatal, setFatal] = useState("");
@@ -242,6 +249,7 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
     if (!host) return;
     RenderEngine.create({
       host,
+      resolveBitmap: (assetId) => mediaRef.current?.get(assetId),
       onFrame: () => {
         stampsRef.current.push(performance.now());
         if (stampsRef.current.length > 400) stampsRef.current.splice(0, 200);
@@ -286,6 +294,44 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
   useEffect(() => {
     if (shownDoc && status === "pronto") engineRef.current?.setDocument(shownDoc, Math.min(pageIndex, shownDoc.pages.length - 1));
   }, [shownDoc, pageIndex, status]);
+
+  // ---- mídia da biblioteca (M2.3) -----------------------------------------------------------
+
+  const [mediaCache, setMediaCache] = useState<MediaBitmapCache | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [placing, setPlacing] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!media) return;
+    const cache = new MediaBitmapCache<ImageBitmap>({
+      sign: (ids) => media.sign(ids),
+      load: fetchImageBitmap,
+      close: (bitmap) => bitmap.close(),
+      // Bitmap chegou: só as camadas que usam essa mídia são rasterizadas de novo.
+      onReady: (ids) => engineRef.current?.refreshAssets(ids),
+    });
+    mediaRef.current = cache;
+    setMediaCache(cache);
+    return () => {
+      cache.dispose();
+      if (mediaRef.current === cache) mediaRef.current = null;
+      setMediaCache(null);
+    };
+  }, [media]);
+
+  const subscribeMedia = useCallback((notify: () => void) => (mediaCache ? mediaCache.subscribe(notify) : () => undefined), [mediaCache]);
+  const mediaRev = useSyncExternalStore(subscribeMedia, () => mediaCache?.revision ?? 0, () => 0);
+
+  // Só os ids do documento aberto (e da versão da nuvem em comparação) são assinados e baixados.
+  const wantedAssets = useMemo(() => {
+    const ids = new Set<string>();
+    if (doc) for (const id of documentAssetIds(doc)) ids.add(id);
+    if (remoteDoc) for (const id of documentAssetIds(remoteDoc)) ids.add(id);
+    return [...ids];
+  }, [doc, remoteDoc]);
+  useEffect(() => {
+    mediaCache?.want(wantedAssets);
+  }, [mediaCache, wantedAssets]);
 
   useLayoutEffect(() => {
     const engine = engineRef.current;
@@ -650,6 +696,46 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
     [run, pageIndex],
   );
 
+  /** Escolha no seletor da biblioteca: baixa a imagem inteira e cria a camada na proporção original. */
+  const placeImage = useCallback(
+    async (item: PickedLibraryImage) => {
+      const cache = mediaRef.current;
+      if (!cache || !historyRef.current) return;
+      setPlacing(item.id);
+      cache.remember(item.id, { name: item.name, licenseStatus: item.licenseStatus });
+      // A miniatura já veio assinada: aproveita a URL enquanto vale (margem de 15 s).
+      if (item.url) cache.seed(item.id, item.url, item.listedAt + SIGNED_URL_TTL_SECONDS * 1000 - 15_000);
+      const result = await cache.ensure([item.id], 60_000);
+      setPlacing(null);
+      const info = cache.info(item.id);
+      const h = historyRef.current;
+      if (!h) return;
+      if (!result.ready.length || !info?.width || !info.height) {
+        say(`Não foi possível inserir “${item.name}”: ${result.failed[0]?.message ?? "a imagem não carregou."}`, "erro");
+        return;
+      }
+      const v = viewportRef.current;
+      const a = areaSizeRef.current;
+      const center = screenToCanvas(v, { x: a.width / 2, y: a.height / 2 });
+      const at = { x: Math.min(h.doc.width, Math.max(0, center.x)), y: Math.min(h.doc.height, Math.max(0, center.y)) };
+      let node;
+      try {
+        node = imageLayerFor(h.doc, pageIndex, { id: item.id, name: item.name, width: info.width, height: info.height }, at);
+      } catch (error) {
+        say(error instanceof Error ? error.message : String(error), "erro");
+        return;
+      }
+      insertLayer(node, `Inserir imagem ${node.name}`);
+      setLibraryOpen(false);
+      if (item.licenseStatus !== "valid") {
+        say(`“${item.name}” entrou com “${LICENSE_STATUS_LABEL[item.licenseStatus]}”: registre a licença comercial em Mídia antes de publicar a peça.`);
+      } else {
+        say(`Imagem “${node.name}” inserida (${info.width}×${info.height} px).`);
+      }
+    },
+    [insertLayer, pageIndex, say],
+  );
+
   const deleteNode = useCallback(
     (id: string) => {
       const h = historyRef.current;
@@ -886,6 +972,20 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       if (!engine || !project || exporting) return;
       setExporting("Preparando…");
       try {
+        // Imagens da biblioteca precisam estar baixadas: exportar marcador de posição seria mentir.
+        const current = historyRef.current?.doc;
+        const ids = current ? documentAssetIds(current) : [];
+        if (ids.length) {
+          const cache = mediaRef.current;
+          if (!cache) throw new Error("o documento tem imagens da biblioteca e o editor está sem sessão; entre na conta para carregá-las.");
+          setExporting("Baixando imagens…");
+          const { failed } = await cache.ensure(ids, 60_000);
+          if (failed.length) {
+            const names = failed.map((item) => imageLayersUsing(current!, item.id).map((layer) => `“${nodeLabel(layer)}”`).join(", ") || item.id);
+            throw new Error(`imagem indisponível em ${names.join(", ")} (${failed[0].message})`);
+          }
+          await engine.whenIdle(10_000);
+        }
         const result = await engine.exportImage({
           size: { mode: "scale", scale },
           format: "png",
@@ -1003,6 +1103,10 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
           return void saveManualVersion("Versão manual");
         case "file.exportPng":
           return void exportPng(1);
+        case "file.placeImage":
+          if (mediaRef.current) setLibraryOpen(true);
+          else say("A biblioteca de mídia precisa de sessão: entre na conta para inserir imagens.", "erro");
+          return;
       }
     },
     [selectedId, stepHistory, deleteNode, duplicateNode, arrange, toggleHidden, zoomTo, setView, compact, pulseInteracting, saveManualVersion, exportPng, say],
@@ -1014,15 +1118,16 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       if (id === "edit.undo") return !!history && canUndo(history);
       if (id === "edit.redo") return !!history && canRedo(history);
       if (id === "view.clearGuides") return guides.length > 0;
+      if (id === "file.placeImage") return !!mediaCache && !!history && !conflict;
       return true;
     },
-    [selected, history, guides.length],
+    [selected, history, guides.length, mediaCache, conflict],
   );
 
   // Teclado global do workspace.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (paletteOpen || shortcutsOpen || projectsOpen || menu || conflict || event.defaultPrevented) return;
+      if (paletteOpen || shortcutsOpen || projectsOpen || libraryOpen || menu || conflict || event.defaultPrevented) return;
       if (isTyping(event.target) || (event.target as HTMLElement | null)?.closest?.("[role='menu'], [role='dialog']")) return;
       // Atalho no meio de um arrasto gravaria a posição por cima do passo desfeito.
       if (gestureRef.current && event.key !== " ") return;
@@ -1078,7 +1183,7 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [paletteOpen, shortcutsOpen, projectsOpen, menu, conflict, selectedId, pageIndex, keymap, isMac, runAction, actionEnabled, patchNode, say]);
+  }, [paletteOpen, shortcutsOpen, projectsOpen, libraryOpen, menu, conflict, selectedId, pageIndex, keymap, isMac, runAction, actionEnabled, patchNode, say]);
 
   // ---- roda, pinça e gestos -----------------------------------------------------------------
 
@@ -1515,17 +1620,33 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
   const onJump = useCallback((count: number) => stepHistory(count), [stepHistory]);
   const workspaceInfo = useMemo(() => ({ rulers: display.rulers, guides: display.guides, snap: display.snap, guideCount: guides.length }), [display, guides.length]);
 
+  const onRetryMedia = useCallback((assetId: string) => mediaRef.current?.retry(assetId), []);
+  const selectedMedia = useMemo(() => {
+    if (!selected || selected.type !== "image") return null;
+    return { available: !!mediaCache, info: mediaCache?.info(selected.assetId) ?? null, rev: mediaRev, onRetry: onRetryMedia };
+  }, [selected, mediaCache, mediaRev, onRetryMedia]);
+  const mediaProblem = useCallback(
+    (assetId: string): string | null => {
+      if (!mediaCache) return "Sem sessão: a biblioteca não está disponível.";
+      const info = mediaCache.info(assetId);
+      return info && (info.state === "erro" || info.state === "ausente") ? (info.message ?? "Imagem indisponível.") : null;
+    },
+    // mediaRev: o estado do cache mudou (a função precisa ser nova para o painel memorizado redesenhar).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mediaCache, mediaRev],
+  );
+
   const [dragPanel, setDragPanel] = useState<PanelId | null>(null);
 
   function panelBody(id: PanelId) {
     if (!history || !doc) return null;
     switch (id) {
       case "camadas":
-        return <LayersPanel nodes={nodes as StudioNode[]} selectedId={selectedId} onSelect={setSelectedId} onToggleHidden={toggleHidden} onRename={onRename} onReorder={onReorder} onContextMenu={onLayerMenu} onHover={setHoverId} />;
+        return <LayersPanel nodes={nodes as StudioNode[]} selectedId={selectedId} onSelect={setSelectedId} onToggleHidden={toggleHidden} onRename={onRename} onReorder={onReorder} onContextMenu={onLayerMenu} onHover={setHoverId} mediaProblem={mediaProblem} mediaRev={mediaRev} />;
       case "historico":
         return <HistoryPanel history={history} onJump={onJump} />;
       case "propriedades":
-        return <PropertiesPanel doc={doc} node={selected} canEditBrand={canEditBrand} error={propError} onPatch={onPropPatch} workspace={workspaceInfo} onToggle={onToggleDisplay} onClearGuides={onClearGuides} />;
+        return <PropertiesPanel doc={doc} node={selected} canEditBrand={canEditBrand} error={propError} onPatch={onPropPatch} workspace={workspaceInfo} onToggle={onToggleDisplay} onClearGuides={onClearGuides} media={selectedMedia} />;
       case "versoes":
         return <VersionsPanel versions={versions} busy={versionBusy} onSave={onSaveVersion} onRestore={onRestore} pending={pendingUids} cloudOn={Boolean(cloud)} />;
     }
@@ -1725,6 +1846,17 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
                   <WsIcon name={item.icon} />
                 </button>
               ))}
+              <span className="ws-tools-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="ws-tool"
+                onClick={() => runAction("file.placeImage")}
+                disabled={!actionEnabled("file.placeImage")}
+                title={mediaCache ? `Inserir imagem da biblioteca · ${hint("file.placeImage") ?? ""}` : "Inserir imagem da biblioteca: entre na conta para usar a biblioteca"}
+                aria-label={`Inserir imagem da biblioteca${hint("file.placeImage") ? ` (${hint("file.placeImage")})` : ""}`}
+              >
+                <WsIcon name="image" />
+              </button>
             </nav>
             {renderDock("left")}
           </div>
@@ -1784,6 +1916,9 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
                   <WsIcon name={item.icon} />
                 </button>
               ))}
+              <button type="button" className="ws-tool" onClick={() => runAction("file.placeImage")} disabled={!actionEnabled("file.placeImage")} aria-label="Inserir imagem da biblioteca">
+                <WsIcon name="image" />
+              </button>
             </nav>
           ) : null}
         </section>
@@ -1846,6 +1981,7 @@ export function StudioWorkspace({ canEditBrand, cloud = null }: { canEditBrand: 
       </div>
 
       {menu ? <ContextMenu x={menu.x} y={menu.y} label={menu.targetId ? "Menu da camada" : "Menu da área de trabalho"} items={menu.items} onClose={() => setMenu(null)} /> : null}
+      {libraryOpen && media ? <MediaLibraryDialog api={media} busyId={placing} onPick={(item) => void placeImage(item)} onClose={() => !placing && setLibraryOpen(false)} /> : null}
       {paletteOpen ? <CommandPalette items={paletteItems} onRun={runPaletteItem} onClose={() => setPaletteOpen(false)} /> : null}
       {shortcutsOpen ? <ShortcutsDialog overrides={overrides} isMac={isMac} onChange={setOverrides} onClose={() => setShortcutsOpen(false)} /> : null}
       {projectsOpen ? (

@@ -7,11 +7,14 @@ import {
   getStudioProjectAction,
   getStudioVersionAction,
   listStudioProjectsAction,
+  listStudioMediaAction,
   listStudioVersionsAction,
   saveStudioProjectAction,
   saveStudioVersionAction,
+  signStudioMediaAction,
 } from "@/app/(app)/studio/editor/actions";
 import type { CloudApi, CloudSession } from "@/lib/studio/cloud/types";
+import type { MediaApi } from "@/lib/studio/media/types";
 
 /**
  * O editor usa WebGL2, OffscreenCanvas, Worker e IndexedDB: só existe no navegador. Fica fora
@@ -48,5 +51,10 @@ export function StudioWorkspaceLoader({ canEditBrand, cloudSession }: { canEditB
         : null,
     [cloudSession],
   );
-  return <StudioWorkspace canEditBrand={canEditBrand} cloud={cloud} />;
+  // Biblioteca de mídia do workspace (M2.3): mesma sessão; sem ela o editor não insere imagens.
+  const media = useMemo<MediaApi | null>(
+    () => (cloudSession ? { list: (cursor) => listStudioMediaAction(cursor), sign: (ids) => signStudioMediaAction(ids) } : null),
+    [cloudSession],
+  );
+  return <StudioWorkspace canEditBrand={canEditBrand} cloud={cloud} media={media} />;
 }

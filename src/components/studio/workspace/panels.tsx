@@ -13,6 +13,9 @@ import type { CommandHistory } from "@/lib/studio/commands/history";
 import { historyRows } from "@/lib/studio/commands/history";
 import type { NodeFields } from "@/lib/studio/commands/commands";
 import { formatVersionTime, type VersionMeta } from "@/lib/studio/workspace/versions";
+import { LICENSE_STATUS_LABEL, LICENSE_STATUS_TONE } from "@/lib/media/types";
+import { heightForAspect } from "@/lib/studio/media/assets";
+import type { MediaInfo } from "@/lib/studio/media/cache";
 import { WsIcon } from "./icons";
 
 const TYPE_LABEL: Record<StudioNode["type"], string> = { text: "Texto", rect: "Forma", image: "Imagem", brand: "Marca", group: "Grupo" };
@@ -34,6 +37,9 @@ type LayersProps = {
   onReorder: (id: string, toIndex: number) => void;
   onContextMenu: (id: string, x: number, y: number) => void;
   onHover: (id: string | null) => void;
+  /** Motivo de a imagem da camada não aparecer (M2.3), ou null. Muda junto com `mediaRev`. */
+  mediaProblem?: (assetId: string) => string | null;
+  mediaRev?: number;
 };
 
 function LayerRows({ nodes, depth, parentKey, props, drag, setDrag }: { nodes: StudioNode[]; depth: number; parentKey: string; props: LayersProps; drag: { id: string; parent: string } | null; setDrag: (value: { id: string; parent: string } | null) => void }) {
@@ -141,6 +147,11 @@ function LayerRows({ nodes, depth, parentKey, props, drag, setDrag }: { nodes: S
                   <span className="ws-layer-type">{TYPE_LABEL[node.type]}</span>
                   <span className="ws-layer-label">{nodeLabel(node)}</span>
                   {node.blendMode && node.blendMode !== "normal" ? <span className="ws-layer-blend">{BLEND_MODE_LABEL[node.blendMode]}</span> : null}
+                  {node.type === "image" && props.mediaProblem?.(node.assetId) ? (
+                    <span className="ws-layer-alert" title={props.mediaProblem(node.assetId) ?? undefined} aria-label={`Imagem indisponível: ${props.mediaProblem(node.assetId)}`}>
+                      <WsIcon name="alert" size={12} />
+                    </span>
+                  ) : null}
                   {node.locked ? (
                     <span className="ws-layer-lock" title={node.locked === "brand" ? "Travada: marca" : "Travada: posição"}>
                       <WsIcon name="lock" size={12} />
@@ -166,7 +177,7 @@ function LayerRows({ nodes, depth, parentKey, props, drag, setDrag }: { nodes: S
 
 export const LayersPanel = memo(function LayersPanel(props: LayersProps) {
   const [drag, setDrag] = useState<{ id: string; parent: string } | null>(null);
-  if (!props.nodes.length) return <p className="ws-empty">Documento sem camadas. Use Texto (T) ou Retângulo (R).</p>;
+  if (!props.nodes.length) return <p className="ws-empty">Documento sem camadas. Use Texto (T), Retângulo (R) ou insira uma imagem da biblioteca.</p>;
   return (
     <ul className="ws-layers" role="tree" aria-label="Camadas, do topo para o fundo">
       <LayerRows nodes={props.nodes} depth={0} parentKey="" props={props} drag={drag} setDrag={setDrag} />
@@ -208,7 +219,38 @@ type PropsPanel = {
   workspace: { rulers: boolean; guides: boolean; snap: boolean; guideCount: number };
   onToggle: (key: "rulers" | "guides" | "snap") => void;
   onClearGuides: () => void;
+  /** Mídia da camada de imagem selecionada (M2.3). `available` = editor com biblioteca (sessão). */
+  media?: { available: boolean; info: MediaInfo | null; rev: number; onRetry: (assetId: string) => void } | null;
 };
+
+const LICENSE_TONE_CLASS = { ok: "ok", warn: "alerta", danger: "erro", neutral: "neutro" } as const;
+
+function MediaStatus({ assetId, media }: { assetId: string; media: NonNullable<PropsPanel["media"]> }) {
+  const info = media.info;
+  if (!media.available) return <p className="ws-hint">Entre na conta para carregar as imagens da biblioteca deste workspace.</p>;
+  const state = info?.state ?? "carregando";
+  return (
+    <div className={`ws-media-status ws-media-${state}`} role="status" aria-live="polite">
+      <div className="ws-media-line">
+        <strong title={info?.name ?? assetId}>{info?.name ?? "Imagem da biblioteca"}</strong>
+        {info?.licenseStatus ? <span className={`ws-badge ws-badge-${LICENSE_TONE_CLASS[LICENSE_STATUS_TONE[info.licenseStatus]]}`}>{LICENSE_STATUS_LABEL[info.licenseStatus]}</span> : null}
+      </div>
+      {state === "pronto" ? <span>Original {info?.width} × {info?.height} px</span> : null}
+      {state === "carregando" ? <span>{info?.message ?? "Baixando a imagem…"}</span> : null}
+      {state === "erro" || state === "ausente" ? (
+        <span className="ws-media-problem">
+          <WsIcon name="alert" size={13} />
+          <span>{info?.message}</span>
+          {state === "erro" ? (
+            <button type="button" className="ws-btn ws-btn-ghost" onClick={() => media.onRetry(assetId)}>
+              Tentar de novo
+            </button>
+          ) : null}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 function NumberField({ label, value, min, max, step = 1, disabled, onCommit }: { label: string; value: number; min?: number; max?: number; step?: number; disabled?: boolean; onCommit: (value: number) => void }) {
   return (
@@ -242,7 +284,7 @@ function ColorField({ label, value, onCommit }: { label: string; value: string; 
   );
 }
 
-export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, canEditBrand, error, onPatch, workspace, onToggle, onClearGuides }: PropsPanel) {
+export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, canEditBrand, error, onPatch, workspace, onToggle, onClearGuides, media = null }: PropsPanel) {
   if (!node) {
     return (
       <div className="ws-props">
@@ -342,10 +384,32 @@ export const PropertiesPanel = memo(function PropertiesPanel({ doc, node, canEdi
         </>
       ) : null}
       {layer?.type === "image" ? (
-        <div className="ws-grid-2">
-          <NumberField label="Largura" value={layer.width} min={1} disabled={positionLocked} onCommit={(value) => patch("width", value, "Largura de")} />
-          <NumberField label="Altura" value={layer.height} min={1} disabled={positionLocked} onCommit={(value) => patch("height", value, "Altura de")} />
-        </div>
+        <>
+          {media ? <MediaStatus assetId={layer.assetId} media={media} /> : null}
+          <div className="ws-grid-2">
+            <NumberField label="Largura" value={layer.width} min={1} disabled={positionLocked} onCommit={(value) => patch("width", value, "Largura de")} />
+            <NumberField label="Altura" value={layer.height} min={1} disabled={positionLocked} onCommit={(value) => patch("height", value, "Altura de")} />
+          </div>
+          <label className="ws-field">
+            <span>Encaixe na caixa</span>
+            <select value={layer.fit ?? "cover"} onChange={(event) => patch("fit", event.target.value === "cover" ? undefined : event.target.value, "Encaixe de")}>
+              <option value="cover">Cobrir (preenche e corta)</option>
+              <option value="contain">Conter (mostra inteira)</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="ws-btn"
+            disabled={positionLocked || media?.info?.state !== "pronto" || !media.info.width || !media.info.height}
+            onClick={() => {
+              const info = media?.info;
+              if (info?.width && info.height) patch("height", heightForAspect(layer.width, { width: info.width, height: info.height }), "Proporção da imagem em");
+            }}
+            title="Ajusta a altura da caixa à proporção original da imagem (a largura fica)"
+          >
+            Proporção da imagem
+          </button>
+        </>
       ) : null}
       {error ? <p className="feedback feedback-error" role="alert">{error}</p> : null}
     </fieldset>

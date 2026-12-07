@@ -9,6 +9,10 @@
  *   node tests/gpu/workspace.mjs --out <pasta>   → grava relatório JSON e capturas (1440 px e 390 px)
  *   node tests/gpu/workspace.mjs --browser webkit
  *
+ * Mídia da biblioteca (M2.3): um "Storage" de teste em outra origem (CORS, sem CORP, recusa URL
+ * vencida com HTTP 400) serve PNGs gerados aqui; a biblioteca em memória (tests/support/memory-media.ts)
+ * assina as URLs.
+ *
  * Empacota tests/gpu/harness/editor.html com o Vite (o mesmo componente e CSS da rota
  * /studio/editor, sem login), serve com COOP/COEP (ADR-003) e roda no Playwright.
  */
@@ -16,6 +20,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir, writeFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
@@ -81,6 +86,118 @@ function serve(dist) {
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
+
+// ---- PNG mínimo (gerar imagens de teste e ler a exportação sem dependência) ------------------
+
+function encodePng(width, height, pixel) {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  let o = 0;
+  for (let y = 0; y < height; y++) {
+    raw[o++] = 0;
+    for (let x = 0; x < width; x++) {
+      const [r, g, b, a] = pixel(x, y);
+      raw[o++] = r;
+      raw[o++] = g;
+      raw[o++] = b;
+      raw[o++] = a;
+    }
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** Lê um PNG RGBA de 8 bits (o que o compositor exporta) e devolve o pixel pedido. */
+function pngPixel(buffer, px, py) {
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  const colorType = buffer[25];
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 0;
+  if (!channels || buffer[24] !== 8) throw new Error(`PNG não suportado no teste (tipo ${colorType}, ${buffer[24]} bits)`);
+  const parts = [];
+  for (let o = 8; o < buffer.length; ) {
+    const len = buffer.readUInt32BE(o);
+    const type = buffer.toString("latin1", o + 4, o + 8);
+    if (type === "IDAT") parts.push(buffer.subarray(o + 8, o + 8 + len));
+    o += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(parts));
+  const stride = width * channels;
+  const prev = Buffer.alloc(stride);
+  const line = Buffer.alloc(stride);
+  for (let y = 0; y <= py; y++) {
+    const base = y * (stride + 1);
+    const filter = raw[base];
+    for (let i = 0; i < stride; i++) {
+      const x = raw[base + 1 + i];
+      const a = i >= channels ? line[i - channels] : 0;
+      const b = prev[i];
+      const c = i >= channels ? prev[i - channels] : 0;
+      let v = x;
+      if (filter === 1) v = x + a;
+      else if (filter === 2) v = x + b;
+      else if (filter === 3) v = x + ((a + b) >> 1);
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+      }
+      line[i] = v & 255;
+    }
+    line.copy(prev);
+  }
+  return { width, height, rgba: [...line.subarray(px * channels, px * channels + channels)] };
+}
+
+const TEST_IMAGES = {
+  // Retângulo 2:1 rosa (com borda branca para ver o encaixe), opaco.
+  "produto-rosa.png": () => encodePng(2400, 1200, (x, y) => (x < 24 || y < 24 || x >= 2376 || y >= 1176 ? [255, 255, 255, 255] : [224, 48, 106, 255])),
+  "fundo-azul.png": () => encodePng(1600, 1600, () => [32, 96, 224, 255]),
+  // Círculo verde sobre transparência.
+  "selo-transparente.png": () => encodePng(600, 600, (x, y) => ((x - 300) ** 2 + (y - 300) ** 2 < 250 ** 2 ? [40, 200, 90, 255] : [0, 0, 0, 0])),
+  "foto-retrato.png": () => encodePng(900, 1600, () => [240, 192, 32, 255]),
+  // Foto 8K (7680×4320) em degradê: mede download, decodificação e desenho no pior caso do motor.
+  "foto-8k.png": () => encodePng(7680, 4320, (x, y) => [Math.round((x * 255) / 7679), Math.round((y * 255) / 4319), 128, 255]),
+};
+
+/** "Storage" de teste: outra origem, CORS liberado, sem CORP, URL vencida → 400 (como o Supabase). */
+function serveStorage() {
+  const files = new Map(Object.entries(TEST_IMAGES).map(([name, make]) => [name, make()]));
+  const log = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const name = decodeURIComponent(url.pathname.slice(1));
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    const exp = Number(url.searchParams.get("exp"));
+    const status = !files.has(name) ? 404 : !exp || Date.now() > exp ? 400 : 200;
+    log.push({ name, status, at: Date.now() });
+    if (status !== 200) return res.writeHead(status, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ error: status === 400 ? "InvalidJWT" : "not_found" }));
+    res.writeHead(200, { ...headers, "Content-Type": "image/png", "Cache-Control": "private, max-age=600" });
+    res.end(files.get(name));
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, log, sizes: Object.fromEntries([...files].map(([name, data]) => [name, data.length])) })));
+}
+
+/** Cor do pixel da tela (o compositor desenha num canvas do Worker: lê pela captura). */
+async function screenPixel(page, x, y) {
+  const buffer = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
+  return pngPixel(buffer, 0, 0).rgba;
+}
+
+const near = (rgb, target, tolerance = 24) => target.every((value, i) => Math.abs(rgb[i] - value) <= tolerance);
 
 const results = [];
 function check(name, ok, detail = "") {
@@ -346,6 +463,20 @@ async function main() {
   const report = { date: new Date().toISOString(), browser: browserName, version: browser.version(), measures: {} };
   const errors = [];
   const shot = async (page, name) => outDir && page.screenshot({ path: path.join(outDir, name) });
+  // --so-midia: só o roteiro do M2.3 (iteração rápida); a suíte completa roda sem a opção.
+  if (args.includes("--so-midia")) {
+    try {
+      report.measures.midia = await mediaChecks(browser, port, errors, shot);
+      check("sem erros no console", errors.length === 0, errors.slice(0, 5).join(" | "));
+    } finally {
+      await browser.close();
+      server.close();
+    }
+    const failedOnly = results.filter((item) => !item.ok).length;
+    console.log(JSON.stringify(report.measures.midia, null, 2));
+    console.log(`\n${results.length - failedOnly}/${results.length} verificações de mídia passaram (${browserName} ${report.version}).`);
+    process.exit(failedOnly ? 1 : 0);
+  }
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
     const page = await context.newPage();
@@ -587,6 +718,9 @@ async function main() {
     // ---- nuvem do workspace (M2.2), contra a nuvem em memória com as regras do banco ----------
     report.measures.nuvem = await cloudChecks(browser, port, errors, shot);
 
+    // ---- mídia da biblioteca (M2.3), contra a biblioteca em memória e um Storage de outra origem -
+    report.measures.midia = await mediaChecks(browser, port, errors, shot);
+
     check("sem erros no console", errors.length === 0, errors.slice(0, 5).join(" | "));
   } finally {
     await browser.close();
@@ -604,3 +738,207 @@ main().catch((error) => {
   process.exit(1);
 });
 
+
+async function mediaChecks(browser, port, errors, shot) {
+  const measures = {};
+  const storage = await serveStorage();
+  const storagePort = storage.server.address().port;
+  const ids = {
+    rosa: "2d000000-0000-4000-8000-000000000001",
+    azul: "2d000000-0000-4000-8000-000000000002",
+    selo: "2d000000-0000-4000-8000-000000000003",
+  };
+  const requests = (name, status = 200) => storage.log.filter((item) => item.name === name && item.status === status).length;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
+  const page = await context.newPage();
+  page.on("console", (msg) => msg.type() === "error" && !/status of 400/.test(msg.text()) && errors.push(`[mídia] ${msg.text()}`));
+  page.on("pageerror", (err) => errors.push(`[mídia] ${String(err)}`));
+  try {
+    await page.goto(`http://127.0.0.1:${port}/editor.html?nuvem=owner&midia=${storagePort}`);
+    await page.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+    await openSource(page, "Post quadrado 1:1");
+    await waitSaved(page);
+    const placeButton = page.locator(".ws-tools:not(.ws-tools-compact) button[aria-label^='Inserir imagem da biblioteca']");
+    check("mídia: botão Inserir imagem habilitado com biblioteca", await placeButton.isEnabled());
+
+    // Seletor: Ctrl+Shift+K, paginação, licença, busca.
+    await page.keyboard.press("Control+Shift+K");
+    await page.waitForSelector(".ws-media-item", { timeout: 10_000 });
+    const firstPage = await page.locator(".ws-media-item").count();
+    await page.waitForFunction(() => [...document.querySelectorAll(".ws-media-thumb img")].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 15_000 });
+    await page.evaluate(() => Promise.all([...document.querySelectorAll(".ws-media-thumb img")].map((img) => img.decode())));
+    await page.waitForTimeout(300);
+    await shot(page, "editor-midia-seletor-1440.png");
+    await page.getByRole("button", { name: "Carregar mais" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".ws-media-item").length === 5, null, { timeout: 10_000 });
+    const badges = await page.locator(".ws-media-item .ws-badge").allTextContents();
+    check("mídia: Ctrl+Shift+K abre o seletor; miniaturas de outra origem carregam (COEP); “Carregar mais” pagina", firstPage === 3 && badges.length === 5, `${firstPage} + 2 · ${badges.join(", ")}`);
+    await page.locator(".ws-media-search input").fill("rosa");
+    const filtered = await page.locator(".ws-media-item").count();
+    check("mídia: busca pelo nome filtra a grade", filtered === 1, `${filtered} resultado(s)`);
+
+    // Inserir: baixa a imagem inteira (fetch CORS) e cria a camada na proporção original.
+    const t0 = Date.now();
+    await page.locator(".ws-media-item").first().click();
+    await page.waitForSelector(".ws-media", { state: "detached", timeout: 20_000 });
+    measures.escolherAteCamadaMs = Date.now() - t0;
+    await page.waitForFunction(() => document.querySelector(".ws-media-status")?.textContent?.includes("Original"), null, { timeout: 10_000 });
+    {
+      const box = await docRect(page);
+      const k = box.width / 1080;
+      for (let i = 0; i < 200 && !near(await screenPixel(page, box.x + 540 * k, box.y + 540 * k), [224, 48, 106]); i++) await page.waitForTimeout(25);
+    }
+    measures.escolherAteDesenhoMs = Date.now() - t0;
+    const geometry = { x: await fieldValue(page, "X"), y: await fieldValue(page, "Y"), w: await fieldValue(page, "Largura"), h: await fieldValue(page, "Altura") };
+    const status = (await page.locator(".ws-media-status").textContent()) ?? "";
+    check("mídia: imagem escolhida vira camada 2:1 centralizada em até 80% do documento", geometry.w === 864 && geometry.h === 432 && geometry.x === 108 && geometry.y === 324, JSON.stringify(geometry));
+    check("mídia: propriedades mostram nome, licença e tamanho original", /produto-rosa\.png/.test(status) && /Licenciada/.test(status) && /2400 × 1200/.test(status), status);
+    let r = await docRect(page);
+    let z = r.width / 1080;
+    const center = await screenPixel(page, r.x + 540 * z, r.y + 540 * z);
+    const outside = await screenPixel(page, r.x + 40 * z, r.y + 40 * z);
+    check("mídia: o motor desenha os pixels da imagem (rosa no centro, fundo fora)", near(center, [224, 48, 106]) && near(outside, [11, 11, 11]), `centro rgb(${center.slice(0, 3)}) · fora rgb(${outside.slice(0, 3)})`);
+    await shot(page, "editor-midia-camada-1440.png");
+
+    // Sem licença: entra, com aviso honesto. Teclado: Seta para baixo + Enter.
+    await placeButton.click();
+    await page.waitForSelector(".ws-media-item", { timeout: 10_000 });
+    await page.locator(".ws-media-search input").fill("azul");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".ws-media", { state: "detached", timeout: 20_000 });
+    const toast = (await page.locator(".ws-toast").last().textContent()) ?? "";
+    check("mídia: teclado (Seta + Enter) insere; sem licença entra com aviso para registrar", /Sem licença/.test(toast) && /registre a licença/.test(toast), toast);
+    await page.waitForFunction(() => document.querySelector(".ws-media-status")?.textContent?.includes("Original"), null, { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    const blue = await screenPixel(page, r.x + 540 * z, r.y + 540 * z);
+    check("mídia: camada de cima (azul) cobre a de baixo", near(blue, [32, 96, 224]), `rgb(${blue.slice(0, 3)})`);
+
+    // Desfazer/refazer não baixa de novo.
+    const downloads = requests("fundo-azul.png");
+    const layersBefore = await layerCount(page);
+    await page.locator(".ws-area").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("Control+z");
+    await page.waitForTimeout(300);
+    const afterUndo = await layerCount(page);
+    await page.keyboard.press("Control+Shift+z");
+    await page.waitForTimeout(500);
+    const blueAgain = await screenPixel(page, r.x + 540 * z, r.y + 540 * z);
+    check("mídia: desfazer/refazer a inserção sem baixar a imagem de novo", afterUndo === layersBefore - 1 && (await layerCount(page)) === layersBefore && requests("fundo-azul.png") === downloads && near(blueAgain, [32, 96, 224]), `${layersBefore} → ${afterUndo} → ${await layerCount(page)} camadas; downloads ${downloads} → ${requests("fundo-azul.png")}`);
+
+    // Exportação com as imagens (PNG lido aqui, pixel a pixel). Espera o autosave (0,8 s) do refazer:
+    // recarregar antes dele perderia a última edição (o indicador ainda mostra o "salvo" anterior).
+    await page.waitForTimeout(1200);
+    await waitSaved(page);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.keyboard.press("Control+Shift+E")]);
+    const exported = await readFile(await download.path());
+    const exportCenter = pngPixel(exported, 540, 540);
+    const exportEdge = pngPixel(exported, 540, 1000);
+    check("mídia: PNG exportado traz os pixels das imagens da biblioteca", exportCenter.width === 1080 && near(exportCenter.rgba, [32, 96, 224], 3) && near(exportEdge.rgba, [11, 11, 11], 3), `${exportCenter.width}×${exportCenter.height} · centro rgba(${exportCenter.rgba}) · borda rgba(${exportEdge.rgba})`);
+
+    // Recarregar: o documento volta do IndexedDB e as imagens são assinadas e baixadas de novo.
+    const t1 = Date.now();
+    await page.reload();
+    await page.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+    await page.waitForFunction(() => window.__midia.calls.some((call) => call.startsWith("sign:")), null, { timeout: 15_000 });
+    await page.waitForTimeout(150);
+    r = await docRect(page);
+    z = r.width / 1080;
+    let reloaded = await screenPixel(page, r.x + 540 * z, r.y + 540 * z);
+    for (let i = 0; i < 200 && !near(reloaded, [32, 96, 224]); i++) {
+      await page.waitForTimeout(25);
+      reloaded = await screenPixel(page, r.x + 540 * z, r.y + 540 * z);
+    }
+    measures.recarregarAteImagemMs = Date.now() - t1;
+    const signCalls = await page.evaluate(() => window.__midia.calls.filter((call) => call.startsWith("sign:")));
+    check("mídia: ao recarregar, só os ids do documento são assinados (1 pedido) e a imagem volta", near(reloaded, [32, 96, 224]) && signCalls.length === 1 && signCalls[0] === "sign:2", `${signCalls.join(", ")} · rgb(${reloaded.slice(0, 3)})`);
+
+    // URL vencida no Storage (relógio adiantado): 400 → assina de novo uma vez → desenha.
+    const before400 = storage.log.filter((item) => item.status === 400).length;
+    await page.goto(`http://127.0.0.1:${port}/editor.html?nuvem=owner&midia=${storagePort}&vencidas=2`);
+    await page.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+    await page.waitForFunction(() => window.__midia.calls.filter((call) => call.startsWith("sign:")).length >= 2, null, { timeout: 15_000 });
+    await page.waitForTimeout(1200);
+    r = await docRect(page);
+    z = r.width / 1080;
+    const renewed = await screenPixel(page, r.x + 540 * z, r.y + 540 * z);
+    const refused = storage.log.filter((item) => item.status === 400).length - before400;
+    const renewCalls = await page.evaluate(() => window.__midia.calls.filter((call) => call.startsWith("sign:")));
+    check("mídia: Storage recusa URL vencida (400) → editor assina de novo e desenha", refused === 2 && renewCalls.length >= 2 && near(renewed, [32, 96, 224]), `${refused} recusa(s) · ${renewCalls.join(", ")} · rgb(${renewed.slice(0, 3)})`);
+
+    // Mídia arquivada depois de entrar no documento: aviso na camada, nas propriedades e na exportação.
+    await page.goto(`http://127.0.0.1:${port}/editor.html?nuvem=owner&midia=${storagePort}&arquivadas=${ids.azul}`);
+    await page.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+    await page.waitForSelector(".ws-layer-alert", { timeout: 15_000 });
+    await page.locator(".ws-layer-name", { hasText: "fundo-azul" }).click();
+    const missing = (await page.locator(".ws-media-status").textContent()) ?? "";
+    await page.waitForTimeout(800);
+    r = await docRect(page);
+    z = r.width / 1080;
+    const placeholder = await screenPixel(page, r.x + 540 * z, r.y + 540 * z);
+    await shot(page, "editor-midia-ausente-1440.png");
+    await page.keyboard.press("Control+Shift+E");
+    await page.waitForFunction(() => /Exportação falhou/.test(document.querySelector(".ws-toast-region")?.textContent ?? ""), null, { timeout: 20_000 });
+    const refusal = (await page.locator(".ws-toast").last().textContent()) ?? "";
+    check("mídia: arquivada vira aviso na camada e nas propriedades, marcador no canvas e exportação recusada com o nome da camada", /não está na biblioteca/.test(missing) && near(placeholder, [17, 22, 31], 12) && /indisponível em “fundo-azul”/.test(refusal), `${missing.trim()} · rgb(${placeholder.slice(0, 3)}) · ${refusal}`);
+
+    // Foto 8K: tempo até aparecer, arrasto e exportação com ela.
+    await openSource(page, "Paisagem 16:9");
+    await waitSaved(page);
+    await page.keyboard.press("Control+Shift+K");
+    await page.waitForSelector(".ws-media-item", { timeout: 10_000 });
+    await page.locator(".ws-media-search input").fill("8k");
+    const tBig = Date.now();
+    await page.locator(".ws-media-item").first().click();
+    await page.waitForSelector(".ws-media", { state: "detached", timeout: 60_000 });
+    await page.waitForFunction(() => document.querySelector(".ws-media-status")?.textContent?.includes("Original"), null, { timeout: 30_000 });
+    r = await docRect(page);
+    z = r.width / 1920;
+    const mid = [128, 128, 128];
+    let bigPixel = await screenPixel(page, r.x + 960 * z, r.y + 540 * z);
+    for (let i = 0; i < 100 && !near(bigPixel, mid, 14); i++) {
+      await page.waitForTimeout(50);
+      bigPixel = await screenPixel(page, r.x + 960 * z, r.y + 540 * z);
+    }
+    measures.foto8kAteDesenhoMs = Date.now() - tBig;
+    const bigGeometry = { w: await fieldValue(page, "Largura"), h: await fieldValue(page, "Altura") };
+    check("mídia: foto 8K (7680×4320) entra em 80% do documento e aparece", bigGeometry.w === 1536 && bigGeometry.h === 864 && near(bigPixel, mid, 14), `${JSON.stringify(bigGeometry)} · rgb(${bigPixel.slice(0, 3)}) em ${measures.foto8kAteDesenhoMs} ms`);
+    measures.arrastoFoto8k = await benchInPage(page, "drag", 4);
+    // Desfaz o arrasto: a foto volta ao centro para conferir o pixel exportado.
+    await page.keyboard.press("Control+z");
+    await waitSaved(page);
+    const [bigDownload] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), page.keyboard.press("Control+Shift+E")]);
+    const bigExport = await readFile(await bigDownload.path());
+    const exportToast = (await page.locator(".ws-toast").last().textContent()) ?? "";
+    measures.exportar1920ComFoto8k = exportToast;
+    const bigCenter = pngPixel(bigExport, 960, 540);
+    check("mídia: exportação 1920×1080 com a foto 8K", bigCenter.width === 1920 && near(bigCenter.rgba, mid, 6), `${exportToast} · centro rgba(${bigCenter.rgba})`);
+
+    // Sem sessão (sem biblioteca): o botão fica desabilitado com o motivo.
+    await page.goto(`http://127.0.0.1:${port}/editor.html`);
+    await page.waitForSelector(".ws-dock-left .ws-layer", { timeout: 30_000 });
+    const offButton = page.locator(".ws-tools:not(.ws-tools-compact) button[aria-label^='Inserir imagem da biblioteca']");
+    check("mídia: sem sessão o botão fica desabilitado e explica", (await offButton.isDisabled()) && /entre na conta/.test((await offButton.getAttribute("title")) ?? ""));
+    await context.close();
+
+    // 390 px: seletor em tela de celular, sem rolagem horizontal.
+    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: browserName !== "firefox" });
+    const phone = await mobile.newPage();
+    phone.on("pageerror", (err) => errors.push(`[mídia 390] ${String(err)}`));
+    await phone.goto(`http://127.0.0.1:${port}/editor.html?nuvem=owner&midia=${storagePort}`);
+    await phone.waitForSelector(".ws-sheet-tabs", { timeout: 30_000 });
+    await phone.locator(".ws-tools-compact button[aria-label='Inserir imagem da biblioteca']").click();
+    await phone.waitForSelector(".ws-media-item", { timeout: 10_000 });
+    await phone.waitForFunction(() => [...document.querySelectorAll(".ws-media-thumb img")].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 15_000 });
+    await phone.evaluate(() => Promise.all([...document.querySelectorAll(".ws-media-thumb img")].map((img) => img.decode())));
+    await phone.waitForTimeout(300);
+    await shot(phone, "editor-midia-390.png");
+    const scrollW = await phone.evaluate(() => document.documentElement.scrollWidth);
+    check("mídia 390 px: seletor cabe na tela, sem rolagem horizontal", scrollW <= 390, `scrollWidth ${scrollW}`);
+    await mobile.close();
+  } finally {
+    storage.server.close();
+  }
+  measures.bytesDasImagens = storage.sizes;
+  return measures;
+}

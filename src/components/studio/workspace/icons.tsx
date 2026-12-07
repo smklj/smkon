@@ -42,6 +42,14 @@ const PATHS: Record<string, ReactNode> = {
   swap: <path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />,
   group: <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />,
   download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.8" />
+      <path d="M21 16l-5.5-5.5L6 20" />
+    </>
+  ),
+  alert: <path d="M12 4l9 16H3zM12 10v4M12 17h.01" />,
 };
 
 export function WsIcon({ name, size = 18, title }: { name: keyof typeof PATHS | string; size?: number; title?: string }) {
