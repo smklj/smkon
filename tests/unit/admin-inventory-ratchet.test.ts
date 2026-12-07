@@ -54,13 +54,13 @@ function count(pattern: RegExp): { total: number; where: string[] } {
   return { total, where };
 }
 
-/** Linha de base medida em 05/12/2026 (Marco A0). Só pode diminuir. */
+/** Linha de base medida em 05/12/2026 (Marco A0); baixada no A0.1 (06/12/2026). Só pode diminuir. */
 const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
   {
     id: "alert-nativo",
     why: "feedback por window.alert em vez de toast/feedback padronizado (A3)",
     pattern: /\balert\(/,
-    max: 7,
+    max: 5,
   },
   {
     id: "classe-btn-inexistente",
@@ -72,7 +72,7 @@ const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
     id: "catch-silencioso",
     why: "catch vazio/ignorado: erro de rede vira estado vazio falso, sem retry",
     pattern: /catch \{\s*\n\s*\/\/ (Ignora|Fallback)|\.catch\(\(\) => \{\}\)/,
-    max: 5,
+    max: 3,
   },
   {
     id: "status-de-provedor-fixo",
@@ -84,19 +84,25 @@ const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
     id: "score-fabricado",
     why: "produto criado no painel recebe score 9.0 e motivo 'Verificado pela curadoria' sem evidência",
     pattern: /Verificado pela curadoria oficial SMKON/,
-    max: 1,
+    max: 0,
   },
   {
     id: "patch-sem-allowlist",
     why: "PATCH de produto espalha o corpo inteiro no update com service role (mass assignment)",
     pattern: /\.\.\.updates,/,
-    max: 1,
+    max: 0,
+  },
+  {
+    id: "foto-de-marca-como-produto",
+    why: "imagem da marca usada como foto de produto (a vitrine tem /brand/sem-foto.svg)",
+    pattern: /brand-identity-board\.jpg/,
+    max: 0,
   },
   {
     id: "status-de-pedido-livre",
     why: "PATCH de pedido grava qualquer string de status, sem máquina de transições",
     pattern: /if \(status\) updatePayload\.status = status;/,
-    max: 1,
+    max: 0,
   },
 ];
 
@@ -129,4 +135,12 @@ test("toda escrita com service role em src/app/api/admin filtra pelo workspace d
     const scoped = text.match(/\.eq\("organization_id", (ctx|auth)\.workspace\.organizationId\)/g)?.length ?? 0;
     assert.ok(scoped >= writes, `${file}: ${writes} update/delete para ${scoped} filtro(s) por organization_id`);
   }
+});
+
+test("pedidos no painel: sem service role; status só pela função do banco", () => {
+  const route = sources.find(({ file }) => file === "src/app/api/admin/store/orders/route.ts");
+  assert.ok(route, "rota de pedidos do admin não encontrada");
+  assert.doesNotMatch(route.text, /createServiceClient/, "pedidos devem usar a sessão (RLS + store_admin_update_order)");
+  assert.doesNotMatch(route.text, /\.update\(/, "status/rastreio só por store_admin_update_order");
+  assert.match(route.text, /rpc\("store_admin_update_order"/);
 });

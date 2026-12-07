@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import type { StoreOrderView, StoreProduct, StoreSettings } from "@/lib/store/types";
+import type { StoreProduct, StoreSettings } from "@/lib/store/types";
+import { OrderManageDialog } from "@/components/admin/store/OrderManageDialog";
+import { PAYMENT_STATUS_TONE, orderStatusLabel, paymentStatusLabel } from "@/lib/admin/order-status";
+import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder } from "@/lib/admin/store-orders";
 
 function formatBRL(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", {
@@ -60,20 +63,15 @@ export function StoreAdminClient({
   });
 
   // Orders state
-  const [orders, setOrders] = useState<StoreOrderView[]>([]);
+  const [orders, setOrders] = useState<AdminStoreOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
-  const [metrics, setMetrics] = useState({
-    totalRevenueCents: 0,
-    totalOrdersCount: 0,
-    paidOrdersCount: 0,
-    pendingOrdersCount: 0,
-    averageTicketCents: 0,
-  });
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [ordersNotice, setOrdersNotice] = useState<string | null>(null);
+  const [summary, setSummary] = useState<AdminOrderSummary>(EMPTY_ORDER_SUMMARY);
+  const [ordersListLimit, setOrdersListLimit] = useState(100);
 
-  // Order modal / tracking
-  const [selectedOrder, setSelectedOrder] = useState<StoreOrderView | null>(null);
-  const [trackingInput, setTrackingInput] = useState("");
-  const [statusSelect, setStatusSelect] = useState("");
+  // Gestão de pedido (A0.1: transições pela máquina de estados, no servidor e no banco)
+  const [selectedOrder, setSelectedOrder] = useState<AdminStoreOrder | null>(null);
 
   // Settings state
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
@@ -238,17 +236,25 @@ export function StoreAdminClient({
   };
 
   // Load orders
+  const applyOrdersResponse = (ok: boolean, status: number, data: Record<string, unknown>) => {
+    if (!ok) {
+      setOrdersError(typeof data.error === "string" ? data.error : `Não foi possível carregar os pedidos (erro ${status}).`);
+      return;
+    }
+    setOrdersError(null);
+    setOrders(Array.isArray(data.orders) ? (data.orders as AdminStoreOrder[]) : []);
+    setSummary((data.summary as AdminOrderSummary | undefined) ?? EMPTY_ORDER_SUMMARY);
+    if (typeof data.listLimit === "number") setOrdersListLimit(data.listLimit);
+  };
+
   const fetchOrders = async () => {
     setOrdersLoading(true);
     try {
       const res = await fetch("/api/admin/store/orders");
-      const data = await res.json();
-      if (res.ok) {
-        setOrders(data.orders || []);
-        if (data.metrics) setMetrics(data.metrics);
-      }
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      applyOrdersResponse(res.ok, res.status, data);
     } catch {
-      // Fallback
+      setOrdersError("Sem conexão com o servidor. Confira a internet e tente de novo.");
     } finally {
       setOrdersLoading(false);
     }
@@ -267,13 +273,10 @@ export function StoreAdminClient({
         if (prodRes.ok && Array.isArray(prodData.products)) {
           setProducts(prodData.products);
         }
-        const ordData = await ordRes.json();
-        if (ordRes.ok) {
-          setOrders(ordData.orders || []);
-          if (ordData.metrics) setMetrics(ordData.metrics);
-        }
+        const ordData = (await ordRes.json().catch(() => ({}))) as Record<string, unknown>;
+        applyOrdersResponse(ordRes.ok, ordRes.status, ordData);
       } catch {
-        // Ignora erro de rede
+        if (mounted) setOrdersError("Sem conexão com o servidor. Confira a internet e tente de novo.");
       } finally {
         if (mounted) {
           setProductsLoading(false);
@@ -318,12 +321,27 @@ export function StoreAdminClient({
     }
 
     try {
+      // Só campos da allowlist do servidor (src/lib/admin/product-input.ts). Sem foto, a vitrine
+      // usa o neutro "sem foto"; imagem da marca não é foto de produto.
+      const isPhysical = newProd.fulfillment_mode === "internal_physical";
       const payload = {
-        ...newProd,
-        image_urls: newProd.image_url ? [newProd.image_url] : ["/brand/brand-identity-board.jpg"],
+        name: newProd.name,
+        price_cents: newProd.price_cents,
+        compare_at_price_cents: newProd.compare_at_price_cents || null,
+        category: newProd.category,
+        fulfillment_mode: newProd.fulfillment_mode,
+        sku: newProd.sku || null,
+        stock_quantity: isPhysical ? newProd.stock_quantity : 0,
+        track_inventory: isPhysical ? newProd.track_inventory : false,
+        is_published_in_store: newProd.is_published_in_store,
+        is_featured: newProd.is_featured,
+        image_urls: newProd.image_url.trim() ? [newProd.image_url.trim()] : [],
+        affiliate_url: newProd.affiliate_url || null,
+        description: newProd.description || null,
         digital_benefits: newProd.digital_benefits
           ? newProd.digital_benefits.split("\n").filter(Boolean)
           : [],
+        weight_grams: isPhysical ? newProd.weight_grams || null : null,
       };
 
       const res = await fetch("/api/admin/store/products", {
@@ -342,31 +360,6 @@ export function StoreAdminClient({
       }
     } catch {
       alert("Erro de comunicação ao criar produto.");
-    }
-  };
-
-  const handleUpdateOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedOrder) return;
-
-    try {
-      const res = await fetch("/api/admin/store/orders", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId: selectedOrder.id,
-          status: statusSelect || undefined,
-          trackingCode: trackingInput || undefined,
-        }),
-      });
-
-      if (res.ok) {
-        setSelectedOrder(null);
-        fetchOrders();
-        alert("Pedido atualizado com sucesso!");
-      }
-    } catch {
-      alert("Erro ao atualizar pedido.");
     }
   };
 
@@ -580,9 +573,24 @@ export function StoreAdminClient({
             </p>
           </div>
 
+          {ordersNotice ? (
+            <p className="feedback feedback-ok" role="status" style={{ marginBottom: 12 }}>
+              {ordersNotice}
+            </p>
+          ) : null}
+
           {ordersLoading ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "var(--muted)" }}>
-              Carregando pedidos...
+            <div className="skeleton-list" aria-busy="true" aria-label="Carregando pedidos">
+              <span />
+              <span />
+              <span />
+            </div>
+          ) : ordersError ? (
+            <div className="feedback feedback-error" role="alert" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ flex: 1, minWidth: 200 }}>{ordersError}</span>
+              <button type="button" className="button button-secondary button-small" onClick={() => void fetchOrders()}>
+                Tentar de novo
+              </button>
             </div>
           ) : orders.length === 0 ? (
             <div style={{ padding: "40px", textAlign: "center", color: "var(--muted)" }}>
@@ -590,6 +598,12 @@ export function StoreAdminClient({
             </div>
           ) : (
             <div style={{ overflowX: "auto" }}>
+              {summary.totalOrders > orders.length ? (
+                <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+                  Mostrando os {Math.min(orders.length, ordersListLimit).toLocaleString("pt-BR")} pedidos mais recentes de{" "}
+                  {summary.totalOrders.toLocaleString("pt-BR")}. Busca e paginação chegam no padrão de tabela (A3).
+                </p>
+              ) : null}
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
                 <thead>
                   <tr style={{ borderBottom: "1px solid var(--line)", textAlign: "left", color: "var(--muted)" }}>
@@ -613,7 +627,7 @@ export function StoreAdminClient({
                         <div style={{ fontSize: "11px", color: "var(--muted)" }}>{o.customer_email}</div>
                       </td>
                       <td style={{ padding: "12px 8px", fontWeight: "700", color: "#fff" }}>
-                        {formatBRL(o.total_amount_cents)}
+                        {formatBRL(o.total_cents)}
                       </td>
                       <td style={{ padding: "12px 8px" }}>
                         <span
@@ -621,20 +635,14 @@ export function StoreAdminClient({
                             fontSize: "11px",
                             padding: "3px 8px",
                             borderRadius: "4px",
-                            background:
-                              o.payment_status === "approved"
-                                ? "rgba(34, 197, 94, 0.2)"
-                                : "rgba(245, 158, 11, 0.2)",
-                            color:
-                              o.payment_status === "approved"
-                                ? "var(--ok)"
-                                : "var(--warn)",
+                            background: "var(--surface-2)",
+                            color: `var(--${o.payment_status ? PAYMENT_STATUS_TONE[o.payment_status] : "muted"})`,
                           }}
                         >
-                          {o.payment_status === "approved" ? "Aprovado" : "Pendente"}
+                          {paymentStatusLabel(o.payment_status)}
                         </span>
                       </td>
-                      <td style={{ padding: "12px 8px" }}>{o.status}</td>
+                      <td style={{ padding: "12px 8px" }}>{orderStatusLabel(o.raw_status)}</td>
                       <td style={{ padding: "12px 8px" }}>
                         {o.tracking_code ? (
                           <code style={{ color: "var(--store-accent)" }}>{o.tracking_code}</code>
@@ -646,14 +654,12 @@ export function StoreAdminClient({
                         <button
                           type="button"
                           onClick={() => {
+                            setOrdersNotice(null);
                             setSelectedOrder(o);
-                            setStatusSelect(o.status);
-                            setTrackingInput(o.tracking_code || "");
                           }}
-                          className="store-btn store-btn-secondary"
-                          style={{ padding: "4px 10px", fontSize: "11px" }}
+                          className="button button-secondary button-small"
                         >
-                          Gerenciar ↗
+                          Gerenciar
                         </button>
                       </td>
                     </tr>
@@ -673,7 +679,8 @@ export function StoreAdminClient({
               Desempenho Comercial da Loja
             </h2>
             <p className="muted">
-              Métricas reais consolidadas de compras concluídas e faturamento no workspace.
+              Receita aprovada = soma dos pedidos com pagamento aprovado pelo provedor, sobre todos os pedidos da loja.
+              Cancelados e estornados ficam fora. Valores ainda não liquidados pelo provedor.
             </p>
           </div>
 
@@ -686,30 +693,30 @@ export function StoreAdminClient({
             }}
           >
             <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Faturamento Total</div>
+              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Receita aprovada</div>
               <div style={{ fontSize: "26px", fontWeight: "800", color: "var(--store-accent)", marginTop: "6px" }}>
-                {formatBRL(metrics.totalRevenueCents)}
+                {formatBRL(summary.approvedRevenueCents)}
               </div>
             </div>
 
             <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Pedidos Pagos</div>
+              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Pedidos aprovados</div>
               <div style={{ fontSize: "26px", fontWeight: "800", color: "var(--ok)", marginTop: "6px" }}>
-                {metrics.paidOrdersCount}
+                {summary.approvedOrders}
               </div>
             </div>
 
             <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Ticket Médio</div>
+              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Ticket médio (aprovados)</div>
               <div style={{ fontSize: "26px", fontWeight: "800", color: "#fff", marginTop: "6px" }}>
-                {formatBRL(metrics.averageTicketCents)}
+                {formatBRL(summary.approvedAverageTicketCents)}
               </div>
             </div>
 
             <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Aguardando Pagamento</div>
+              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Aguardando pagamento</div>
               <div style={{ fontSize: "26px", fontWeight: "800", color: "var(--warn)", marginTop: "6px" }}>
-                {metrics.pendingOrdersCount}
+                {summary.pendingPaymentOrders}
               </div>
             </div>
           </div>
@@ -1272,7 +1279,7 @@ export function StoreAdminClient({
                   onChange={(e) => setNewProd({ ...newProd, image_url: e.target.value })}
                   className="store-search-input"
                   style={{ borderRadius: "8px", height: "38px" }}
-                  placeholder="/brand/brand-identity-board.jpg ou link externo https://..."
+                  placeholder="https://… (foto real do produto; vazio = sem foto)"
                 />
               </div>
 
@@ -1302,101 +1309,17 @@ export function StoreAdminClient({
         </div>
       )}
 
-      {/* Modal de Gestão de Pedido */}
+      {/* Gestão de pedido (A0.1) */}
       {selectedOrder && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0, 0, 0, 0.75)",
-            backdropFilter: "blur(6px)",
-            zIndex: 60,
-            display: "grid",
-            placeItems: "center",
-            padding: "20px",
+        <OrderManageDialog
+          order={selectedOrder}
+          onClose={() => setSelectedOrder(null)}
+          onSaved={(message) => {
+            setSelectedOrder(null);
+            setOrdersNotice(message);
+            void fetchOrders();
           }}
-          onClick={() => setSelectedOrder(null)}
-        >
-          <div
-            style={{
-              background: "var(--surface)",
-              border: "1px solid var(--line-strong)",
-              borderRadius: "16px",
-              padding: "28px",
-              maxWidth: "500px",
-              width: "100%",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 style={{ fontSize: "18px", fontWeight: "700", color: "#fff", marginBottom: "12px" }}>
-              Gerenciar Pedido #{selectedOrder.order_code}
-            </h3>
-
-            <div style={{ fontSize: "13px", color: "var(--muted)", marginBottom: "16px" }}>
-              Cliente: <strong style={{ color: "#fff" }}>{selectedOrder.customer_name}</strong> · Total: {formatBRL(selectedOrder.total_amount_cents)}
-            </div>
-
-            <form onSubmit={handleUpdateOrder} style={{ display: "grid", gap: "14px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Status do Pedido
-                </label>
-                <select
-                  value={statusSelect}
-                  onChange={(e) => setStatusSelect(e.target.value)}
-                  style={{
-                    width: "100%",
-                    height: "38px",
-                    background: "var(--surface-2)",
-                    border: "1px solid var(--line)",
-                    borderRadius: "6px",
-                    color: "#fff",
-                    padding: "0 10px",
-                  }}
-                >
-                  <option value="awaiting_payment">Aguardando Pagamento</option>
-                  <option value="payment_confirmed">Pagamento Confirmado</option>
-                  <option value="preparing">Em Separação</option>
-                  <option value="shipped">Enviado / Em Transporte</option>
-                  <option value="delivered">Entregue</option>
-                  <option value="cancelled">Cancelado</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Código de Rastreamento (Correios / Transportadora)
-                </label>
-                <input
-                  type="text"
-                  value={trackingInput}
-                  onChange={(e) => setTrackingInput(e.target.value.toUpperCase())}
-                  className="store-search-input"
-                  style={{ borderRadius: "8px", height: "38px" }}
-                  placeholder="Ex: NL123456789BR"
-                />
-              </div>
-
-              <div style={{ display: "flex", gap: "10px", marginTop: "12px" }}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedOrder(null)}
-                  className="store-btn store-btn-secondary"
-                  style={{ flex: 1, padding: "12px" }}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="store-btn store-btn-primary"
-                  style={{ flex: 1, padding: "12px" }}
-                >
-                  Salvar Alterações
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        />
       )}
     </div>
   );
