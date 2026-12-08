@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import type { StoreBanner } from "@/lib/store/types";
-import { IconArrowUpRight, IconBag, IconChevronLeft, IconChevronRight, IconCpu } from "./StoreIcons";
+import { IconArrowUpRight, IconChevronLeft, IconChevronRight } from "./StoreIcons";
 
 export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
   const activeList = banners.filter((b) => b.active);
@@ -16,13 +16,7 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
   const dragStartXRef = useRef<number | null>(null);
   const draggedEnoughRef = useRef(false);
 
-  useEffect(() => {
-    if (items.length <= 1 || isDragging) return;
-    const timer = window.setInterval(() => {
-      setIndex((prev) => (prev + 1) % items.length);
-    }, 6500);
-    return () => window.clearInterval(timer);
-  }, [items.length, isDragging]);
+  // Sem troca automática (L2, P2-7): o cliente troca o banner pelas setas, pontos ou arraste.
 
   if (items.length === 0) return null;
 
@@ -106,14 +100,6 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
             <Link href={current.cta_href || "/loja/produtos"} draggable={false} className="store-btn store-btn-primary">
               <span>{current.cta_text || "Explorar Produtos"}</span>
               <IconArrowUpRight size={15} />
-            </Link>
-            <Link href="/loja/produtos?tipo=digital" draggable={false} className="store-btn store-btn-secondary">
-              <IconCpu size={15} />
-              <span>Infoprodutos</span>
-            </Link>
-            <Link href="/loja/produtos?tipo=shopee" draggable={false} className="store-btn store-btn-secondary">
-              <IconBag size={15} />
-              <span>Shopee</span>
             </Link>
           </div>
         </div>
