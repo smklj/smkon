@@ -180,11 +180,21 @@ export function diffScenes(before: SceneDocument, after: SceneDocument): SceneCh
       (after.video ?? {}) as unknown as Record<string, unknown>,
     );
     if (fields.length > 0) {
-      const names: Record<string, string> = { clips: "clipes", captions: "legenda", duration: "duração" };
+      const seconds = (value: number | undefined) => `${(value ?? 0).toFixed(1).replace(".", ",")} s`;
+      const describe = (field: string): string => {
+        if (field === "clips") return `clipes (${before.video?.clips.length ?? 0} → ${after.video?.clips.length ?? 0})`;
+        if (field === "duration") return `duração (${seconds(before.video?.duration)} → ${seconds(after.video?.duration)})`;
+        if (field === "captions") {
+          const from = before.video?.captions?.words.length ?? 0;
+          const to = after.video?.captions?.words.length ?? 0;
+          return from === to ? "legenda (tempo das palavras)" : `legenda (${from} → ${to} palavras)`;
+        }
+        return field;
+      };
       changes.push({
         kind: "video.update",
         fields,
-        label: `Vídeo: ${fields.map((field) => names[field] ?? field).join(", ")}`,
+        label: `Vídeo: ${fields.map(describe).join(", ")}`,
       });
     }
   }
