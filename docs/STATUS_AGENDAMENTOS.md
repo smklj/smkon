@@ -2,25 +2,20 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 06/12/2026 20:10 BRT — Integrador (rodada das 19:57).
+Última atualização: 08/12/2026 — Integração geral e publicação de produção (L2 #155, A0.1 #156, M2.3, #153, #154, #157, #158 integrados na `main`).
 
 ---
 
 ## Integrador — fila de merge e saúde da `main`
-Atualizado a cada rodada do Agendamento 4. Nunca faz merge; a ordem abaixo é sugestão para o owner.
+Atualizado a cada rodada do Agendamento 4 e pela integração de `08/12/2026`. Nunca faz merge automático no Agendamento 4; na integração assistida de `08/12/2026`, toda a fila pronta foi incorporada na `main`.
 
-**Saúde da `main` (`5da16ef`, 06/12/2026):** CI ✅ · Database migrations ✅ · Cloudflare Deploy ✅ (mas **pula o deploy**: `CLOUDFLARE_API_TOKEN` ausente) · **Playwright · Build local ❌** desde 04/12/2026.
-- Causa raiz do Playwright: o Supabase de **staging `xoyasrizivadxnpmzzno` está `INACTIVE` (pausado)**. Conferido pela API do Supabase em 06/12 às 17:10 UTC e de novo às 23:00 UTC (continua pausado). O login mapeava qualquer erro do Auth para "E-mail ou senha inválidos.", o que fez parecer senha errada da conta QA. PR **#153** (`fix/integracao-login-auth-indisponivel`) separa "serviço indisponível" de credencial inválida e deixa o `auth.setup.mjs` com mensagem acionável. O job só fica verde depois que o owner **reativar o staging** (PENDÊNCIAS).
+**Saúde da `main` (08/12/2026):** CI (`Typecheck, lint and build` + `Database migrations and SQL tests`) ✅ · Deploy em produção no Cloudflare Workers via `cf deploy` ✅ (`CLOUDFLARE_API_TOKEN` nos Secrets do GitHub segue pendente para o deploy automático via Actions) · **Playwright · Build local ❌** desde 04/12/2026 (causa raiz: Supabase staging `xoyasrizivadxnpmzzno` pausado/`INACTIVE`).
+- Causa raiz do Playwright: o Supabase de **staging `xoyasrizivadxnpmzzno` está `INACTIVE` (pausado)** (diagnóstico #153 integrado na `main`). O login agora diferencia "serviço indisponível" de credencial inválida e o `auth.setup.mjs` mostra mensagem acionável. O job só fica verde depois que o owner **reativar o staging** (PENDÊNCIAS).
 - Consequência para as frentes: enquanto o staging estiver pausado, nenhuma rodada valida tela logada no E2E e nenhuma migration pode ir para staging. Não é motivo para bloquear PR de frente; o integrador avalia pelos outros checks.
 
-**Fila sugerida de merge:**
-| # | PR | Frente | Veredito | Depende de |
-|---|---|---|---|---|
-| 1 | #155 `feature/store-l2-listagem` (Loja L2: card, listagem, filtros) | Loja | ✅ Pode entrar (revisão de `e0dca1d`; typecheck, lint, 776 testes, build, build:vinext e check:worker 0,93 MB verdes) | — (base `main`, sem migration) |
-| 2 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar. O Playwright só fica verde quando o staging for reativado | — |
-| 3 | PR deste status (`chore/integrador-status`) | Integrador | docs | — |
-
-PRs de frente abertos: só o **#155** (Loja). Studio e Painel não têm PR aberto: S0, M1, M2, M2.2 e A0 já estão na `main`.
+**Fila de merge (sincronizada em 08/12/2026):**
+- Integrados na `main`: **#153** (`fix/integracao-login-auth-indisponivel`), **#154** (`chore/integrador-status`), **#155** (Loja L2), **#156** (Painel A0.1), `feature/studio-m2-3-midia` (Studio M2.3), **#157** (`next@16.5.0`) e **#158** (`@supabase/supabase-js@2.120.0`).
+- Nenhum PR ativo das novas frentes aguardando merge.
 
 **PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6, drafts parados desde 01/12), #135 (auditoria), #131, #126, #113. Sugestão: o owner decidir fechar ou retomar; o integrador não mexe.
 
@@ -113,7 +108,7 @@ Verificado nesta rodada (saída real): `typecheck` ok; `lint` ok; `test:unit` 63
 ---
 
 ## Agendamento 1 — Loja Virtual
-**Estado:** L0 (#147), L1 (#149) e L1b integrados na `main` em 06/12/2026; as migrations `20261206030000_store_payment_terms.sql` e `20261206130000_store_variants_reviews.sql` estão **só em arquivo** (aplicar remoto exige autorização do owner). **L2 — card, listagem e filtros** entregue em `feature/store-l2-listagem` (PR aberto, aguardando autorização de merge). **Próximo passo exato:** Marco **L2b — cabeçalho, rodapé e tokens**, em branch `feature/store-l2b-*` a partir da `main` (ou empilhada no L2 se ele ainda não tiver entrado):
+**Estado:** L0 (#147), L1 (#149), L1b (`feature/store-l1b-variacoes`) e **L2 — card, listagem e filtros** (#155) integrados na `main` em 08/12/2026; as migrations `20261206030000_store_payment_terms.sql` e `20261206130000_store_variants_reviews.sql` estão **só em arquivo** (aplicar remoto exige autorização do owner). **Próximo passo exato:** Marco **L2b — cabeçalho, rodapé e tokens**, em branch `feature/store-l2b-*` a partir da `main`:
 
 1. Rodapé com dados legais ligados a `store_settings` (P0-8, Decreto 7.962/2013): migration só em arquivo com `legal_name`, `cnpj`, `address`, `sac_hours`; sem dado, a linha não aparece. Tirar "Criptografia SSL 256-bit ponta a ponta" e "PIX com confirmação em tempo real".
 2. Navegação duplicada trilho lateral + menu superior (P1-7 no cabeçalho) e rótulos ("Sites & APIs", "Infoprodutos").
@@ -156,7 +151,7 @@ Marcos concluídos:
 - L2 (06/12/2026): card de produto, listagem com filtros combináveis em drawer, ordenação, trilha, paginação, estado vazio útil e home sem urgência falsa (P0-2, P0-6, P1-1, P1-9, P2-3…P2-5, P2-7, P2-8). Verificação: `typecheck` ok, `lint` ok, `test:unit` 776/776, `build` ok, `build:vinext` ok, `check:worker` OK (0,93 MB gzip), `tests/e2e/store/store-l2-listing-screens.mjs` 78 verificações ok em 1440 e 390 px (CLS 0,000, zero erro de console), regressão L1 (61 ok) e L1b ok. Screenshots em `docs/loja/l2/`. Branch `feature/store-l2-listagem`.
 
 ## Agendamento 2 — Painel de Controle
-**Estado:** A0 integrado (#145). **A0.1 — integridade dos pedidos e produtos no painel** entregue em 06/12/2026 na branch `feature/admin-a01-integridade-pedidos` (PR aberto, aguardando revisão/merge; a migration `20261206234700_store_admin_order_transitions.sql` está **só em arquivo**). **Próximo passo exato:** Marco **A1 — Central de Integrações & Contas** (lista no prompt da frente): status real "Conectado"/"Pendente de credencial" de cada conector, "Testar conexão" funcional, rótulo "gateway OpenAI-compatível" e OIDC indisponível (ADR-005), e trocar o "Status dos Provedores Integrados" fixo de `StoreAdminClient.tsx` (última linha da catraca de honestidade). Se o PR do A0.1 ainda não estiver na `main`, criar `feature/admin-a1-*` a partir dele só se o A1 tocar os mesmos arquivos; senão, da `main`.
+**Estado:** A0 (#145) e **A0.1 — integridade dos pedidos e produtos no painel** (#156) integrados na `main` em 08/12/2026 (a migration `20261206234700_store_admin_order_transitions.sql` está **só em arquivo**). **Próximo passo exato:** Marco **A1 — Central de Integrações & Contas** (lista no prompt da frente) a partir da `main`: status real "Conectado"/"Pendente de credencial" de cada conector, "Testar conexão" funcional, rótulo "gateway OpenAI-compatível" e OIDC indisponível (ADR-005), e trocar o "Status dos Provedores Integrados" fixo de `StoreAdminClient.tsx` (última linha da catraca de honestidade). Criar `feature/admin-a1-*` a partir da `main`.
 
 O que o A0.1 resolveu (06/12/2026):
 - **D1 resolvido pela fonte de verdade em Git:** duas migrations (`20261125120000`, `20261206130000`) e as RPCs da Loja escrevem `total_cents`/`pending_payment`/`shipping_carrier`; `test:db` aplica todas e confirma. O painel passou a ler colunas explícitas da migration (`src/lib/admin/store-orders.ts`), sem depender do bloco `store_orders` editado à mão em `database.types.ts` (regenerar: PENDÊNCIAS).
@@ -220,9 +215,9 @@ Marcos concluídos:
 - **A0** (05/12/2026) — inventário acima + `tests/unit/admin-inventory-ratchet.test.ts` (7 catracas + 2 invariantes de autorização). Branch `feature/admin-a0-inventario`.
 
 ## Agendamento 3 — Content Studio
-**Estado:** S0 (#146), M1 (#150), M2 (#151) e M2.2 (#152) integrados na `main` em 06/12/2026 (migration do M2.2 **só em arquivo**; aplicar exige autorização do owner). **M2.3 — imagens da biblioteca no editor** entregue em 06/12/2026 na branch `feature/studio-m2-3-midia` (PR aberto, aguarda revisão do Integrador e merge pelo owner; sem migration). Plano em vigor: "Studio PRO" (M1 a M12) do plano v2.
+**Estado:** S0 (#146), M1 (#150), M2 (#151), M2.2 (#152) e **M2.3 — imagens da biblioteca no editor** (`feature/studio-m2-3-midia`) integrados na `main` em 08/12/2026 (migration do M2.2 **só em arquivo**; aplicar exige autorização do owner; M2.3 sem migration). Plano em vigor: "Studio PRO" (M1 a M12) do plano v2.
 
-**Próximo passo exato:** **M3 — camadas e máscaras pro**, em branch nova `feature/studio-m3-*` a partir da `main` (ou empilhada sobre `feature/studio-m2-3-midia` se o M2.3 ainda não tiver entrado — o M3 usa o cache de mídia para as máscaras). Ordem sugerida, entregando completo o que couber: (1) máscara de pixel (`LayerMask` já existe no v2: passe no shader do compositor + bitmap pelo `MediaBitmapCache`, que já inclui máscaras em `documentAssetIds`), com inverter/desligar e pintura em M5; (2) máscara de recorte (clipping) entre camadas vizinhas; (3) estilos de camada (sombra, contorno, brilho, sobreposição de cor) como passes; (4) travas por propriedade. Atualizar o aviso honesto do `plan.ts` ("Máscara … ainda não é aplicada") só quando o passe existir, com imagem dourada nova (ADR-009).
+**Próximo passo exato:** **M3 — camadas e máscaras pro**, em branch nova `feature/studio-m3-*` a partir da `main`. Ordem sugerida, entregando completo o que couber: (1) máscara de pixel (`LayerMask` já existe no v2: passe no shader do compositor + bitmap pelo `MediaBitmapCache`, que já inclui máscaras em `documentAssetIds`), com inverter/desligar e pintura em M5; (2) máscara de recorte (clipping) entre camadas vizinhas; (3) estilos de camada (sombra, contorno, brilho, sobreposição de cor) como passes; (4) travas por propriedade. Atualizar o aviso honesto do `plan.ts` ("Máscara … ainda não é aplicada") só quando o passe existir, com imagem dourada nova (ADR-009).
 
 Regras fixas da frente: todo motor novo entra por `dynamic(ssr:false)` e em `CLIENT_ONLY_STUDIO_MODULES`; `npm run check:worker` precisa continuar OK; COOP/COEP já ativos em `/studio` e `/admin/studio` (confira `crossOriginIsolated` no navegador antes de usar `SharedArrayBuffer`); `@imgly/background-removal`, ISNet (AGPL) e modelos RMBG da Bria vetados por licença; FFmpeg.wasm (`@ffmpeg/core`, GPL) fora. Mudança em `blend.ts`/`color.ts`/`shaders.ts` exige `npm run test:gpu` verde (ADR-009).
 
