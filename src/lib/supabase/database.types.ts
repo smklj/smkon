@@ -2735,6 +2735,28 @@ export type Database = {
         }
         Returns: undefined
       }
+      store_admin_update_order: {
+        Args: {
+          p_order_id: string
+          p_reason?: string | null
+          p_to_status?: string | null
+          p_tracking_code?: string | null
+          p_tracking_url?: string | null
+        }
+        Returns: Json
+      }
+      store_admin_order_summary: {
+        Args: { p_organization_id: string }
+        Returns: {
+          approved_orders: number
+          approved_revenue_cents: number
+          awaiting_dispatch_orders: number
+          cancelled_orders: number
+          pending_payment_orders: number
+          refunded_orders: number
+          total_orders: number
+        }[]
+      }
       ensure_workspace: {
         Args: never
         Returns: {

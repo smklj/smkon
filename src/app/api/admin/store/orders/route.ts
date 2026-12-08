@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { findWorkspace } from "@/lib/tenancy/service";
+import { orderUpdateErrorMessage, validateOrderUpdate, type OrderSnapshot } from "@/lib/admin/order-status";
+import {
+  ADMIN_ORDER_COLUMNS,
+  ADMIN_ORDER_LIST_LIMIT,
+  mapAdminOrderRow,
+  mapOrderSummary,
+} from "@/lib/admin/store-orders";
 
+/**
+ * Pedidos da Loja no Painel. Tudo com a sessão do usuário (RLS + funções do banco que conferem
+ * o papel): o painel não usa service role para pedido. Status e rastreio só mudam por
+ * `store_admin_update_order`; pagamento e reembolso só pelo provedor (`store_confirm_payment`).
+ */
 async function authContext() {
   const supabase = await createClient();
   const { data: { user }, error } = await supabase.auth.getUser();
@@ -16,46 +27,39 @@ async function authContext() {
   return { supabase, workspace } as const;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function optionalString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
 export async function GET() {
   try {
     const ctx = await authContext();
     if ("response" in ctx) return ctx.response;
+    const organizationId = ctx.workspace.organizationId;
 
-    const serviceClient = createServiceClient() || ctx.supabase;
+    const [list, summary] = await Promise.all([
+      ctx.supabase
+        .from("store_orders")
+        // Colunas da migration (ver src/lib/admin/store-orders.ts): o tipo gerado à mão diverge.
+        .select(ADMIN_ORDER_COLUMNS as string)
+        .eq("organization_id", organizationId)
+        .order("created_at", { ascending: false })
+        .limit(ADMIN_ORDER_LIST_LIMIT),
+      ctx.supabase.rpc("store_admin_order_summary", { p_organization_id: organizationId }),
+    ]);
 
-    const { data: orders, error: ordersError } = await serviceClient
-      .from("store_orders")
-      .select("*")
-      .eq("organization_id", ctx.workspace.organizationId)
-      .order("created_at", { ascending: false })
-      .limit(100);
+    if (list.error) throw list.error;
+    if (summary.error) throw summary.error;
 
-    if (ordersError) throw ordersError;
-
-    // Métricas agregadas
-    type OrderRow = { payment_status: string; status: string; total_amount_cents: number };
-    const list = (orders ?? []) as unknown as OrderRow[];
-    const totalRevenueCents = list
-      .filter((o) => o.payment_status === "approved" || o.status === "payment_confirmed")
-      .reduce((acc, o) => acc + Number(o.total_amount_cents || 0), 0);
-
-    const paidOrdersCount = list.filter(
-      (o) => o.payment_status === "approved" || o.status === "payment_confirmed",
-    ).length;
-
-    const pendingOrdersCount = list.filter((o) => o.status === "awaiting_payment").length;
-
-    const averageTicketCents = paidOrdersCount > 0 ? Math.round(totalRevenueCents / paidOrdersCount) : 0;
+    const rows = (list.data ?? []) as unknown as Record<string, unknown>[];
+    const summaryRow = Array.isArray(summary.data) ? (summary.data[0] as Record<string, unknown> | undefined) : undefined;
 
     return NextResponse.json({
-      orders: list,
-      metrics: {
-        totalRevenueCents,
-        totalOrdersCount: list.length,
-        paidOrdersCount,
-        pendingOrdersCount,
-        averageTicketCents,
-      },
+      orders: rows.map(mapAdminOrderRow),
+      summary: mapOrderSummary(summaryRow),
+      listLimit: ADMIN_ORDER_LIST_LIMIT,
     });
   } catch (err) {
     return toErrorResponse("api.admin.store.orders.get", err, "Falha ao consultar pedidos da loja.");
@@ -67,54 +71,49 @@ export async function PATCH(request: Request) {
     const ctx = await authContext();
     if ("response" in ctx) return ctx.response;
 
-    const body = await request.json();
-    const { orderId, status, trackingCode, trackingUrl, carrierName, eventDescription } = body;
+    const body: unknown = await request.json().catch(() => null);
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return jsonError(400, "invalid_input", "Corpo da requisição inválido.");
+    }
+    const input = body as Record<string, unknown>;
+    const orderId = optionalString(input.orderId);
+    if (!orderId || !UUID_RE.test(orderId)) return jsonError(400, "missing_order_id", "ID do pedido é obrigatório.");
 
-    if (!orderId) return jsonError(400, "missing_order_id", "ID do pedido é obrigatório.");
-
-    const serviceClient = createServiceClient() || ctx.supabase;
-
-    const updatePayload: Record<string, unknown> = {
-      updated_at: new Date().toISOString(),
-    };
-
-    if (status) updatePayload.status = status;
-    if (trackingCode !== undefined) updatePayload.tracking_code = trackingCode;
-    if (trackingUrl !== undefined) updatePayload.tracking_url = trackingUrl;
-    if (carrierName !== undefined) updatePayload.shipping_carrier_name = carrierName;
-
-    const { data: updatedOrder, error: updateError } = await serviceClient
+    // Estado atual lido com a sessão (RLS): pedido de outra organização não aparece.
+    const current = await ctx.supabase
       .from("store_orders")
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .update(updatePayload as any)
+      .select("id, status, payment_status, has_physical_items, tracking_code" as string)
       .eq("id", orderId)
       .eq("organization_id", ctx.workspace.organizationId)
-      .select()
-      .single();
+      .maybeSingle();
+    if (current.error) throw current.error;
+    if (!current.data) return jsonError(404, "order_not_found", "Pedido não encontrado.");
 
-    if (updateError || !updatedOrder) throw updateError || new Error("Pedido não encontrado.");
+    const snapshot = current.data as unknown as OrderSnapshot;
+    const check = validateOrderUpdate(snapshot, {
+      toStatus: optionalString(input.status),
+      reason: optionalString(input.reason),
+      trackingCode: optionalString(input.trackingCode),
+      trackingUrl: optionalString(input.trackingUrl),
+    });
+    if (!check.ok) return jsonError(422, check.code, check.message);
 
-    const orderRow = updatedOrder as unknown as Record<string, unknown>;
-
-    // Registra evento de tracking caso fornecido ou quando muda de status
-    if (eventDescription || status || trackingCode) {
-      const eventPayload = {
-        order_id: orderId,
-        status: status || String(orderRow.status),
-        description:
-          eventDescription ||
-          (status === "shipped"
-            ? `Pedido enviado via ${String(orderRow.shipping_carrier_name || "transportadora")}. Rastreio: ${trackingCode || String(orderRow.tracking_code || "disponível")}.`
-            : status === "delivered"
-            ? "Pedido entregue com sucesso no endereço cadastrado."
-            : `Status atualizado para: ${status || String(orderRow.status)}`),
-        location: "Painel de Gestão SMKON",
-      };
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await serviceClient.from("store_shipment_events").insert(eventPayload as any);
+    // O banco aplica as mesmas regras de novo, com o papel lido de organization_members.
+    const { data, error } = await ctx.supabase.rpc("store_admin_update_order", {
+      p_order_id: orderId,
+      p_to_status: check.value.toStatus,
+      p_reason: check.value.reason,
+      p_tracking_code: check.value.trackingCode,
+      p_tracking_url: check.value.trackingUrl,
+    });
+    if (error) {
+      const code = error.message?.trim() ?? "";
+      const message = orderUpdateErrorMessage(code);
+      if (message) return jsonError(422, code, message);
+      throw error;
     }
 
-    return NextResponse.json({ order: orderRow });
+    return NextResponse.json({ result: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.orders.patch", err, "Falha ao atualizar pedido.");
   }
