@@ -150,6 +150,8 @@ export type StoreCouponInfo = {
   discountValue: number;
   discountAmountCents: number;
   description?: string;
+  /** Mínimo do pedido para o cupom valer (L3: a sacola avisa quanto falta). */
+  minOrderCents?: number;
 };
 
 export type StoreOrderAddress = {

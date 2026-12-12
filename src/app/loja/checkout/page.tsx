@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { cartLineKey, useCart } from "@/lib/store/cart-context";
+import { cartLineKey, useCart, useCartReady } from "@/lib/store/cart-context";
 import type { ShippingOption, StorePaymentMethod } from "@/lib/store/types";
 import {
   formatMoney,
@@ -34,7 +34,6 @@ export default function LojaCheckoutPage() {
   const router = useRouter();
   const {
     items,
-    hydrated,
     coupon,
     shippingOption,
     setShippingOption,
@@ -43,7 +42,9 @@ export default function LojaCheckoutPage() {
     shippingCents,
     totalCents,
     clearCart,
+    couponMissingCents,
   } = useCart();
+  const cartReady = useCartReady();
 
   const hasPhysical = items.some((i) => i.fulfillmentMode === "internal_physical");
   const hasDigital = items.some((i) => i.fulfillmentMode === "internal_digital");
@@ -223,7 +224,8 @@ export default function LojaCheckoutPage() {
               }
             : undefined,
           shippingOption: hasPhysical ? shippingOption : undefined,
-          couponCode: coupon?.code,
+          // Cupom abaixo do mínimo fica guardado na sacola, mas não vai ao pedido (L3).
+          couponCode: couponMissingCents === 0 ? coupon?.code : undefined,
           paymentMethod,
         }),
       });
@@ -254,7 +256,7 @@ export default function LojaCheckoutPage() {
     }
   };
 
-  if (!hydrated) {
+  if (!cartReady) {
     return (
       <div style={{ paddingTop: "0.75rem", paddingBottom: "2.5rem" }}>
         <CheckoutStepper currentStep={2} />
@@ -866,7 +868,7 @@ export default function LojaCheckoutPage() {
           </div>
 
           <div style={{ marginBottom: "1rem", paddingTop: "0.85rem", borderTop: "1px solid rgba(9, 9, 11, 0.08)" }}>
-            <CouponBox compact />
+            <CouponBox />
           </div>
 
           <div

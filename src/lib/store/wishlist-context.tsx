@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 type WishlistContextValue = {
   favorites: string[];
@@ -98,8 +98,23 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+const noopSubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
+/**
+ * Favoritos vêm do aparelho: no HTML do servidor e na hidratação a lista é vazia, para o
+ * coração do card e o contador não divergirem do servidor (React #418) quando o Suspense da
+ * loja hidrata depois do provedor. Logo depois o componente redesenha com a lista real.
+ */
 export function useWishlist(): WishlistContextValue {
   const ctx = useContext(WishlistContext);
+  const isClient = useSyncExternalStore(noopSubscribe, getClientSnapshot, getServerSnapshot);
+  const fallback = useMemo<WishlistContextValue | null>(
+    () => (ctx ? { ...ctx, favorites: [], recentIds: [], isFavorite: () => false, isWishlistOpen: false } : null),
+    [ctx],
+  );
+  if (ctx && fallback) return isClient ? ctx : fallback;
   if (!ctx) {
     return {
       favorites: [],

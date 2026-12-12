@@ -282,6 +282,15 @@ export async function POST(request: NextRequest) {
       if (couponCheck.valid && couponCheck.coupon) {
         discountAmountCents = couponCheck.coupon.discountAmountCents;
         appliedCouponCode = couponCheck.coupon.code;
+      } else {
+        // A sacola mostrou o desconto: cobrar sem ele, em silêncio, faria o total mudar (L3).
+        return NextResponse.json(
+          {
+            error: `${couponCheck.reason ?? "Cupom inválido ou expirado."} Remova o cupom ${String(couponCode).toUpperCase().slice(0, 40)} para continuar.`,
+            code: "coupon_invalid",
+          },
+          { status: 409 },
+        );
       }
     }
 

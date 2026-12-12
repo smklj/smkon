@@ -20,6 +20,7 @@ import { hasVariants, type ProductVariant } from "@/lib/commerce/variants";
 import { summarizeReviews } from "@/lib/commerce/reviews";
 import { sanitizeSearchTerm } from "@/lib/commerce/catalog-filters";
 import { summarizeVariants, type VariantSummary } from "@/lib/commerce/product-card";
+import { couponDiscountCents, rankCrossSell } from "@/lib/commerce/cart";
 
 export type ListStoreProductsOptions = {
   organizationId?: string;
@@ -647,13 +648,8 @@ export async function validateCoupon(
       ? "percentage"
       : "fixed";
   const discountValue = Number(row.discount_value || 0);
-  let discountAmountCents = 0;
-
-  if (discountType === "percentage") {
-    discountAmountCents = Math.round((subtotalCents * discountValue) / 100);
-  } else {
-    discountAmountCents = Math.min(discountValue, subtotalCents);
-  }
+  // Mesma conta da sacola (src/lib/commerce/cart.ts): o desconto mostrado é o cobrado.
+  const discountAmountCents = couponDiscountCents({ discountType, discountValue, minOrderCents }, subtotalCents);
 
   return {
     valid: true,
@@ -662,9 +658,99 @@ export async function validateCoupon(
       discountType,
       discountValue,
       discountAmountCents,
+      minOrderCents,
       description: row.description ? String(row.description) : undefined,
     },
   };
+}
+
+export type CartCatalog = {
+  /** Produtos da sacola como estão agora (com variações ativas). Ausente = saiu da loja. */
+  products: StoreProduct[];
+  /** Sugestões para completar a compra, já filtradas e ordenadas (no máximo 3). */
+  crossSell: StoreProduct[];
+  source: CatalogSource;
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-9a-f][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function demoCartCatalog(productIds: string[]): CartCatalog {
+  const products = DEMO_STORE_PRODUCTS.filter((p) => productIds.includes(p.id));
+  const candidates = DEMO_STORE_PRODUCTS.map((p) =>
+    hasVariants(p.variant_option_names) && p.variants
+      ? { ...p, variant_summary: summarizeVariants(p.price_cents, p.track_inventory, p.variants) }
+      : p,
+  );
+  return { products, crossSell: rankCrossSell(candidates, products), source: "demo" };
+}
+
+/**
+ * Conferência da sacola (L3): lê do banco os produtos e variações das linhas — preço, estoque e
+ * publicação de agora — e as sugestões da mesma categoria. "unavailable" quando o banco não
+ * responde: a sacola mantém o que tem e avisa que não conseguiu conferir.
+ */
+export async function getCartCatalog(productIds: string[]): Promise<CartCatalog> {
+  const ids = Array.from(new Set(productIds));
+  const demoIds = ids.filter(isDemoProductId);
+  const realIds = ids.filter((id) => UUID_RE.test(id));
+  const supabase = createServiceClient();
+
+  if (realIds.length === 0) {
+    // Só itens de demonstração (ou ids inválidos): sem banco não há o que conferir.
+    if (demoIds.length > 0 && isDemoCatalogEnabled()) return demoCartCatalog(demoIds);
+    return { products: [], crossSell: [], source: supabase ? "live" : "unavailable" };
+  }
+  if (!supabase) return { products: [], crossSell: [], source: "unavailable" };
+
+  try {
+    const { data, error } = await supabase
+      .from("products")
+      .select("*")
+      .in("id", realIds)
+      .eq("is_published_in_store", true)
+      .neq("status", "archived");
+    if (error) {
+      log("error", "store.getCartCatalog", { error: error.message });
+      return { products: [], crossSell: [], source: "unavailable" };
+    }
+
+    const products: StoreProduct[] = [];
+    for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
+      const base = mapProductRow(row);
+      products.push({ ...base, variants: await loadVariants(supabase, base) });
+    }
+
+    let crossSell: StoreProduct[] = [];
+    // `.in()` do supabase-js põe aspas em valor com vírgula/parêntese: a categoria vai crua.
+    const categories = Array.from(new Set(products.map((p) => p.category).filter((c) => c.trim().length > 0)));
+    if (categories.length > 0) {
+      let related = supabase
+        .from("products")
+        .select("*")
+        .eq("is_published_in_store", true)
+        .neq("status", "archived")
+        .neq("fulfillment_mode", "external_affiliate")
+        .or("track_inventory.eq.false,stock_quantity.gt.0")
+        .order("updated_at", { ascending: false })
+        .limit(12);
+      related = related.in("category", categories);
+      if (products[0]) related = related.eq("organization_id", products[0].organization_id);
+      const { data: relatedRows, error: relatedError } = await related;
+      if (relatedError) {
+        // Sugestão é acessória: sem ela a sacola segue normal.
+        log("warn", "store.getCartCatalog.crossSell", { error: relatedError.message });
+      } else {
+        const candidates = ((relatedRows ?? []) as unknown as Record<string, unknown>[]).map(mapProductRow);
+        await attachVariantSummaries(supabase, candidates);
+        crossSell = rankCrossSell(candidates, products);
+      }
+    }
+
+    return { products, crossSell, source: "live" };
+  } catch (err) {
+    log("error", "store.getCartCatalog.unhandled", { error: String(err) });
+    return { products: [], crossSell: [], source: "unavailable" };
+  }
 }
 
 export async function getStoreOrderByCode(

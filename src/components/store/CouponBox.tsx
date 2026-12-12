@@ -1,131 +1,124 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useCart } from "@/lib/store/cart-context";
-import { formatMoney } from "@/lib/store/format";
-import { IconCheck, IconClose } from "@/components/store/StoreIcons";
+import { formatBRL } from "@/lib/commerce/pricing";
 
-export function CouponBox({ compact = false }: { compact?: boolean }) {
-  const { coupon, setCoupon, subtotalCents } = useCart();
-  const [couponCode, setCouponCode] = useState("");
-  const [couponLoading, setCouponLoading] = useState(false);
-  const [couponError, setCouponError] = useState<string | null>(null);
+const CODE_RE = /^[A-Z0-9_-]{3,40}$/;
 
-  const handleApplyCoupon = async (e: React.FormEvent) => {
+/**
+ * Cupom recolhido atrás de um link (Baymard: o campo aberto faz quem não tem cupom sair para
+ * procurar um). Valida no servidor ao aplicar; o desconto aparece na linha do total. Cupom
+ * abaixo do mínimo fica guardado e diz quanto falta.
+ */
+export function CouponBox() {
+  const { coupon, setCoupon, subtotalCents, discountCents, couponMissingCents } = useCart();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const errorId = useId();
+
+  const apply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!couponCode.trim()) return;
-
-    setCouponLoading(true);
-    setCouponError(null);
-
+    const clean = code.trim().toUpperCase();
+    if (!CODE_RE.test(clean)) {
+      setError("Use de 3 a 40 letras, números, hífen ou sublinhado.");
+      inputRef.current?.focus();
+      return;
+    }
+    setLoading(true);
+    setError(null);
     try {
       const res = await fetch("/api/store/coupons/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: couponCode.trim(), subtotalCents }),
+        body: JSON.stringify({ code: clean, subtotalCents }),
       });
-
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as { valid?: boolean; coupon?: typeof coupon; reason?: string };
       if (data.valid && data.coupon) {
         setCoupon(data.coupon);
-        setCouponCode("");
+        setCode("");
+        setOpen(false);
       } else {
-        setCouponError(data.reason || "Cupom inválido ou expirado.");
+        setError(data.reason || "Cupom não encontrado ou inativo.");
+        inputRef.current?.focus();
       }
     } catch {
-      setCouponError("Não foi possível validar o cupom agora.");
+      setError("Não conseguimos validar o cupom agora. Tente de novo.");
     } finally {
-      setCouponLoading(false);
+      setLoading(false);
     }
   };
 
   if (coupon) {
     return (
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "0.75rem",
-          padding: compact ? "0.55rem 0.75rem" : "0.75rem 0.9rem",
-          borderRadius: "10px",
-          background: "rgba(22, 163, 74, 0.08)",
-          border: "1px solid rgba(22, 163, 74, 0.28)",
-          color: "#15803d",
-          fontSize: compact ? "0.8rem" : "0.84rem",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", minWidth: 0 }}>
-          <IconCheck size={14} />
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            Cupom <strong>{coupon.code}</strong>{" "}
-            {coupon.discountAmountCents > 0
-              ? `(-${formatMoney(coupon.discountAmountCents)})`
-              : "aplicado"}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setCoupon(null)}
-          aria-label={`Remover cupom ${coupon.code}`}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "0.25rem",
-            background: "transparent",
-            border: "none",
-            color: "#52525b",
-            fontSize: "0.75rem",
-            fontWeight: 600,
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-        >
-          <IconClose size={13} />
+      <div className="cart-coupon is-applied">
+        <p>
+          Cupom <strong>{coupon.code}</strong>
+          {couponMissingCents > 0 ? (
+            <span className="cart-coupon-warn"> · faltam {formatBRL(couponMissingCents)} no subtotal para valer</span>
+          ) : discountCents > 0 ? (
+            <span> · −{formatBRL(discountCents)}</span>
+          ) : null}
+        </p>
+        <button type="button" className="cart-link" onClick={() => setCoupon(null)} aria-label={`Remover cupom ${coupon.code}`}>
           Remover
         </button>
       </div>
     );
   }
 
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="cart-link cart-coupon-toggle"
+        aria-expanded="false"
+        onClick={() => {
+          setOpen(true);
+          window.setTimeout(() => inputRef.current?.focus(), 0);
+        }}
+      >
+        Tem cupom de desconto?
+      </button>
+    );
+  }
+
   return (
-    <div>
-      <form onSubmit={handleApplyCoupon} style={{ display: "flex", gap: "0.5rem" }}>
+    <form className="cart-coupon" onSubmit={apply} noValidate>
+      <label htmlFor={inputId} className="cart-coupon-label">
+        Cupom de desconto
+      </label>
+      <div className="cart-coupon-row">
         <input
+          ref={inputRef}
+          id={inputId}
           type="text"
-          placeholder="Código do cupom"
-          value={couponCode}
-          onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-          className="store-flow-input"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            width: "auto",
-            height: compact ? "38px" : "42px",
-            padding: "0 0.75rem",
-            fontSize: compact ? "0.82rem" : "0.86rem",
+          inputMode="text"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={40}
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value.toUpperCase().replace(/\s/g, ""));
+            if (error) setError(null);
           }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
         />
-        <button
-          type="submit"
-          disabled={couponLoading || !couponCode.trim()}
-          className="store-btn store-btn-secondary"
-          style={{
-            height: compact ? "38px" : "42px",
-            padding: compact ? "0 0.85rem" : "0 1.05rem",
-            fontSize: "0.8rem",
-            whiteSpace: "nowrap",
-            opacity: couponLoading || !couponCode.trim() ? 0.55 : 1,
-          }}
-        >
-          {couponLoading ? "..." : "Aplicar"}
+        <button type="submit" disabled={loading || code.trim().length === 0}>
+          {loading ? "Validando…" : "Aplicar"}
         </button>
-      </form>
-      {couponError && (
-        <p style={{ color: "#b91c1c", fontSize: "0.76rem", margin: "0.4rem 0 0", fontWeight: 500 }}>
-          {couponError}
+      </div>
+      {error && (
+        <p id={errorId} className="cart-coupon-error" role="alert">
+          {error}
         </p>
       )}
-    </div>
+    </form>
   );
 }
