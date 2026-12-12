@@ -4,13 +4,13 @@
  * ou armazenamento; o contexto do carrinho e a rota `/api/store/cart` usam estas funções e os
  * testes ficam em tests/unit/store-cart.test.ts.
  */
-import { buildCartLine, cartLineKey, lineMaxQuantity, type CartLineRejection } from "./cart-lines.ts";
+import { buildCartLine, cartLineKey, lineLimitKind, lineMaxQuantity, MAX_LINE_QUANTITY, type CartLineRejection } from "./cart-lines.ts";
 import { describeStock } from "./stock.ts";
 import { FREE_SHIPPING_SERVICE_ID, remainingForFreeShipping } from "./shipping.ts";
 import { formatBRL } from "./pricing.ts";
 import type { CartItem, StoreProduct } from "../store/types";
 
-export { lineMaxQuantity, MAX_LINE_QUANTITY } from "./cart-lines.ts";
+export { lineLimitKind, lineMaxQuantity, MAX_LINE_QUANTITY } from "./cart-lines.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Conferência com o catálogo
@@ -19,7 +19,7 @@ export type CartRemovalReason = "unavailable" | "out_of_stock" | "variant_unavai
 
 export type CartChange =
   | { kind: "removed"; lineKey: string; name: string; reason: CartRemovalReason }
-  | { kind: "quantity_reduced"; lineKey: string; name: string; from: number; to: number }
+  | { kind: "quantity_reduced"; lineKey: string; name: string; from: number; to: number; limit: "stock" | "per_order" }
   | { kind: "price_changed"; lineKey: string; name: string; fromCents: number; toCents: number };
 
 function lineName(item: Pick<CartItem, "name" | "variantLabel">): string {
@@ -37,10 +37,15 @@ function removalFromRejection(reason: CartLineRejection): CartRemovalReason {
  * nunca do aparelho. Linha de produto que saiu da loja, esgotou ou perdeu a variação é removida;
  * quantidade acima do estoque desce ao estoque. Toda diferença volta em `changes` para a tela
  * avisar, sem mudar nada em silêncio.
+ *
+ * `checkedIds` = produtos que foram de fato enviados à conferência. Linha que entrou na sacola
+ * depois do envio fica como está (senão seria removida como "saiu da loja" por não estar na
+ * resposta); a próxima conferência cuida dela.
  */
 export function reconcileCart(
   items: readonly CartItem[],
   products: readonly StoreProduct[],
+  checkedIds?: ReadonlySet<string>,
 ): { items: CartItem[]; changes: CartChange[] } {
   const byId = new Map(products.map((p) => [p.id, p]));
   const next: CartItem[] = [];
@@ -48,6 +53,10 @@ export function reconcileCart(
 
   for (const item of items) {
     const key = cartLineKey(item);
+    if (checkedIds && !checkedIds.has(item.productId)) {
+      next.push(item);
+      continue;
+    }
     const product = byId.get(item.productId);
     if (!product) {
       changes.push({ kind: "removed", lineKey: key, name: lineName(item), reason: "unavailable" });
@@ -78,7 +87,14 @@ export function reconcileCart(
     const fresh: CartItem = { ...built.item, quantity };
 
     if (quantity < item.quantity) {
-      changes.push({ kind: "quantity_reduced", lineKey: key, name: lineName(fresh), from: item.quantity, to: quantity });
+      changes.push({
+        kind: "quantity_reduced",
+        lineKey: key,
+        name: lineName(fresh),
+        from: item.quantity,
+        to: quantity,
+        limit: lineLimitKind(fresh),
+      });
     }
     if (fresh.priceCents !== item.priceCents) {
       changes.push({ kind: "price_changed", lineKey: key, name: lineName(fresh), fromCents: item.priceCents, toCents: fresh.priceCents });
@@ -102,6 +118,9 @@ export function describeCartChange(change: CartChange): string {
       return `${change.name} ${why[change.reason]} e foi retirado da sacola.`;
     }
     case "quantity_reduced":
+      if (change.limit === "per_order") {
+        return `${change.name}: o limite é de ${MAX_LINE_QUANTITY} unidades por pedido. Ajustamos a quantidade de ${change.from} para ${change.to}.`;
+      }
       return change.to === 1
         ? `${change.name}: resta 1 unidade. Ajustamos a quantidade de ${change.from} para 1.`
         : `${change.name}: restam ${change.to} unidades. Ajustamos a quantidade de ${change.from} para ${change.to}.`;
@@ -287,4 +306,32 @@ export function parseCartCheckBody(body: unknown): CartCheckLine[] | null {
     lines.push({ productId, variantId });
   }
   return lines;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cupom no pedido (checkout)
+
+export type CouponCheck = { valid: boolean; coupon?: { code: string; discountAmountCents: number }; reason?: string };
+
+/**
+ * Decide o cupom do pedido. Sem cupom: sem desconto. Cupom válido: o desconto do servidor.
+ * Cupom inválido: recusa (409) em vez de cobrar sem o desconto que a sacola mostrou (L3).
+ */
+export function resolveOrderCoupon(
+  couponCode: unknown,
+  check: CouponCheck | null,
+):
+  | { ok: true; code: string | null; discountCents: number }
+  | { ok: false; status: 409; code: "coupon_invalid"; error: string } {
+  const raw = typeof couponCode === "string" ? couponCode.trim() : "";
+  if (!raw) return { ok: true, code: null, discountCents: 0 };
+  if (check?.valid && check.coupon) {
+    return { ok: true, code: check.coupon.code, discountCents: Math.max(0, Math.round(check.coupon.discountAmountCents)) };
+  }
+  return {
+    ok: false,
+    status: 409,
+    code: "coupon_invalid",
+    error: `${check?.reason ?? "Cupom inválido ou expirado."} Remova o cupom ${raw.toUpperCase().slice(0, 40)} para continuar.`,
+  };
 }

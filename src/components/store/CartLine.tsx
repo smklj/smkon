@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { cartLineKey, useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
-import { lineMaxQuantity } from "@/lib/commerce/cart";
+import { lineLimitKind, lineMaxQuantity, MAX_LINE_QUANTITY } from "@/lib/commerce/cart";
 import { formatBRL } from "@/lib/commerce/pricing";
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import type { CartItem } from "@/lib/store/types";
@@ -28,8 +28,8 @@ export function CartLine({ item, variant = "drawer", onNavigate, onSavedForLater
   const { isFavorite, toggleFavorite } = useWishlist();
   const key = cartLineKey(item);
   const max = lineMaxQuantity(item);
-  const atMax = item.quantity >= max;
   const isDigital = item.fulfillmentMode === "internal_digital";
+  const atMax = !isDigital && item.quantity >= max;
   const href = `/loja/produtos/${item.slug}`;
   const label = item.variantLabel ? `${item.name} (${item.variantLabel})` : item.name;
   const hintId = `cart-line-hint-${key.replace(/[^A-Za-z0-9_-]/g, "")}-${variant}`;
@@ -102,9 +102,13 @@ export function CartLine({ item, variant = "drawer", onNavigate, onSavedForLater
             </button>
           </div>
         </div>
-        {atMax && !isDigital && item.trackInventory && (
+        {atMax && (
           <p id={hintId} className="cart-line-hint">
-            {max === 1 ? "Só 1 unidade disponível." : `Máximo disponível: ${max} unidades.`}
+            {lineLimitKind(item) === "per_order"
+              ? `Limite de ${MAX_LINE_QUANTITY} unidades por pedido.`
+              : max === 1
+                ? "Só 1 unidade disponível."
+                : `Máximo disponível: ${max} unidades.`}
           </p>
         )}
       </div>

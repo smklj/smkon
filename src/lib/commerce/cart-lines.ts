@@ -12,17 +12,26 @@ export function cartLineKey(item: { productId: string; variantId?: string | null
   return item.variantId ? `${item.productId}::${item.variantId}` : item.productId;
 }
 
-/** Limite do servidor por linha (src/app/api/store/checkout/route.ts recusa acima de 100). */
-export const MAX_LINE_QUANTITY = 99;
+/**
+ * Limite por pedido de cada linha — o mesmo do seletor da PDP (`describeStock`, 10 unidades).
+ * Abaixo dele manda o estoque real.
+ */
+export const MAX_LINE_QUANTITY = UNTRACKED_MAX_QUANTITY;
 
-/** Teto do seletor de quantidade da linha (L3): digital 1, estoque controlado = estoque real. */
+/** Teto do seletor de quantidade da linha (L3): digital 1; senão o menor entre estoque e limite. */
 export function lineMaxQuantity(item: Pick<CartItem, "fulfillmentMode" | "trackInventory" | "maxStock">): number {
   if (item.fulfillmentMode === "internal_digital") return 1;
   if (item.trackInventory) {
     const stock = Number.isFinite(item.maxStock) ? Math.floor(item.maxStock) : 0;
     return Math.max(0, Math.min(stock, MAX_LINE_QUANTITY));
   }
-  return UNTRACKED_MAX_QUANTITY;
+  return MAX_LINE_QUANTITY;
+}
+
+/** O teto da linha vem do estoque ("stock") ou do limite por pedido ("per_order")? */
+export function lineLimitKind(item: Pick<CartItem, "fulfillmentMode" | "trackInventory" | "maxStock">): "stock" | "per_order" {
+  if (item.fulfillmentMode === "internal_digital") return "per_order";
+  return item.trackInventory && Math.floor(item.maxStock) <= MAX_LINE_QUANTITY ? "stock" : "per_order";
 }
 
 export type CartLineRejection = "affiliate" | "variant_required" | "variant_mismatch" | "out_of_stock";

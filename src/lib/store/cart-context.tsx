@@ -273,7 +273,8 @@ export function CartProvider({
         const data = (await res.json()) as { products?: StoreProduct[]; crossSell?: StoreProduct[] };
         const products = Array.isArray(data.products) ? data.products : [];
         // Refaz sobre a sacola de agora (o cliente pode ter mexido enquanto a conferência ia).
-        const result = reconcileCart(itemsRef.current, products);
+        // Só as linhas enviadas são refeitas: o que entrou depois fica para a próxima conferência.
+        const result = reconcileCart(itemsRef.current, products, new Set(current.map((i) => i.productId)));
         setItems(result.items);
         setCrossSell(Array.isArray(data.crossSell) ? data.crossSell : []);
         setCheck((prev) => ({

@@ -36,7 +36,12 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json(
-    { products: catalog.products, crossSell: catalog.crossSell, source: catalog.source },
+    // O score interno de oportunidade (inteligência de produto) não é dado de vitrine.
+    {
+      products: catalog.products.map((p) => ({ ...p, score: null })),
+      crossSell: catalog.crossSell.map((p) => ({ ...p, score: null })),
+      source: catalog.source,
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

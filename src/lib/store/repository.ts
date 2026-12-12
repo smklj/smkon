@@ -714,10 +714,34 @@ export async function getCartCatalog(productIds: string[]): Promise<CartCatalog>
       return { products: [], crossSell: [], source: "unavailable" };
     }
 
-    const products: StoreProduct[] = [];
-    for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
-      const base = mapProductRow(row);
-      products.push({ ...base, variants: await loadVariants(supabase, base) });
+    const products = ((data ?? []) as unknown as Record<string, unknown>[]).map(mapProductRow);
+
+    // Variações de todos os produtos numa consulta só. Se a leitura falhar, a resposta é
+    // "unavailable" (a sacola fica como está) — lista vazia removeria linhas por engano.
+    const withVariants = products.filter((p) => hasVariants(p.variant_option_names));
+    if (withVariants.length > 0) {
+      const { data: variantRows, error: variantError } = await supabase
+        .from("product_variants" as never)
+        .select("id, product_id, option_values, sku, price_cents, compare_at_price_cents, stock_quantity, image_url, position, is_active")
+        .in("product_id", withVariants.map((p) => p.id))
+        .eq("is_active", true)
+        .order("position", { ascending: true });
+      if (variantError) {
+        log("error", "store.getCartCatalog.variants", { error: variantError.message });
+        return { products: [], crossSell: [], source: "unavailable" };
+      }
+      const byProduct = new Map<string, ProductVariant[]>();
+      for (const row of (variantRows ?? []) as unknown as Record<string, unknown>[]) {
+        const id = String(row.product_id);
+        const list = byProduct.get(id) ?? [];
+        list.push(mapVariantRow(row));
+        byProduct.set(id, list);
+      }
+      for (const product of withVariants) {
+        product.variants = (byProduct.get(product.id) ?? []).filter(
+          (v) => v.option_values.length === product.variant_option_names.length,
+        );
+      }
     }
 
     let crossSell: StoreProduct[] = [];

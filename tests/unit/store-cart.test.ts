@@ -7,8 +7,10 @@ import {
   couponMissingCents,
   describeCartChange,
   freeShippingProgress,
+  lineLimitKind,
   lineMaxQuantity,
   parseCartCheckBody,
+  resolveOrderCoupon,
   physicalSignature,
   rankCrossSell,
   reconcileCart,
@@ -70,9 +72,12 @@ const vG: ProductVariant = {
 
 // --- teto de quantidade -----------------------------------------------------------------------
 
-test("sacola: teto da linha é o estoque real; digital 1; sem controle de estoque 10", () => {
+test("sacola: teto da linha é o estoque real até o limite de 10 por pedido (igual à PDP); digital 1", () => {
   assert.equal(lineMaxQuantity({ fulfillmentMode: "internal_physical", trackInventory: true, maxStock: 3 }), 3);
-  assert.equal(lineMaxQuantity({ fulfillmentMode: "internal_physical", trackInventory: true, maxStock: 500 }), 99);
+  assert.equal(lineLimitKind({ fulfillmentMode: "internal_physical", trackInventory: true, maxStock: 3 }), "stock");
+  assert.equal(lineMaxQuantity({ fulfillmentMode: "internal_physical", trackInventory: true, maxStock: 500 }), 10);
+  assert.equal(lineLimitKind({ fulfillmentMode: "internal_physical", trackInventory: true, maxStock: 500 }), "per_order");
+  assert.equal(lineLimitKind({ fulfillmentMode: "internal_physical", trackInventory: false, maxStock: 0 }), "per_order");
   assert.equal(lineMaxQuantity({ fulfillmentMode: "internal_physical", trackInventory: true, maxStock: -2 }), 0);
   assert.equal(lineMaxQuantity({ fulfillmentMode: "internal_digital", trackInventory: false, maxStock: 0 }), 1);
   assert.equal(lineMaxQuantity({ fulfillmentMode: "internal_physical", trackInventory: false, maxStock: 0 }), 10);
@@ -104,7 +109,7 @@ test("conferência: esgotado sai; estoque menor reduz a quantidade", () => {
   const low = reconcileCart([item], [product({ stock_quantity: 2 })]);
   assert.equal(low.items[0].quantity, 2);
   assert.equal(low.items[0].maxStock, 2, "o teto passa a ser o estoque de agora");
-  assert.deepEqual(low.changes, [{ kind: "quantity_reduced", lineKey: "p1", name: "Mouse", from: 5, to: 2 }]);
+  assert.deepEqual(low.changes, [{ kind: "quantity_reduced", lineKey: "p1", name: "Mouse", from: 5, to: 2, limit: "stock" }]);
   assert.match(describeCartChange(low.changes[0]), /restam 2 unidades/);
 });
 
@@ -241,4 +246,42 @@ test("corpo da conferência: 1 a 30 linhas com ids limpos", () => {
   assert.equal(parseCartCheckBody({ items: Array.from({ length: 31 }, () => ({ productId: "p" })) }), null);
   assert.equal(parseCartCheckBody({ items: [{ productId: "p1,id.eq.x" }] }), null);
   assert.equal(parseCartCheckBody({ items: [{ productId: "p1", variantId: "v 1" }] }), null);
+});
+
+test("conferência: linha que entrou depois do envio fica como está (não 'saiu da loja')", () => {
+  const a = line(product(), 1);
+  const b = line(product({ id: "p2", name: "Teclado" }), 1);
+  // Enviado só A; B foi adicionado enquanto a conferência ia e não está na resposta.
+  const res = reconcileCart([a, b], [product()], new Set(["p1"]));
+  assert.deepEqual(res.items.map((i) => i.productId), ["p1", "p2"]);
+  assert.deepEqual(res.changes, []);
+  // Sem o conjunto (comportamento antigo) B seria removido por engano.
+  assert.equal(reconcileCart([a, b], [product()]).changes[0].kind, "removed");
+});
+
+test("conferência: sacola antiga acima do limite por pedido avisa o limite, não falta de estoque", () => {
+  const old: CartItem = { ...line(product({ track_inventory: false, stock_quantity: 0 }), 1), quantity: 25 };
+  const res = reconcileCart([old], [product({ track_inventory: false, stock_quantity: 0 })]);
+  assert.equal(res.items[0].quantity, 10);
+  assert.equal(res.changes[0].kind === "quantity_reduced" && res.changes[0].limit, "per_order");
+  const msg = describeCartChange(res.changes[0]);
+  assert.match(msg, /limite é de 10 unidades por pedido/);
+  assert.doesNotMatch(msg, /restam/);
+});
+
+test("cupom no pedido: sem cupom passa, válido desconta, inválido recusa com 409", () => {
+  assert.deepEqual(resolveOrderCoupon(undefined, null), { ok: true, code: null, discountCents: 0 });
+  assert.deepEqual(resolveOrderCoupon("  ", null), { ok: true, code: null, discountCents: 0 });
+  assert.deepEqual(
+    resolveOrderCoupon("off10", { valid: true, coupon: { code: "OFF10", discountAmountCents: 1500 } }),
+    { ok: true, code: "OFF10", discountCents: 1500 },
+  );
+  const bad = resolveOrderCoupon("off10", { valid: false, reason: "Este cupom já expirou." });
+  assert.equal(bad.ok, false);
+  if (bad.ok) return;
+  assert.equal(bad.status, 409);
+  assert.equal(bad.code, "coupon_invalid");
+  assert.equal(bad.error, "Este cupom já expirou. Remova o cupom OFF10 para continuar.");
+  const noCheck = resolveOrderCoupon("x10", null);
+  assert.equal(noCheck.ok, false, "cupom enviado sem conferência não vira desconto");
 });

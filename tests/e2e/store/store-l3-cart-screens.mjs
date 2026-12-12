@@ -100,13 +100,13 @@ for (const [tag, viewport] of [["1440", { width: 1440, height: 900 }], ["390", {
     const notice = await page.locator(".cart-notices").innerText().catch(() => "");
     check(/Atualizamos sua sacola/.test(notice), `${tag} carrinho avisa a conferência`);
     check(/Produto antigo saiu da loja/.test(notice), `${tag} produto que saiu da loja é retirado e avisado`);
-    check(/restam 25 unidades/.test(notice), `${tag} quantidade acima do estoque desce ao estoque`);
+    check(/limite é de 10 unidades por pedido/.test(notice), `${tag} quantidade acima do limite desce ao limite por pedido (igual à PDP)`);
     check(/mudou de preço/.test(notice), `${tag} preço novo do catálogo é avisado`);
     check(await page.locator(".cart-page .cart-line").count() === 2, `${tag} carrinho com 2 linhas depois da conferência`);
     const qty = await page.locator(".cart-page .cart-line .cart-qty output").first().innerText();
-    check(qty.trim() === "25", `${tag} quantidade do mouse = 25 (${qty.trim()})`);
-    check(await page.locator(".cart-page .cart-line .cart-qty button[aria-label^='Aumentar']").first().isDisabled(), `${tag} "+" travado no estoque`);
-    check(/Máximo disponível: 25/.test(await page.locator(".cart-page").innerText()), `${tag} diz por que o "+" travou`);
+    check(qty.trim() === "10", `${tag} quantidade do mouse = 10 (${qty.trim()})`);
+    check(await page.locator(".cart-page .cart-line .cart-qty button[aria-label^='Aumentar']").first().isDisabled(), `${tag} "+" travado no limite`);
+    check(/Limite de 10 unidades por pedido/.test(await page.locator(".cart-page").innerText()), `${tag} diz por que o "+" travou`);
     check(await page.locator(".cart-page .cart-free").count() === 1, `${tag} barra de frete grátis com o mínimo da loja`);
     check(await page.locator(".cart-page .cart-xsell-item").count() >= 1, `${tag} sugestões discretas da mesma categoria`);
     const xsellText = await page.locator(".cart-page .cart-xsell").innerText().catch(() => "");
@@ -170,6 +170,10 @@ for (const [tag, viewport] of [["1440", { width: 1440, height: 900 }], ["390", {
       await add.click();
       check(await page.locator(".cart-drawer .cart-line").count() === linesBefore + 1, `${tag} sugestão entra na sacola com um toque`);
       check(await page.locator(".store-cart-toast, .cart-toast").count() === 0, `${tag} sem toast por cima do drawer`);
+      // A conferência que volta depois não pode remover o item recém-adicionado (revisão do #159).
+      await page.waitForTimeout(1500);
+      check(await page.locator(".cart-drawer .cart-line").count() === linesBefore + 1, `${tag} item adicionado continua depois da conferência`);
+      check(!/saiu da loja/.test(await page.locator(".cart-drawer").innerText()), `${tag} sem aviso falso de "saiu da loja"`);
     } else {
       check(false, `${tag} drawer sem sugestão com "Adicionar"`);
     }
