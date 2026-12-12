@@ -282,6 +282,7 @@ export default function LojaCheckoutPage() {
   }, [signature, hadQuotes, hasPhysical, quotes?.signature, values.postalCode, runQuote]);
 
   const paymentBlocked = readiness !== null && !readiness.payment.ready;
+  const shippingBlocked = readiness !== null && readiness.payment.ready && hasPhysical && !readiness.shipping.live;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -295,7 +296,7 @@ export default function LojaCheckoutPage() {
       document.getElementById(FIELD_IDS[first])?.focus();
       return;
     }
-    if (hasDemoItems || paymentBlocked) return;
+    if (hasDemoItems || paymentBlocked || shippingBlocked) return;
 
     setSubmitting(true);
     try {
@@ -331,7 +332,10 @@ export default function LojaCheckoutPage() {
           if (firstServer) document.getElementById(FIELD_IDS[firstServer])?.focus();
         }
         if (data.code === "payment_not_configured") {
-          setReadiness((prev) => (prev ? { ...prev, payment: { ...prev.payment, ready: false } } : prev));
+          setReadiness((prev) => (prev ? { ...prev, payment: { ready: false } } : prev));
+        }
+        if (data.code === "shipping_not_configured") {
+          setReadiness((prev) => (prev ? { ...prev, shipping: { live: false } } : prev));
         }
         if (data.code === "insufficient_stock" || data.code === "variant_unavailable" || data.code === "item_not_found") {
           refreshCart(true);
@@ -405,7 +409,7 @@ export default function LojaCheckoutPage() {
       : paymentMethod === "credit_card"
         ? "Continuar para o cartão"
         : `Gerar boleto de ${formatBRL(totalCents)}`;
-  const submitDisabled = submitting || hasDemoItems || paymentBlocked;
+  const submitDisabled = submitting || hasDemoItems || paymentBlocked || shippingBlocked;
 
   return (
     <div className="cart-page chk-page">
@@ -671,6 +675,16 @@ export default function LojaCheckoutPage() {
                   )}
                 </fieldset>
               </>
+            )}
+
+            {shippingBlocked && (
+              <div className="chk-blocked" role="status">
+                <strong>Frete aguardando configuração</strong>
+                <p>
+                  A loja ainda não ligou a transportadora, e os valores acima são só estimativa. Por isso produtos
+                  físicos não podem ser comprados agora. Nenhum pedido é criado e nada é cobrado.
+                </p>
+              </div>
             )}
 
             {hasDigital && (

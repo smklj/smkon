@@ -5,7 +5,7 @@ Branch `feature/store-l4-checkout`, empilhada no L3 (`feature/store-l3-carrinho`
 ## O que estava errado (diagnóstico)
 | # | Problema | Onde | Efeito |
 |---|---|---|---|
-| 1 | Sem `MERCADO_PAGO_ACCESS_TOKEN` o checkout criava pedido real (baixando estoque) com QR Pix **ilustrativo** e a página do pedido ainda inventava um "copia e cola" | `api/store/checkout`, `mercado-pago/client.ts` (dry-run), `pedido/[code]/page.tsx` | Dado fingindo integração; estoque preso sem cobrança |
+| 1 | Sem `MERCADO_PAGO_ACCESS_TOKEN` o checkout criava pedido real (baixando estoque) com QR Pix **ilustrativo** e a página do pedido ainda inventava um "copia e cola" | `api/store/checkout`, `pedido/[code]/page.tsx` (o modo de simulação de `mercado-pago/client.ts` continua no cliente compartilhado, mas o checkout não chega mais a ele) | Dado fingindo integração; estoque preso sem cobrança |
 | 2 | A entrega digital nunca funcionava: o webhook gerava o token, gravava só o hash e **jogava o token fora**; a página do pedido montava o link com o hash (`/api/store/download/<hash>`), que a rota hasheava de novo → 404 | webhook MP, `repository.ts`, `download/[token]` | Comprador pago sem download |
 | 3 | A rota de download lia `asset_path`/`external_url` da entrega (colunas que não existem); o arquivo está em `products.digital_asset_path`/`digital_external_url`. O bucket `digital-products` não existia | `download/[token]`, migrations | Mesmo com token certo, nada para baixar |
 | 4 | Entregas sem `expires_at` (link eterno) | RPC `store_confirm_payment` | Sem validade |
@@ -18,13 +18,14 @@ Branch `feature/store-l4-checkout`, empilhada no L3 (`feature/store-l3-carrinho`
 - **Regras puras** `src/lib/commerce/checkout-form.ts`: CPF com dígito verificador, e-mail com sugestão de domínio (gmail.con → gmail.com), celular/fixo com DDD real, CEP, nome e sobrenome, UF; erro por campo com mensagem que diz o que fazer. A mesma função valida na tela (no blur) e na API (`fieldErrors` no 400).
 - **Checkout em uma página** (`src/app/loja/checkout/page.tsx` + `CheckoutField`): três blocos (dados, entrega, pagamento), resumo fixo no desktop e recolhível no topo no celular, `aria-invalid`/`aria-describedby`, resumo dos erros e foco no primeiro campo inválido, CEP preenche rua/bairro/cidade/UF e leva o foco ao número, frete recalculado quando o pacote muda, botão que diz a ação e o valor ("Gerar Pix de R$ 428,00"). Erros do servidor com saída: cupom inválido (409) → "Remover cupom e continuar"; estoque → "Ajustar na sacola". Zero `style={{}}`; CSS no bloco "L4" de `store.css` com os tokens do L3.
 - **CEP pelo servidor**: `GET /api/store/cep/[cep]` (ViaCEP com timeout de 5 s, cache de 1 dia, limite por IP). A CSP continua fechada.
-- **Prontidão honesta**: `GET /api/store/checkout` devolve só sim/não (`payment.ready`, `webhookSigned`, `shipping.live`, `email.ready`). Sem Mercado Pago a tela mostra "Pagamentos aguardando configuração" e a API recusa com `503 payment_not_configured` **antes** de criar pedido. Pedidos antigos sem provedor mostram "Este pedido não tem cobrança ativa" em vez do QR ilustrativo.
+- **Prontidão honesta**: `GET /api/store/checkout` devolve só sim/não (`payment.ready`, `shipping.live`, `email.ready`; nada sobre o webhook, que não precisa ser público). Sem Mercado Pago a tela mostra "Pagamentos aguardando configuração" e a API recusa com `503 payment_not_configured` **antes** de criar pedido. Sem Melhor Envio, pedido com item físico também é recusado (`503 shipping_not_configured`, tela "Frete aguardando configuração"): a tabela de estimativa serve para simular na sacola, não para cobrar. Produto digital continua vendendo. Pedidos antigos sem provedor mostram "Este pedido não tem cobrança ativa" em vez do QR ilustrativo.
 - **Entrega digital** (`src/lib/commerce/digital-delivery.ts`, `src/lib/store/digital-delivery-service.ts`):
-  - Na aprovação (webhook), o token cru fica em memória; o banco recebe o hash. Depois da RPC: `expires_at` = aprovação + 30 dias e `max_downloads` = 10; se houver provedor de e-mail, o comprador recebe os links (`/api/store/download/<token>`). Pagamento repetido (idempotente) não reenvia.
+  - Na aprovação (webhook), o token cru fica em memória; o banco recebe o hash. Depois da RPC: `expires_at` = aprovação + 30 dias e `max_downloads` = 10; se houver provedor de e-mail, o comprador recebe os links (`/api/store/download/<token>`). Pagamento repetido (idempotente) não reenvia. O link do e-mail aberto com GET só mostra o botão "Baixar arquivo"; o acesso é contado no POST, para verificadores de link (Outlook Safe Links, prévias) não gastarem os 10 acessos. A página do pedido não afirma que o e-mail chegou ("se não chegarem, baixe por aqui").
   - Página do pedido: botão "Baixar" pela rota `GET /api/store/orders/[code]/downloads/[id]`, que exige o cookie de acesso do pedido (do checkout ou da confirmação do e-mail). Mostra acessos restantes e validade; expirado/esgotado diz o que fazer.
   - As duas rotas usam `openDelivery`: confere pagamento aprovado (reembolso/cancelamento encerra), revogação, validade (entrega antiga sem data vale criação + 30 dias, não para sempre) e limite; conta o acesso com update otimista; resolve a origem (arquivo no bucket **dentro do diretório da organização do produto** → URL assinada de 5 min; link https; instruções; senão "material sendo preparado"). Falha ao assinar devolve o acesso contado. Erro e instruções viram página HTML legível (`noindex`, `no-store`).
 - **Bucket** `digital-products` (migration `20261212160000_store_digital_products_bucket.sql`, só arquivo): privado, 50 MB, owner/admin envia e lê só no diretório da própria organização; comprador e anônimo não leem. Teste SQL `store_digital_products_bucket.test.sql`.
-- **E-mail** `src/lib/store/email.ts`: API HTTP do Resend via `fetch` (sem SDK, roda no Worker), só com `RESEND_API_KEY` + `STORE_EMAIL_FROM`. Sem elas: "Aguardando configuração" e nada é enviado.
+- **E-mail** `src/lib/store/email.ts`: API HTTP do Resend via `fetch` (sem SDK, roda no Worker), só com `RESEND_API_KEY` + `STORE_EMAIL_FROM`. Sem elas: "Aguardando configuração" e nada é enviado. O log de erro guarda só o status HTTP (o corpo pode repetir e-mails).
+- As páginas de erro/instrução/confirmação do download usam estilo em atributo: a CSP da loja exige nonce em `<style>` (conferido no E2E).
 
 ## Decisões
 - **Sem Mercado Pago, sem pedido.** Criar pedido sem cobrança separava estoque e mostrava QR falso. A recusa vem antes de qualquer escrita.
@@ -37,8 +38,13 @@ Branch `feature/store-l4-checkout`, empilhada no L3 (`feature/store-l3-carrinho`
 ## Verificação (12/12/2026)
 - `npm run typecheck` ok · `npm run lint` ok · `npm run test:unit` 816/816 · `npm run build` ok · `npm run build:vinext` ok · `npm run check:worker` OK (0,94 MB gzip).
 - `npm run test:db` (Postgres 16 local, modo shim): 39 arquivos ok, incluindo `store_digital_products_bucket.test.sql`.
-- `tests/e2e/store/store-l4-checkout-screens.mjs`: 76 verificações ok em 1440 e 390 px (CLS 0,000, zero erro de console/hidratação). Regressão `store-l3-cart-screens.mjs`: 86 ok.
+- `tests/e2e/store/store-l4-checkout-screens.mjs`: 86 verificações ok em 1440 e 390 px (CLS 0,000, zero erro de console/hidratação). Regressão `store-l3-cart-screens.mjs`: 86 ok.
 - Screenshots em `docs/loja/l4/`.
+
+## Riscos conhecidos (achados da revisão independente, não corrigidos aqui)
+- **Acesso ao pedido por "código + e-mail"** (`orders/[code]/verify`, anterior ao L4): quem souber os dois abre o pedido e, desde o L4, também os downloads. Correção certa é mandar um código por e-mail (depende do provedor) — entra no L9 (área do cliente).
+- Sem teste automatizado de `openDelivery` com banco (incremento otimista, devolução do acesso) nem do envio único no webhook; os scripts `tests/e2e/store/*-screens.mjs` são manuais (não rodam no CI).
+- `npm run typecheck` falha localmente se rodar logo depois de `build:vinext` (tipos velhos em `.next/types`, igual na base); com `.next` limpo ou depois de `npm run build` passa.
 
 ## Fora do escopo / próximos
 - L4b: desconto Pix aplicado na RPC `store_create_order` e anunciado na PDP/card/checkout.

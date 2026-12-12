@@ -74,6 +74,7 @@ test("origem do produto: arquivo > link https > instruções > nada", () => {
   // Arquivo fora do diretório da organização não sai; cai no link, se houver.
   assert.deepEqual(resolveDigitalSource({ digital_asset_path: "org-b/x.pdf" }, "org-a"), { kind: "missing" });
   assert.deepEqual(resolveDigitalSource({ digital_asset_path: "org-a/x.pdf" }, "org-a"), { kind: "file", path: "org-a/x.pdf" });
+  assert.deepEqual(resolveDigitalSource({ digital_asset_path: "org-a/x.pdf" }, ""), { kind: "missing" }, "sem organização, sem arquivo");
   assert.deepEqual(resolveDigitalSource({ digital_asset_path: "org-b/x.pdf", digital_external_url: "https://a.com/" }, "org-a"), {
     kind: "link",
     url: "https://a.com/",
@@ -142,7 +143,7 @@ test("e-mail: com chave chama a API do Resend e trata erro do provedor", async (
 
 test("prontidão do checkout: só sim/não, a partir das variáveis", () => {
   assert.deepEqual(getCheckoutReadiness({}), {
-    payment: { ready: false, webhookSigned: false },
+    payment: { ready: false },
     shipping: { live: false },
     email: { ready: false },
   });
@@ -154,7 +155,7 @@ test("prontidão do checkout: só sim/não, a partir das variáveis", () => {
       RESEND_API_KEY: "re",
       STORE_EMAIL_FROM: "loja@x.com",
     }),
-    { payment: { ready: true, webhookSigned: true }, shipping: { live: true }, email: { ready: true } },
+    { payment: { ready: true }, shipping: { live: true }, email: { ready: true } },
   );
   assert.equal(getCheckoutReadiness({ MERCADO_PAGO_ACCESS_TOKEN: "   " }).payment.ready, false);
 });

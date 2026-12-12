@@ -228,7 +228,7 @@ export function normalizeShippingAddress(values: CheckoutFormValues) {
   };
 }
 
-/** Resposta do ViaCEP já validada (o navegador consulta direto; nada passa pelo nosso servidor). */
+/** Resposta do ViaCEP já validada (consultada pelo servidor em /api/store/cep: a CSP da loja não libera o ViaCEP no navegador). */
 export function parseViaCepResponse(data: unknown):
   | { ok: true; street: string; neighborhood: string; city: string; state: string }
   | { ok: false } {

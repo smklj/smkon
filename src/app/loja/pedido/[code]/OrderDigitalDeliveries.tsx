@@ -64,7 +64,7 @@ export function OrderDigitalDeliveries({
 
       <p className="order-digital-note">
         {emailReady
-          ? "Os mesmos links foram enviados para o e-mail da compra. Eles são pessoais: não compartilhe."
+          ? "Os links também são enviados para o e-mail da compra; se não chegarem, baixe por aqui. Eles são pessoais: não compartilhe."
           : "Os downloads ficam nesta página, que só abre para quem comprou (no mesmo aparelho ou confirmando o e-mail)."}
       </p>
     </section>

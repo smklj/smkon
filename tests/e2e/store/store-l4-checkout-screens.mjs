@@ -111,10 +111,29 @@ for (const [tag, viewport] of [["1440", { width: 1440, height: 900 }], ["390", {
 
   // 2. Com Mercado Pago (sem banco): validação amigável, CEP preenche o endereço, erro do servidor legível.
   {
+    // 2a. Sem Melhor Envio: item físico não vira pedido (o frete seria a tabela de estimativa).
+    {
+      await seed(ctx, READY, REAL_CART);
+      const page = await ctx.newPage();
+      const errors = watch(page);
+      await page.goto(`${READY}/loja/checkout`, { waitUntil: "load" });
+      await page.locator(".chk-blocked").waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+      check(/Frete aguardando configuração/.test(await page.locator("main").first().innerText()), `${tag} sem transportadora avisa "frete aguardando configuração"`);
+      check(await page.locator(".chk-submit").isDisabled(), `${tag} sem transportadora não deixa pagar item físico`);
+      check(errors.length === 0, `${tag} sem erro de console ${errors.join(" | ")}`);
+      await page.close();
+    }
+
+    // 2b. Fluxo do formulário: aqui a prontidão do frete é simulada como ligada (só no teste),
+    // para exercitar validação, CEP e cotação; o servidor continua recusando de verdade no envio.
     await seed(ctx, READY, REAL_CART);
     const page = await ctx.newPage();
     const errors = watch(page);
     await mockViaCep(page);
+    await page.route(/\/api\/store\/checkout$/, (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ payment: { ready: true }, shipping: { live: true }, email: { ready: false } }) })
+        : route.continue());
     await page.goto(`${READY}/loja/checkout`, { waitUntil: "load" });
     await page.locator(".chk-submit").waitFor({ state: "visible" });
     await page.waitForResponse((r) => r.url().endsWith("/api/store/checkout"), { timeout: 8000 }).catch(() => {});
@@ -197,11 +216,26 @@ for (const [tag, viewport] of [["1440", { width: 1440, height: 900 }], ["390", {
   check(badCep.status() === 400, `CEP mal formado → 400 (${badCep.status()})`);
   const bad = await req.get(`${READY}/api/store/download/abc`, { maxRedirects: 0 });
   check(bad.status() === 400, `download com token mal formado → 400 (${bad.status()})`);
+  const confirm = await req.get(`${READY}/api/store/download/${"a".repeat(48)}`, { maxRedirects: 0 });
+  const confirmHtml = await confirm.text();
+  check(confirm.status() === 200 && /method="post"/.test(confirmHtml), "link do e-mail com GET só mostra o botão (não gasta acesso)");
+  {
+    const page = await ctx.newPage();
+    const errors = watch(page);
+    await page.goto(`${READY}/api/store/download/${"a".repeat(48)}`);
+    const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    check(bg === "rgb(11, 11, 12)", `página do link respeita a CSP e fica legível (${bg})`);
+    await page.setViewportSize({ width: 390, height: 640 });
+    await page.screenshot({ path: `${out}/download-confirmar-390.jpg`, type: "jpeg", quality: 80 });
+    check(errors.length === 0, `página do link sem erro de console/CSP ${errors.join(" | ")}`);
+    await page.close();
+  }
   const noAccess = await req.get(`${READY}/api/store/orders/SMK-ABC12/downloads/6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b`, { maxRedirects: 0 });
   check(noAccess.status() === 303 && /\/loja\/pedido\/SMK-ABC12$/.test(noAccess.headers().location || ""), `download sem acesso volta ao pedido (${noAccess.status()})`);
   const ready = await req.get(`${READY}/api/store/checkout`);
   const readyJson = await ready.json();
-  check(readyJson.payment?.ready === true && readyJson.email?.ready === false, "prontidão: pagamento sim, e-mail aguardando");
+  check(readyJson.payment?.ready === true && readyJson.email?.ready === false && readyJson.shipping?.live === false, "prontidão: pagamento sim, frete e e-mail aguardando");
+  check(!("webhookSigned" in (readyJson.payment || {})), "prontidão pública não diz nada sobre o webhook");
   check(!JSON.stringify(readyJson).includes("TEST-visual"), "prontidão não expõe o token");
   const blocked = await req.post(`${DEMO}/api/store/checkout`, {
     data: { items: [{ productId: "x", quantity: 1 }], customer: { name: "Maria Oliveira", email: "m@gmail.com", document: "52998224725", phone: "11912345678" } },

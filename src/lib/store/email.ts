@@ -47,8 +47,8 @@ export async function sendStoreEmail(
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 300);
-      log("warn", "store.email.provider_error", { status: res.status, detail });
+      // Só o status: o corpo do erro do provedor pode repetir endereços de e-mail.
+      log("warn", "store.email.provider_error", { status: res.status });
       return { sent: false, reason: "provider_error", detail: `HTTP ${res.status}` };
     }
     const data = (await res.json().catch(() => ({}))) as { id?: string };

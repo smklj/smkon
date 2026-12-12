@@ -131,7 +131,10 @@ export function resolveDigitalSource(
   if (!product) return { kind: "missing" };
   const path = safeAssetPath(product.digital_asset_path);
   // O arquivo tem de estar no diretório da organização dona do produto (bucket por organização).
-  if (path && (!organizationId || path.startsWith(`${organizationId}/`))) return { kind: "file", path };
+  // Sem organização conhecida (organizationId === "") o arquivo não sai.
+  if (path && (organizationId === undefined || (organizationId !== "" && organizationId !== null && path.startsWith(`${organizationId}/`)))) {
+    return { kind: "file", path };
+  }
   const url = safeHttpsUrl(product.digital_external_url);
   if (url) return { kind: "link", url };
   const text = String(product.digital_instructions ?? "").trim();

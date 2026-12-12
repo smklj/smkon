@@ -249,6 +249,16 @@ export async function POST(request: NextRequest) {
       | undefined;
 
     let cleanAddress: ReturnType<typeof normalizeShippingAddress> | null = null;
+    // Sem transportadora configurada o frete seria a tabela de estimativa: serve para simular, não para cobrar (L4).
+    if (hasPhysical && !getCheckoutReadiness().shipping.live) {
+      return NextResponse.json(
+        {
+          error: "O frete da loja ainda está aguardando configuração, então produtos físicos não podem ser comprados agora. Nada foi cobrado.",
+          code: "shipping_not_configured",
+        },
+        { status: 503 },
+      );
+    }
     if (hasPhysical) {
       const addressValues: CheckoutFormValues = {
         ...formValues,
