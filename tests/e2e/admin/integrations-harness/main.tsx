@@ -7,11 +7,15 @@ import "../../../../src/app/globals.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { IntegrationCenter } from "@/components/admin/integrations/IntegrationCenter";
-import { StoreProviderStatus } from "@/components/admin/store/StoreProviderStatus";
+import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
+import type { IntegrationItem, WorkspaceIntegrations } from "@/lib/integrations/center";
 import { Toaster } from "@/components/ui/Toaster";
 import { PageHeader } from "@/components/ui/PageHeader";
-import data from "./data.json";
+import rawData from "./data.json";
 
+type Scenario = { items: IntegrationItem[]; workspace: WorkspaceIntegrations; store: StoreProviderStatusItem[] };
+// O JSON vem de integrationCenter() (gen-data.ts); o TypeScript só infere string nos campos de união.
+const data = rawData as unknown as { parcial: Scenario; vazio: Scenario };
 const scenario = new URLSearchParams(location.search).get("cenario") === "vazio" ? data.vazio : data.parcial;
 
 const realFetch = window.fetch.bind(window);
