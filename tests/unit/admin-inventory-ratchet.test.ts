@@ -54,7 +54,7 @@ function count(pattern: RegExp): { total: number; where: string[] } {
   return { total, where };
 }
 
-/** Linha de base medida em 05/12/2026 (Marco A0); baixada no A0.1 (06/12/2026). Só pode diminuir. */
+/** Linha de base medida em 05/12/2026 (Marco A0); baixada no A0.1 (06/12/2026) e no A1 (12/12/2026). Só pode diminuir. */
 const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
   {
     id: "alert-nativo",
@@ -78,7 +78,7 @@ const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
     id: "status-de-provedor-fixo",
     why: 'status "Ativo" escrito à mão para Mercado Pago/Melhor Envio, sem checar credencial (A1)',
     pattern: /Status dos Provedores Integrados/,
-    max: 1,
+    max: 0,
   },
   {
     id: "score-fabricado",

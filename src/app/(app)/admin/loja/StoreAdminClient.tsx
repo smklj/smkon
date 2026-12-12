@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
 import { OrderManageDialog } from "@/components/admin/store/OrderManageDialog";
+import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
 import { PAYMENT_STATUS_TONE, orderStatusLabel, paymentStatusLabel } from "@/lib/admin/order-status";
 import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder } from "@/lib/admin/store-orders";
 
@@ -31,10 +32,12 @@ interface StoreCouponRow {
 
 export function StoreAdminClient({
   initialSettings,
+  providerStatus = [],
 }: {
   workspaceId?: string;
   userRole?: string;
   initialSettings: StoreSettings;
+  providerStatus?: StoreProviderStatusItem[];
 }) {
   const [activeTab, setActiveTab] = useState<TabType>("produtos");
 
@@ -790,38 +793,7 @@ export function StoreAdminClient({
               </div>
             </div>
 
-            {/* Status das Integrações */}
-            <div style={{ marginTop: "12px", borderTop: "1px solid var(--line)", paddingTop: "16px" }}>
-              <h3 style={{ fontSize: "14px", fontWeight: "700", color: "#fff", marginBottom: "12px" }}>
-                Status dos Provedores Integrados
-              </h3>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                <div style={{ background: "var(--surface-2)", padding: "14px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong>Mercado Pago (PIX & Cartão)</strong>
-                    <span style={{ fontSize: "11px", color: "var(--ok)", background: "rgba(34, 197, 94, 0.15)", padding: "2px 8px", borderRadius: "4px" }}>
-                      Ativo
-                    </span>
-                  </div>
-                  <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: "4px" }}>
-                    Webhook URL: <code style={{ color: "var(--store-accent)" }}>/api/webhooks/mercadopago</code>
-                  </div>
-                </div>
-
-                <div style={{ background: "var(--surface-2)", padding: "14px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong>Melhor Envio (Cotação de Frete & Logística)</strong>
-                    <span style={{ fontSize: "11px", color: "var(--ok)", background: "rgba(34, 197, 94, 0.15)", padding: "2px 8px", borderRadius: "4px" }}>
-                      Ativo
-                    </span>
-                  </div>
-                  <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: "4px" }}>
-                    Cotação em tempo real para Correios (PAC/SEDEX) e transportadoras parceiras.
-                  </div>
-                </div>
-              </div>
-            </div>
+            <StoreProviderStatus items={providerStatus} />
 
             {settingsNotice && (
               <div style={{ color: "var(--ok)", fontSize: "13px" }}>{settingsNotice}</div>

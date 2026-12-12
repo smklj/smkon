@@ -1,0 +1,1013 @@
+{
+  "parcial": {
+    "items": [
+      {
+        "id": "supabase",
+        "category": "nucleo",
+        "title": "Supabase (banco e login)",
+        "purpose": "Login, catálogo da loja, Content Studio, aprovação e todo dado do workspace.",
+        "state": "connected",
+        "fields": [
+          {
+            "name": "NEXT_PUBLIC_SUPABASE_URL",
+            "kind": "build",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "https://xoyasrizivadxnpmzzno.supabase.co"
+          },
+          {
+            "name": "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+            "kind": "build",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "sb_publi…este"
+          }
+        ],
+        "notes": [],
+        "testId": "supabase_public"
+      },
+      {
+        "id": "supabase-service",
+        "category": "nucleo",
+        "title": "Chave de servidor do Supabase",
+        "purpose": "Webhooks de venda, integrações cifradas, limite de tentativas de login, agentes e ações aprovadas.",
+        "state": "connected",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          }
+        ],
+        "notes": [],
+        "testId": "supabase_service"
+      },
+      {
+        "id": "site-url",
+        "category": "nucleo",
+        "title": "Endereço público do site",
+        "purpose": "Links de confirmação de conta, convites, retorno do pagamento e URL do webhook.",
+        "state": "connected",
+        "fields": [
+          {
+            "name": "NEXT_PUBLIC_SITE_URL",
+            "kind": "build",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "https://smkon.smkonlj.workers.dev"
+          }
+        ],
+        "notes": []
+      },
+      {
+        "id": "store-signing",
+        "category": "nucleo",
+        "title": "Assinatura dos links de pedido",
+        "purpose": "Cookie que libera ao comprador a página do próprio pedido.",
+        "state": "connected",
+        "fields": [
+          {
+            "name": "STORE_TOKEN_ENCRYPTION_KEY",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Sem chave própria, a assinatura usa SUPABASE_SECRET_KEY: trocar essa chave invalida os links de pedido já enviados."
+        ]
+      },
+      {
+        "id": "mercado-pago",
+        "category": "pagamento",
+        "title": "Mercado Pago (Pix e cartão)",
+        "purpose": "Cobrança do checkout da loja e confirmação do pagamento por webhook.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "MERCADO_PAGO_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          },
+          {
+            "name": "MERCADO_PAGO_WEBHOOK_SECRET",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Token de teste (sandbox): nenhum pagamento real é cobrado.",
+          "Sem o segredo do webhook, toda notificação é recusada (401) e o pedido não muda para pago.",
+          "URL do webhook para cadastrar no Mercado Pago: /api/webhooks/mercadopago."
+        ],
+        "testId": "mercado_pago"
+      },
+      {
+        "id": "stripe",
+        "category": "pagamento",
+        "title": "Stripe",
+        "purpose": "Pagamento internacional.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "STRIPE_SECRET_KEY e STRIPE_WEBHOOK_SECRET estão no .env.example, mas nenhum código usa: definir as variáveis não liga nada."
+        ]
+      },
+      {
+        "id": "melhor-envio",
+        "category": "frete",
+        "title": "Melhor Envio",
+        "purpose": "Cotação real de Correios e transportadoras no carrinho e no checkout.",
+        "state": "connected",
+        "fields": [
+          {
+            "name": "MELHOR_ENVIO_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          }
+        ],
+        "notes": [
+          "A cotação usa sempre o ambiente de produção do Melhor Envio: MELHOR_ENVIO_SANDBOX não é lida pelo código, então token de sandbox falha."
+        ],
+        "testId": "melhor_envio"
+      },
+      {
+        "id": "gemini",
+        "category": "ia",
+        "title": "Gemini direto (Google AI Studio)",
+        "purpose": "Caminho recomendado na Cloudflare: modelos google/… chamados direto na conta Google.",
+        "state": "connected",
+        "fields": [
+          {
+            "name": "GEMINI_API_KEY",
+            "kind": "secret",
+            "required": false,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          }
+        ],
+        "notes": [],
+        "testId": "gemini"
+      },
+      {
+        "id": "openai-gateway",
+        "category": "ia",
+        "title": "Gateway OpenAI-compatível",
+        "purpose": "Modelos de outros provedores por uma API compatível com OpenAI, com chave própria.",
+        "state": "invalid",
+        "fields": [
+          {
+            "name": "AI_GATEWAY_API_KEY",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "AGENT_MODEL_AUTH",
+            "kind": "config",
+            "required": false,
+            "present": true,
+            "valid": false,
+            "display": "oidc"
+          }
+        ],
+        "notes": [
+          "AGENT_MODEL_AUTH=oidc dependia do token OIDC que só a Vercel injeta: indisponível na Cloudflare (ADR-005). Remova a variável e use GEMINI_API_KEY ou AI_GATEWAY_API_KEY."
+        ],
+        "testBlockedReason": "Modo OIDC indisponível na Cloudflare."
+      },
+      {
+        "id": "ai-model",
+        "category": "ia",
+        "title": "Modelo e teto de gasto",
+        "purpose": "Qual modelo a IA dos módulos e os agentes usam, e o teto mensal em USD.",
+        "state": "invalid",
+        "fields": [
+          {
+            "name": "AGENT_MODEL_AUTH",
+            "kind": "config",
+            "required": false,
+            "present": true,
+            "valid": false,
+            "display": "oidc"
+          }
+        ],
+        "notes": [
+          "Modelo: google/gemini-3.8-flash. Gemini direto na conta Google (GEMINI_API_KEY). AGENT_MODEL_AUTH=oidc dependia do token OIDC da Vercel e não existe na Cloudflare (ADR-005): remova a variável e use GEMINI_API_KEY ou AI_GATEWAY_API_KEY."
+        ]
+      },
+      {
+        "id": "agents-worker",
+        "category": "ia",
+        "title": "Worker dos agentes (Cron)",
+        "purpose": "Execução agendada dos agentes Planner → Executor → Verifier, sem publicar nada.",
+        "state": "off",
+        "fields": [],
+        "notes": [
+          "Desligado (AGENT_EXECUTOR_ENABLED diferente de true)."
+        ]
+      },
+      {
+        "id": "metricool",
+        "category": "redes",
+        "title": "Metricool",
+        "purpose": "Contas sociais do workspace e publicação aprovada em Instagram, Facebook, TikTok, YouTube, Pinterest, LinkedIn e Threads.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          },
+          {
+            "name": "INTEGRATION_TOKEN_ENCRYPTION_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          },
+          {
+            "name": "Token e blog do Metricool",
+            "kind": "workspace",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não salva"
+          }
+        ],
+        "notes": [
+          "Publicação só depois da aprovação da versão exata (content_hash)."
+        ],
+        "testBlockedReason": "Salve o token do Metricool antes de testar."
+      },
+      {
+        "id": "mercado-livre",
+        "category": "marketplaces",
+        "title": "Mercado Livre",
+        "purpose": "Pedidos da conta de vendedor no ledger de vendas próprias, somente leitura.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_CLIENT_ID",
+            "kind": "config",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_CLIENT_SECRET",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_REDIRECT_URI",
+            "kind": "config",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_TOKEN_ENCRYPTION_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "Conta de vendedor (OAuth)",
+            "kind": "workspace",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não salva"
+          }
+        ],
+        "notes": [
+          "Conecte a conta pelo botão de OAuth em Administração → Conexões do workspace.",
+          "Sem teste avulso: a conta é validada no OAuth e a cada sincronização, com renovação de token."
+        ]
+      },
+      {
+        "id": "hotmart",
+        "category": "marketplaces",
+        "title": "Hotmart",
+        "purpose": "Vendas de produtor e comissões de afiliado por webhook, com segredo próprio por conexão.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": true,
+            "valid": true,
+            "display": "•••••••• definida"
+          },
+          {
+            "name": "Conexão com segredo do webhook",
+            "kind": "workspace",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não salva"
+          }
+        ],
+        "notes": [
+          "Crie a conexão e cole o segredo gerado no painel da Hotmart (webhook /api/webhooks/hotmart).",
+          "Webhook só de entrada: não há chamada de saída para testar; o sinal de vida é o último evento recebido."
+        ]
+      },
+      {
+        "id": "kiwify",
+        "category": "marketplaces",
+        "title": "Kiwify",
+        "purpose": "Receptor de webhook de vendas.",
+        "state": "off",
+        "fields": [
+          {
+            "name": "KIWIFY_WEBHOOK_SECRET",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Ainda não grava vendas no ledger: fica desligado (KIWIFY_WEBHOOK_ENABLED) até a homologação."
+        ]
+      },
+      {
+        "id": "shopee-shein",
+        "category": "marketplaces",
+        "title": "Shopee e Shein (afiliados)",
+        "purpose": "Links de afiliado nos achados da loja.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "Sem API oficial integrada: o link de afiliado é informado à mão e nada é gerado pelo SMKON."
+        ]
+      },
+      {
+        "id": "studio-whisper",
+        "category": "studio",
+        "title": "Legenda automática (Whisper)",
+        "purpose": "Transcrição palavra a palavra no próprio navegador, sem custo e sem enviar o áudio.",
+        "state": "local",
+        "fields": [],
+        "notes": []
+      },
+      {
+        "id": "studio-ort-cdn",
+        "category": "studio",
+        "title": "Runtime ONNX (CDN própria)",
+        "purpose": "Origem do WASM do transcritor e da remoção de fundo (R2 com CORS).",
+        "state": "off",
+        "fields": [
+          {
+            "name": "NEXT_PUBLIC_ORT_CDN_URL",
+            "kind": "build",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Opcional: sem a variável, o navegador baixa o runtime do jsDelivr."
+        ]
+      },
+      {
+        "id": "studio-publish",
+        "category": "studio",
+        "title": "Publicação do Studio",
+        "purpose": "Peças aprovadas saem pela fila de publicação via Metricool.",
+        "state": "pending_credential",
+        "fields": [],
+        "notes": [
+          "Depende do conector Metricool acima."
+        ]
+      },
+      {
+        "id": "email",
+        "category": "email",
+        "title": "E-mail transacional",
+        "purpose": "Avisos de pedido, carrinho abandonado e alertas do painel.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "Não há provedor de e-mail no código. Confirmação de conta e convites saem pelo Supabase Auth (SMTP configurado no painel do Supabase)."
+        ]
+      },
+      {
+        "id": "analytics",
+        "category": "analytics",
+        "title": "Funil da loja",
+        "purpose": "Eventos view_item → add_to_cart → begin_checkout → purchase com UTMs.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "Os eventos chegam com o marco L5 da Loja (src/lib/analytics). Nenhum analytics de terceiro está ligado."
+        ]
+      },
+      {
+        "id": "log-drain",
+        "category": "observabilidade",
+        "title": "Destino externo de logs",
+        "purpose": "Cópia dos logs (já com campos sensíveis redigidos) para um endpoint HTTPS.",
+        "state": "off",
+        "fields": [
+          {
+            "name": "LOG_DRAIN_URL",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "LOG_DRAIN_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Opcional: sem a variável, os logs ficam no Workers Observability."
+        ],
+        "testBlockedReason": "Defina LOG_DRAIN_URL (https) antes de testar."
+      }
+    ],
+    "workspace": {
+      "readable": true,
+      "metricool": null,
+      "mercadoLivre": null,
+      "hotmart": []
+    },
+    "store": [
+      {
+        "id": "mercado-pago",
+        "title": "Mercado Pago (Pix e cartão)",
+        "label": "Pendente de credencial",
+        "tone": "warn",
+        "note": "Token de teste (sandbox): nenhum pagamento real é cobrado."
+      },
+      {
+        "id": "melhor-envio",
+        "title": "Melhor Envio",
+        "label": "Conectado",
+        "tone": "ok",
+        "note": "A cotação usa sempre o ambiente de produção do Melhor Envio: MELHOR_ENVIO_SANDBOX não é lida pelo código, então token de sandbox falha."
+      }
+    ]
+  },
+  "vazio": {
+    "items": [
+      {
+        "id": "supabase",
+        "category": "nucleo",
+        "title": "Supabase (banco e login)",
+        "purpose": "Login, catálogo da loja, Content Studio, aprovação e todo dado do workspace.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "NEXT_PUBLIC_SUPABASE_URL",
+            "kind": "build",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+            "kind": "build",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [],
+        "testBlockedReason": "Defina a URL e a chave publicável antes de testar."
+      },
+      {
+        "id": "supabase-service",
+        "category": "nucleo",
+        "title": "Chave de servidor do Supabase",
+        "purpose": "Webhooks de venda, integrações cifradas, limite de tentativas de login, agentes e ações aprovadas.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [],
+        "testBlockedReason": "Cadastre SUPABASE_SECRET_KEY antes de testar."
+      },
+      {
+        "id": "site-url",
+        "category": "nucleo",
+        "title": "Endereço público do site",
+        "purpose": "Links de confirmação de conta, convites, retorno do pagamento e URL do webhook.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "NEXT_PUBLIC_SITE_URL",
+            "kind": "build",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": []
+      },
+      {
+        "id": "store-signing",
+        "category": "nucleo",
+        "title": "Assinatura dos links de pedido",
+        "purpose": "Cookie que libera ao comprador a página do próprio pedido.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "STORE_TOKEN_ENCRYPTION_KEY",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Sem chave própria nem SUPABASE_SECRET_KEY, a assinatura usa uma chave temporária por instância: links de pedido param de valer."
+        ]
+      },
+      {
+        "id": "mercado-pago",
+        "category": "pagamento",
+        "title": "Mercado Pago (Pix e cartão)",
+        "purpose": "Cobrança do checkout da loja e confirmação do pagamento por webhook.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "MERCADO_PAGO_ACCESS_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_PAGO_WEBHOOK_SECRET",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Sem access token o checkout roda em modo simulação: o Pix exibido não é cobrado de verdade.",
+          "Sem o segredo do webhook, toda notificação é recusada (401) e o pedido não muda para pago.",
+          "URL do webhook para cadastrar no Mercado Pago: /api/webhooks/mercadopago."
+        ],
+        "testBlockedReason": "Cadastre um MERCADO_PAGO_ACCESS_TOKEN válido antes de testar."
+      },
+      {
+        "id": "stripe",
+        "category": "pagamento",
+        "title": "Stripe",
+        "purpose": "Pagamento internacional.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "STRIPE_SECRET_KEY e STRIPE_WEBHOOK_SECRET estão no .env.example, mas nenhum código usa: definir as variáveis não liga nada."
+        ]
+      },
+      {
+        "id": "melhor-envio",
+        "category": "frete",
+        "title": "Melhor Envio",
+        "purpose": "Cotação real de Correios e transportadoras no carrinho e no checkout.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "MELHOR_ENVIO_TOKEN",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Sem token a loja mostra uma tabela estimada própria, marcada como estimativa para o comprador.",
+          "A cotação usa sempre o ambiente de produção do Melhor Envio: MELHOR_ENVIO_SANDBOX não é lida pelo código, então token de sandbox falha."
+        ],
+        "testBlockedReason": "Cadastre MELHOR_ENVIO_TOKEN antes de testar."
+      },
+      {
+        "id": "gemini",
+        "category": "ia",
+        "title": "Gemini direto (Google AI Studio)",
+        "purpose": "Caminho recomendado na Cloudflare: modelos google/… chamados direto na conta Google.",
+        "state": "off",
+        "fields": [
+          {
+            "name": "GEMINI_API_KEY",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Opcional se houver gateway OpenAI-compatível; recomendado para modelos google/…"
+        ],
+        "testBlockedReason": "Cadastre GEMINI_API_KEY antes de testar."
+      },
+      {
+        "id": "openai-gateway",
+        "category": "ia",
+        "title": "Gateway OpenAI-compatível",
+        "purpose": "Modelos de outros provedores por uma API compatível com OpenAI, com chave própria.",
+        "state": "off",
+        "fields": [
+          {
+            "name": "AI_GATEWAY_API_KEY",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Opcional se houver GEMINI_API_KEY. Necessário para modelos que não são google/…"
+        ],
+        "testBlockedReason": "Cadastre AI_GATEWAY_API_KEY antes de testar."
+      },
+      {
+        "id": "ai-model",
+        "category": "ia",
+        "title": "Modelo e teto de gasto",
+        "purpose": "Qual modelo a IA dos módulos e os agentes usam, e o teto mensal em USD.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "AGENT_MODEL",
+            "kind": "config",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "AI_MONTHLY_BUDGET_USD",
+            "kind": "config",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "AI_GATEWAY_API_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": []
+      },
+      {
+        "id": "agents-worker",
+        "category": "ia",
+        "title": "Worker dos agentes (Cron)",
+        "purpose": "Execução agendada dos agentes Planner → Executor → Verifier, sem publicar nada.",
+        "state": "off",
+        "fields": [],
+        "notes": [
+          "Desligado (AGENT_EXECUTOR_ENABLED diferente de true)."
+        ]
+      },
+      {
+        "id": "metricool",
+        "category": "redes",
+        "title": "Metricool",
+        "purpose": "Contas sociais do workspace e publicação aprovada em Instagram, Facebook, TikTok, YouTube, Pinterest, LinkedIn e Threads.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "INTEGRATION_TOKEN_ENCRYPTION_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "Token e blog do Metricool",
+            "kind": "workspace",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não salva"
+          }
+        ],
+        "notes": [
+          "Publicação só depois da aprovação da versão exata (content_hash)."
+        ],
+        "testBlockedReason": "Configure a chave de servidor e a chave de cifragem."
+      },
+      {
+        "id": "mercado-livre",
+        "category": "marketplaces",
+        "title": "Mercado Livre",
+        "purpose": "Pedidos da conta de vendedor no ledger de vendas próprias, somente leitura.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_CLIENT_ID",
+            "kind": "config",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_CLIENT_SECRET",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_REDIRECT_URI",
+            "kind": "config",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "MERCADO_LIVRE_TOKEN_ENCRYPTION_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "Conta de vendedor (OAuth)",
+            "kind": "workspace",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não salva"
+          }
+        ],
+        "notes": [
+          "Conecte a conta pelo botão de OAuth em Administração → Conexões do workspace.",
+          "Sem teste avulso: a conta é validada no OAuth e a cada sincronização, com renovação de token."
+        ]
+      },
+      {
+        "id": "hotmart",
+        "category": "marketplaces",
+        "title": "Hotmart",
+        "purpose": "Vendas de produtor e comissões de afiliado por webhook, com segredo próprio por conexão.",
+        "state": "pending_credential",
+        "fields": [
+          {
+            "name": "SUPABASE_SECRET_KEY",
+            "kind": "secret",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "Conexão com segredo do webhook",
+            "kind": "workspace",
+            "required": true,
+            "present": false,
+            "valid": true,
+            "display": "não salva"
+          }
+        ],
+        "notes": [
+          "Crie a conexão e cole o segredo gerado no painel da Hotmart (webhook /api/webhooks/hotmart).",
+          "Webhook só de entrada: não há chamada de saída para testar; o sinal de vida é o último evento recebido."
+        ]
+      },
+      {
+        "id": "kiwify",
+        "category": "marketplaces",
+        "title": "Kiwify",
+        "purpose": "Receptor de webhook de vendas.",
+        "state": "off",
+        "fields": [
+          {
+            "name": "KIWIFY_WEBHOOK_SECRET",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Ainda não grava vendas no ledger: fica desligado (KIWIFY_WEBHOOK_ENABLED) até a homologação."
+        ]
+      },
+      {
+        "id": "shopee-shein",
+        "category": "marketplaces",
+        "title": "Shopee e Shein (afiliados)",
+        "purpose": "Links de afiliado nos achados da loja.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "Sem API oficial integrada: o link de afiliado é informado à mão e nada é gerado pelo SMKON."
+        ]
+      },
+      {
+        "id": "studio-whisper",
+        "category": "studio",
+        "title": "Legenda automática (Whisper)",
+        "purpose": "Transcrição palavra a palavra no próprio navegador, sem custo e sem enviar o áudio.",
+        "state": "local",
+        "fields": [],
+        "notes": []
+      },
+      {
+        "id": "studio-ort-cdn",
+        "category": "studio",
+        "title": "Runtime ONNX (CDN própria)",
+        "purpose": "Origem do WASM do transcritor e da remoção de fundo (R2 com CORS).",
+        "state": "off",
+        "fields": [
+          {
+            "name": "NEXT_PUBLIC_ORT_CDN_URL",
+            "kind": "build",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Opcional: sem a variável, o navegador baixa o runtime do jsDelivr."
+        ]
+      },
+      {
+        "id": "studio-publish",
+        "category": "studio",
+        "title": "Publicação do Studio",
+        "purpose": "Peças aprovadas saem pela fila de publicação via Metricool.",
+        "state": "pending_credential",
+        "fields": [],
+        "notes": [
+          "Depende do conector Metricool acima."
+        ]
+      },
+      {
+        "id": "email",
+        "category": "email",
+        "title": "E-mail transacional",
+        "purpose": "Avisos de pedido, carrinho abandonado e alertas do painel.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "Não há provedor de e-mail no código. Confirmação de conta e convites saem pelo Supabase Auth (SMTP configurado no painel do Supabase)."
+        ]
+      },
+      {
+        "id": "analytics",
+        "category": "analytics",
+        "title": "Funil da loja",
+        "purpose": "Eventos view_item → add_to_cart → begin_checkout → purchase com UTMs.",
+        "state": "not_implemented",
+        "fields": [],
+        "notes": [
+          "Os eventos chegam com o marco L5 da Loja (src/lib/analytics). Nenhum analytics de terceiro está ligado."
+        ]
+      },
+      {
+        "id": "log-drain",
+        "category": "observabilidade",
+        "title": "Destino externo de logs",
+        "purpose": "Cópia dos logs (já com campos sensíveis redigidos) para um endpoint HTTPS.",
+        "state": "off",
+        "fields": [
+          {
+            "name": "LOG_DRAIN_URL",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          },
+          {
+            "name": "LOG_DRAIN_TOKEN",
+            "kind": "secret",
+            "required": false,
+            "present": false,
+            "valid": true,
+            "display": "não definida"
+          }
+        ],
+        "notes": [
+          "Opcional: sem a variável, os logs ficam no Workers Observability."
+        ],
+        "testBlockedReason": "Defina LOG_DRAIN_URL (https) antes de testar."
+      }
+    ],
+    "workspace": {
+      "readable": false,
+      "metricool": null,
+      "mercadoLivre": null,
+      "hotmart": []
+    },
+    "store": [
+      {
+        "id": "mercado-pago",
+        "title": "Mercado Pago (Pix e cartão)",
+        "label": "Pendente de credencial",
+        "tone": "warn",
+        "note": "Sem access token o checkout roda em modo simulação: o Pix exibido não é cobrado de verdade."
+      },
+      {
+        "id": "melhor-envio",
+        "title": "Melhor Envio",
+        "label": "Pendente de credencial",
+        "tone": "warn",
+        "note": "Sem token a loja mostra uma tabela estimada própria, marcada como estimativa para o comprador."
+      }
+    ]
+  }
+}
