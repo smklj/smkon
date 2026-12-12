@@ -45,7 +45,18 @@ export function effectiveExpiry(delivery: Pick<DeliveryRecord, "created_at" | "e
   return deliveryExpiresAt(base);
 }
 
+/** Pedido cancelado/reembolsado no painel (muda só `status`) também encerra a entrega. */
+export function isOrderClosed(order: DeliveryOrderState): boolean {
+  return (
+    order.status === "cancelled" ||
+    order.status === "refunded" ||
+    order.payment_status === "refunded" ||
+    order.payment_status === "cancelled"
+  );
+}
+
 export function isOrderPaid(order: DeliveryOrderState): boolean {
+  if (isOrderClosed(order)) return false;
   if (order.payment_status === "refunded" || order.payment_status === "cancelled" || order.payment_status === "rejected") {
     return false;
   }
@@ -57,7 +68,7 @@ export function evaluateDownloadAccess(
   order: DeliveryOrderState,
   now: Date = new Date(),
 ): DownloadDecision {
-  if (order.payment_status === "refunded" || order.payment_status === "cancelled") {
+  if (isOrderClosed(order)) {
     return { ok: false, code: "refunded", status: 403, message: "Este pedido foi cancelado ou reembolsado; o acesso foi encerrado." };
   }
   if (!isOrderPaid(order)) {

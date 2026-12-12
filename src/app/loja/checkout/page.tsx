@@ -405,10 +405,10 @@ export default function LojaCheckoutPage() {
   const submitLabel = submitting
     ? "Criando pedido…"
     : paymentMethod === "pix"
-      ? `Gerar Pix de ${formatBRL(totalCents)}`
+      ? "Gerar Pix"
       : paymentMethod === "credit_card"
         ? "Continuar para o cartão"
-        : `Gerar boleto de ${formatBRL(totalCents)}`;
+        : "Gerar boleto";
   const submitDisabled = submitting || hasDemoItems || paymentBlocked || shippingBlocked;
 
   return (

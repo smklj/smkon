@@ -136,6 +136,7 @@ Decisões do L4 (12/12/2026, detalhes em `docs/LOJA_L4_CHECKOUT.md`):
 - CEP pelo servidor (`/api/store/cep/[cep]`): o ViaCEP direto no navegador estava bloqueado pela CSP em produção.
 - Uma regra de validação para tela e API (`src/lib/commerce/checkout-form.ts`), erro no blur, resumo + foco no primeiro campo inválido no envio.
 - E-mail transacional (Resend via `fetch`) opcional e desligado até o owner decidir (custo zero); o download não depende dele.
+- Pedido cancelado no painel (só `status`) não entrega nem manda e-mail, mesmo se pago depois; erro passageiro da RPC de confirmação responde 503 para o Mercado Pago reenviar (revisão do integrador). A RPC recusar aprovar pedido cancelado fica com o Painel (#156).
 - Link do e-mail: GET só mostra o botão; o POST conta o acesso (verificador de link não gasta os 10 acessos).
 - Desconto Pix no servidor ficou para o L4b (precisa mudar a RPC). Risco conhecido para o L9: acesso ao pedido (e agora aos downloads) por código + e-mail, sem código enviado por e-mail.
 

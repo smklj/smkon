@@ -140,7 +140,7 @@ for (const [tag, viewport] of [["1440", { width: 1440, height: 900 }], ["390", {
     await page.waitForTimeout(300);
     check(await page.locator(".chk-blocked").count() === 0, `${tag} com token não mostra o bloqueio`);
     check(!(await page.locator(".chk-submit").isDisabled()), `${tag} botão de pagar ligado`);
-    check(/Gerar Pix de R\$/.test(await page.locator(".chk-submit").innerText()), `${tag} botão diz a ação e o valor`);
+    check((await page.locator(".chk-submit").innerText()).trim() === "Gerar Pix", `${tag} botão diz a ação (o valor fica no total, que o servidor recalcula)`);
 
     // Erro só depois do blur, não enquanto digita.
     await page.fill("#chk-name", "Maria");

@@ -41,6 +41,12 @@ Branch `feature/store-l4-checkout`, empilhada no L3 (`feature/store-l3-carrinho`
 - `tests/e2e/store/store-l4-checkout-screens.mjs`: 86 verificações ok em 1440 e 390 px (CLS 0,000, zero erro de console/hidratação). Regressão `store-l3-cart-screens.mjs`: 86 ok.
 - Screenshots em `docs/loja/l4/`.
 
+## Correções da revisão do integrador (12/12/2026)
+- Pedido cancelado no painel (muda só `status`) e pago depois, ou cancelado depois de pago sem estorno: `isOrderClosed` nega o download (`status` ou `payment_status` em cancelado/reembolsado) e o webhook não gera entrega nem e-mail (loga `mp.webhook.approved_on_closed_order`). Teste com `{ status: "cancelled", payment_status: "approved" }`.
+- Webhook: erro passageiro da RPC `store_confirm_payment` responde 503 (o Mercado Pago reenvia) em vez de marcar pago por fora sem ledger e sem entrega. O caminho direto só vale quando a RPC não existe (`PGRST202`/`42883`).
+- Botão do checkout diz só a ação ("Gerar Pix"); o valor fica no total, que o servidor recalcula.
+- Fica com o Painel (#156): a RPC recusar aprovar pedido `cancelled` (registrar como pagamento a estornar).
+
 ## Riscos conhecidos (achados da revisão independente, não corrigidos aqui)
 - **Acesso ao pedido por "código + e-mail"** (`orders/[code]/verify`, anterior ao L4): quem souber os dois abre o pedido e, desde o L4, também os downloads. Correção certa é mandar um código por e-mail (depende do provedor) — entra no L9 (área do cliente).
 - Sem teste automatizado de `openDelivery` com banco (incremento otimista, devolução do acesso) nem do envio único no webhook; os scripts `tests/e2e/store/*-screens.mjs` são manuais (não rodam no CI).

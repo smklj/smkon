@@ -5,6 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/validator";
 import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
 import { createDeliveryToken, finalizeDigitalDeliveries, type DeliveryToken } from "@/lib/store/digital-delivery-service";
+import { isOrderClosed } from "@/lib/commerce/digital-delivery";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
   switch (status) {
@@ -139,7 +140,12 @@ export async function POST(request: NextRequest) {
     // Prepara tokens de entrega digital caso seja aprovado e haja produtos digitais
     // O token cru fica só em memória até o e-mail (L4); o banco recebe o hash.
     const deliveryTokens: DeliveryToken[] = [];
-    if (mappedStatus === "approved" && order.has_digital_items) {
+    // Pedido cancelado no painel e pago depois (Pix ainda válido): não gera entrega nem e-mail.
+    const orderClosed = isOrderClosed({ status: order.status, payment_status: order.payment_status });
+    if (orderClosed && mappedStatus === "approved") {
+      log("warn", "mp.webhook.approved_on_closed_order", { orderCode: externalReference, status: order.status });
+    }
+    if (mappedStatus === "approved" && order.has_digital_items && !orderClosed) {
       const { data: items } = await supabase
         .from("store_order_items")
         .select("id, fulfillment_mode")
@@ -178,7 +184,7 @@ export async function POST(request: NextRequest) {
 
       // Entrega digital (L4): validade + e-mail, só na primeira confirmação (a repetida é idempotente).
       const idempotent = Boolean((rpcResult as { idempotent?: boolean } | null)?.idempotent);
-      if (mappedStatus === "approved" && order.has_digital_items && !idempotent) {
+      if (mappedStatus === "approved" && order.has_digital_items && !idempotent && !orderClosed) {
         const delivery = await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
         log("info", "mp.webhook.digital_delivery", { orderCode: externalReference, emailStatus: delivery.emailStatus });
       }
@@ -187,6 +193,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, source: "rpc" });
     }
 
+    // Erro passageiro da RPC: responde 503 para o Mercado Pago reenviar, em vez de marcar pago por
+    // fora (sem ledger e sem entrega digital, que a confirmação repetida depois não criaria mais).
+    const rpcMissing = rpcError?.code === "PGRST202" || rpcError?.code === "42883";
+    if (!rpcMissing) {
+      log("error", "mp.webhook.rpc_failed", { error: rpcError?.message, code: rpcError?.code, orderCode: externalReference });
+      return NextResponse.json({ error: "Confirmação indisponível; tente de novo." }, { status: 503 });
+    }
     log("warn", "mp.webhook.rpc_fallback", { error: rpcError?.message, orderCode: externalReference });
 
     // Fallback de confirmação direta usando colunas canônicas de store_orders
@@ -217,7 +230,7 @@ export async function POST(request: NextRequest) {
       } as any);
 
       // Sem a RPC, as entregas digitais são gravadas aqui mesmo (mesmos hashes, mesmo limite).
-      if (order.has_digital_items && deliveryTokens.length > 0) {
+      if (order.has_digital_items && deliveryTokens.length > 0 && !orderClosed) {
         const { data: digitalItems } = await supabase
           .from("store_order_items")
           .select("id, product_id")

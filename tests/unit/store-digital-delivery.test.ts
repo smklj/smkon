@@ -45,6 +45,10 @@ test("sem pagamento aprovado não baixa, mesmo com status do pedido 'paid'", () 
 test("reembolso, revogação, prazo e limite bloqueiam com o motivo certo", () => {
   const refunded = evaluateDownloadAccess(delivery(), { status: "paid", payment_status: "refunded" }, NOW);
   assert.equal(!refunded.ok && refunded.code, "refunded");
+  const cancelledInPanel = evaluateDownloadAccess(delivery(), { status: "cancelled", payment_status: "approved" }, NOW);
+  assert.equal(!cancelledInPanel.ok && cancelledInPanel.code, "refunded", "pedido cancelado no painel e pago depois não entrega");
+  const refundedStatus = evaluateDownloadAccess(delivery(), { status: "refunded", payment_status: "approved" }, NOW);
+  assert.equal(refundedStatus.ok, false);
   const revoked = evaluateDownloadAccess(delivery({ revoked_at: "2026-12-11T00:00:00Z" }), paid, NOW);
   assert.equal(!revoked.ok && revoked.code, "revoked");
   const expired = evaluateDownloadAccess(delivery({ expires_at: "2026-12-12T12:00:00Z" }), paid, NOW);
