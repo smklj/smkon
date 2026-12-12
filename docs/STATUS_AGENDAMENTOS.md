@@ -2,29 +2,32 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 06/12/2026 20:10 BRT — Integrador (rodada das 19:57).
+Última atualização: 12/12/2026 08:10 BRT — Integrador (rodada das 07:57).
 
 ---
 
 ## Integrador — fila de merge e saúde da `main`
 Atualizado a cada rodada do Agendamento 4. Nunca faz merge; a ordem abaixo é sugestão para o owner.
 
-**Saúde da `main` (`5da16ef`, 06/12/2026):** CI ✅ · Database migrations ✅ · Cloudflare Deploy ✅ (mas **pula o deploy**: `CLOUDFLARE_API_TOKEN` ausente) · **Playwright · Build local ❌** desde 04/12/2026.
-- Causa raiz do Playwright: o Supabase de **staging `xoyasrizivadxnpmzzno` está `INACTIVE` (pausado)**. Conferido pela API do Supabase em 06/12 às 17:10 UTC e de novo às 23:00 UTC (continua pausado). O login mapeava qualquer erro do Auth para "E-mail ou senha inválidos.", o que fez parecer senha errada da conta QA. PR **#153** (`fix/integracao-login-auth-indisponivel`) separa "serviço indisponível" de credencial inválida e deixa o `auth.setup.mjs` com mensagem acionável. O job só fica verde depois que o owner **reativar o staging** (PENDÊNCIAS).
-- Consequência para as frentes: enquanto o staging estiver pausado, nenhuma rodada valida tela logada no E2E e nenhuma migration pode ir para staging. Não é motivo para bloquear PR de frente; o integrador avalia pelos outros checks.
+**Saúde da `main` (`5da16ef`, sem commits novos desde 06/12/2026):** CI ✅ · Database migrations ✅ · Cloudflare Deploy ✅ mas **pula o deploy** (`CLOUDFLARE_API_TOKEN` ausente; run 47666550328 imprimiu "pulando deploy automático") · **Playwright · Build local ❌** desde 04/12/2026 · statuses "Vercel – smkon/smkonlj" ❌ "Account is blocked." (integração Git antiga, desligar na Vercel).
+- Causa raiz do Playwright: Supabase de **staging `xoyasrizivadxnpmzzno` continua `INACTIVE` (pausado)** — conferido pela API do Supabase em 12/12/2026 ~11:05 UTC. Só o owner resolve (Restore project). O PR #153 deixa a mensagem do login/E2E acionável.
 
-**Fila sugerida de merge:**
+**Fila sugerida de merge (12/12/2026, rodada das 07:57):**
 | # | PR | Frente | Veredito | Depende de |
 |---|---|---|---|---|
-| 1 | #155 `feature/store-l2-listagem` (Loja L2: card, listagem, filtros) | Loja | ✅ Pode entrar (revisão de `e0dca1d`; typecheck, lint, 776 testes, build, build:vinext e check:worker 0,93 MB verdes) | — (base `main`, sem migration) |
-| 2 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar. O Playwright só fica verde quando o staging for reativado | — |
-| 3 | PR deste status (`chore/integrador-status`) | Integrador | docs | — |
+| 1 | #155 `feature/store-l2-listagem` (Loja L2) | Loja | ✅ Pode entrar (revisão de `e0dca1d`, 06/12; head não mudou) | — |
+| 2 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar (Playwright só fica verde com staging ativo) | — |
+| 3 | #154 este status (`chore/integrador-status`) | Integrador | docs | — |
+| 4 | #157 Dependabot `next` 16.4.6 → 16.5.0 | deps | CI verde; minor do Next — merge isolado, depois `build:vinext` + `check:worker` na `main` | — |
+| 5 | #158 Dependabot `@supabase/supabase-js` 2.119.2 → 2.120.0 | deps | CI verde (patch/minor) | — |
+| — | #159 `feature/store-l3-carrinho` (Loja L3, base #155) | Loja | ❌ Não entra (`73c050f`): conferência da sacola apaga item recém-adicionado (`cart-context.tsx:249/276`) e falha de variações remove linhas (`repository.ts` `getCartCatalog`). Checks locais verdes (793 testes, 0,93 MB) | #155 |
+| — | #156 `feature/admin-a01-integridade-pedidos` (Painel A0.1) | Painel | ❌ Não entra (`51cdefe`): cancelamento devolve estoque, mas `store_confirm_payment` aprova pedido cancelado (venda acima do estoque, receita e entrega digital). Checks locais verdes (765 testes) | — (migration nova só em arquivo) |
 
-PRs de frente abertos: só o **#155** (Loja). Studio e Painel não têm PR aberto: S0, M1, M2, M2.2 e A0 já estão na `main`.
+Coerência entre frentes (12/12): #156 não toca `src/lib/store/*`; #155/#159 não têm migration; único conflito previsto entre eles é texto em `STATUS_AGENDAMENTOS.md`/`PENDENCIAS_MANUAIS.md`. `src/lib/analytics` intocado. #156 remove a policy de UPDATE de `store_orders` (tabela da Loja) — retrocompatível, registrar aceite da Loja.
 
-**PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6, drafts parados desde 01/12), #135 (auditoria), #131, #126, #113. Sugestão: o owner decidir fechar ou retomar; o integrador não mexe.
+**PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6), #135, #131, #126, #113. Sugestão: o owner fechar ou retomar.
 
-**Saúde dos agendamentos (06/12, 23:00 UTC):** nenhum PR duplicado. A cadência foi mudada em 06/12 às 17:09 UTC: as frentes rodam a cada 3 h e o Integrador às 01:57, 07:57, 13:57 e 19:57. Mesmo assim, **a última rodada do Studio (18:07 BRT) e a do Painel (17:47 BRT) falharam por limite de uso** (`USAGE_LIMIT_REACHED`, cerca de 12 s depois de começar). A Loja (19:27 BRT) rodou normalmente e entregou o L2. Últimos commits: Studio às 09:55 BRT (M2.2) e Painel em 05/12 às 19:01 BRT (A0). Se as próximas rodadas do Studio e do Painel falharem de novo, a recomendação é intercalar as frentes, para que não rodem no mesmo bloco de 3 h, ou pausar uma delas até o limite renovar. A decisão é do owner.
+**Saúde dos agendamentos (12/12, 11:00 UTC): limite de uso está travando as frentes.** De 07/12 a 12/12 quase nada rodou: últimos PRs — Painel #156 (07/12 00:03 UTC), Loja #159 (12/12 10:50 UTC, única rodada bem-sucedida hoje). Hoje: Painel 08:47 UTC e Studio 09:09 UTC **falharam com `USAGE_LIMIT_REACHED`** (~11 s após iniciar). Studio sem PR desde 06/12 (M2.3 não começou). Nenhum PR duplicado. Recomendação ao owner: reduzir a cadência (ex.: cada frente 1×/6 h intercaladas, ou pausar o Studio até as revisões de #156/#159 serem corrigidas), mantendo o Integrador.
 
 ---
 
