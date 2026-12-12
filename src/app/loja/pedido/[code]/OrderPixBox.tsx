@@ -18,14 +18,12 @@ export function OrderPixBox({
   qrCodeCopy,
   qrCodeBase64,
   ticketUrl,
-  isSimulation = false,
 }: {
   orderCode: string;
   totalAmountCents: number;
   qrCodeCopy: string;
   qrCodeBase64?: string;
   ticketUrl?: string;
-  isSimulation?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -183,20 +181,6 @@ export function OrderPixBox({
             )}
           </div>
 
-          {isSimulation && (
-            <p
-              style={{
-                margin: "0.75rem 0 0",
-                padding: "0.55rem 0.75rem",
-                borderRadius: "8px",
-                background: "rgba(184, 134, 11, 0.1)",
-                color: "#7c5806",
-                fontSize: "0.76rem",
-              }}
-            >
-              Modo de demonstração sem chave ativa do Mercado Pago no ambiente: o QR acima é ilustrativo para validação do fluxo.
-            </p>
-          )}
         </div>
       </div>
     </div>

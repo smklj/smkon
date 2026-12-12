@@ -15,12 +15,14 @@ import type {
   StoreSocialLinks,
   StoreDigitalDeliveryType,
   StoreProductReviews,
+  StoreDigitalDeliveryView,
 } from "./types";
 import { hasVariants, type ProductVariant } from "@/lib/commerce/variants";
 import { summarizeReviews } from "@/lib/commerce/reviews";
 import { sanitizeSearchTerm } from "@/lib/commerce/catalog-filters";
 import { summarizeVariants, type VariantSummary } from "@/lib/commerce/product-card";
 import { couponDiscountCents, rankCrossSell } from "@/lib/commerce/cart";
+import { DIGITAL_DELIVERY_MAX_DOWNLOADS, effectiveExpiry, evaluateDownloadAccess } from "@/lib/commerce/digital-delivery";
 
 export type ListStoreProductsOptions = {
   organizationId?: string;
@@ -936,21 +938,35 @@ export async function getStoreOrderByCode(
       }),
       digital_deliveries: deliveries.map((d) => {
         const matchedItem = itemsRows.find((i) => String(i.id) === String(d.order_item_id));
+        const record = {
+          created_at: String(d.created_at || orderRow.created_at),
+          expires_at: d.expires_at ? String(d.expires_at) : null,
+          revoked_at: d.revoked_at ? String(d.revoked_at) : null,
+          download_count: Number(d.download_count ?? 0),
+          max_downloads: Number(d.max_downloads ?? DIGITAL_DELIVERY_MAX_DOWNLOADS),
+        };
+        const decision = evaluateDownloadAccess(record, { status: orderStatus, payment_status: paymentStatus });
+        const state: StoreDigitalDeliveryView["state"] = decision.ok
+          ? "available"
+          : decision.code === "expired"
+            ? "expired"
+            : decision.code === "limit_reached"
+              ? "limit_reached"
+              : "revoked";
+        const name = matchedItem
+          ? matchedItem.variant_label
+            ? `${String(matchedItem.product_name)} (${String(matchedItem.variant_label)})`
+            : String(matchedItem.product_name)
+          : "Produto digital";
         return {
           id: String(d.id),
           product_id: String(d.product_id),
-          product_name: d.product_name
-            ? String(d.product_name)
-            : matchedItem
-              ? String(matchedItem.product_name)
-              : "Produto Digital",
-          delivery_type: (d.delivery_type || "file_download") as NonNullable<StoreOrderView["digital_deliveries"]>[number]["delivery_type"],
-          access_token: String(d.access_token || d.delivery_token_hash || d.id),
-          download_count: Number(d.download_count ?? 0),
-          max_downloads: Number(d.max_downloads ?? 10),
-          expires_at: String(d.expires_at || ""),
-          external_url: d.external_url ? String(d.external_url) : null,
-          instructions: d.instructions ? String(d.instructions) : null,
+          product_name: name,
+          download_url: `/api/store/orders/${encodeURIComponent(String(orderRow.order_code))}/downloads/${String(d.id)}`,
+          download_count: record.download_count,
+          max_downloads: record.max_downloads,
+          expires_at: effectiveExpiry(record),
+          state,
         };
       }),
       shipment_events: eventsRows.map((e) => ({

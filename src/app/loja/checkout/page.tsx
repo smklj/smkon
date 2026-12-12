@@ -1,203 +1,301 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { cartLineKey, useCart, useCartReady } from "@/lib/store/cart-context";
 import type { ShippingOption, StorePaymentMethod } from "@/lib/store/types";
+import { maskCep, maskCpf, maskPhoneBr } from "@/lib/store/format";
+import { physicalSignature } from "@/lib/commerce/cart";
+import { formatBRL, interestFreeOffer } from "@/lib/commerce/pricing";
+import { formatDeliveryDays } from "@/lib/commerce/shipping";
 import {
-  formatMoney,
-  maskCep,
-  maskCpf,
-  maskPhoneBr,
-} from "@/lib/store/format";
-import { CheckoutStepper } from "@/components/store/CheckoutStepper";
-import { interestFreeOffer } from "@/lib/commerce/pricing";
+  BRAZIL_UFS,
+  firstInvalidField,
+  parseCepApiResponse,
+  suggestEmailDomain,
+  validateCheckoutField,
+  validateCheckoutForm,
+  type CheckoutErrors,
+  type CheckoutField as FieldName,
+  type CheckoutFormValues,
+} from "@/lib/commerce/checkout-form";
+import type { CheckoutReadiness } from "@/lib/store/checkout-readiness";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
+import { CheckoutStepper } from "@/components/store/CheckoutStepper";
+import { CheckoutField } from "@/components/store/CheckoutField";
 import { CouponBox } from "@/components/store/CouponBox";
-import {
-  IconBag,
-  IconBarcode,
-  IconCheck,
-  IconChevronRight,
-  IconClock,
-  IconCreditCard,
-  IconLock,
-  IconPackage,
-  IconQrCode,
-  IconShield,
-  IconTruck,
-  IconZap,
-} from "@/components/store/StoreIcons";
+import { CartTotalsList } from "@/components/store/CartParts";
+
+const LAST_CEP_STORAGE_KEY = "smkon_last_cep";
+
+const FIELD_IDS: Record<FieldName, string> = {
+  name: "chk-name",
+  email: "chk-email",
+  document: "chk-cpf",
+  phone: "chk-phone",
+  postalCode: "chk-cep",
+  street: "chk-street",
+  number: "chk-number",
+  neighborhood: "chk-neighborhood",
+  city: "chk-city",
+  state: "chk-state",
+  shipping: "chk-shipping",
+};
+
+const FIELD_LABELS: Record<FieldName, string> = {
+  name: "Nome completo",
+  email: "E-mail",
+  document: "CPF",
+  phone: "Celular",
+  postalCode: "CEP",
+  street: "Rua",
+  number: "Número",
+  neighborhood: "Bairro",
+  city: "Cidade",
+  state: "UF",
+  shipping: "Entrega",
+};
+
+const EMPTY_VALUES: CheckoutFormValues = {
+  name: "",
+  email: "",
+  document: "",
+  phone: "",
+  postalCode: "",
+  street: "",
+  number: "",
+  complement: "",
+  neighborhood: "",
+  city: "",
+  state: "",
+};
+
+type Quotes = { signature: string; options: ShippingOption[]; notice: string | null };
+type SubmitError = { message: string; code?: string; validation?: boolean };
 
 export default function LojaCheckoutPage() {
   const router = useRouter();
+  const cartReady = useCartReady();
   const {
     items,
     coupon,
+    setCoupon,
     shippingOption,
     setShippingOption,
-    subtotalCents,
-    discountCents,
-    shippingCents,
     totalCents,
+    itemCount,
+    hasPhysical,
+    hasDigital,
     clearCart,
     couponMissingCents,
+    refreshCart,
   } = useCart();
-  const cartReady = useCartReady();
-
-  const hasPhysical = items.some((i) => i.fulfillmentMode === "internal_physical");
-  const hasDigital = items.some((i) => i.fulfillmentMode === "internal_digital");
+  const terms = usePaymentTerms();
+  const interestFree = interestFreeOffer(totalCents, terms);
   const hasDemoItems = items.some((i) => i.productId.startsWith("demo-"));
 
-  // Dados do comprador
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [document, setDocument] = useState("");
-  const [phone, setPhone] = useState("");
+  const [values, setValues] = useState<CheckoutFormValues>(EMPTY_VALUES);
+  const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
+  const [serverErrors, setServerErrors] = useState<CheckoutErrors>({});
+  const [showSummary, setShowSummary] = useState(false);
 
-  // Endereço de entrega
-  const [postalCode, setPostalCode] = useState("");
-  const [street, setStreet] = useState("");
-  const [number, setNumber] = useState("");
-  const [complement, setComplement] = useState("");
-  const [neighborhood, setNeighborhood] = useState("");
-  const [city, setCity] = useState("");
-  const [stateUf, setStateUf] = useState("");
-  const [cepLoading, setCepLoading] = useState(false);
-  const [cepNotice, setCepNotice] = useState<string | null>(null);
-
-  // Cotações de frete
-  const [shippingQuotes, setShippingQuotes] = useState<ShippingOption[]>([]);
-  const [shippingNotice, setShippingNotice] = useState<string | null>(null);
+  const [cepState, setCepState] = useState<"idle" | "loading" | "found" | "not_found" | "offline">("idle");
+  const [quotes, setQuotes] = useState<Quotes | null>(null);
   const [quotesLoading, setQuotesLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
 
-  // Pagamento
   const [paymentMethod, setPaymentMethod] = useState<StorePaymentMethod>("pix");
-  const [paymentStepActive, setPaymentStepActive] = useState(false);
+  const [readiness, setReadiness] = useState<CheckoutReadiness | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<SubmitError | null>(null);
 
-  // Parcelas: só o "sem juros" que a loja configurou; o resto quem mostra é o Mercado Pago (P0-3).
-  const paymentTerms = usePaymentTerms();
-  const interestFree = interestFreeOffer(totalCents, paymentTerms);
+  const numberRef = useRef<HTMLInputElement>(null);
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
-  const fetchShippingAndAddress = useCallback(
+  const signature = physicalSignature(items);
+  const currentQuotes = quotes && quotes.signature === signature ? quotes : null;
+  const ctx = { hasPhysical, hasShippingOption: Boolean(shippingOption) };
+
+  // Conferência da sacola com o catálogo ao abrir (preço e estoque de agora).
+  useEffect(() => {
+    if (cartReady) refreshCart();
+  }, [cartReady, refreshCart]);
+
+  // O que este ambiente consegue cobrar de verdade.
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/store/checkout", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: CheckoutReadiness | null) => {
+        if (alive && data && typeof data === "object" && "payment" in data) setReadiness(data);
+      })
+      .catch(() => {
+        // Sem resposta: o servidor confere de novo no envio.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const errorFor = (field: FieldName): string | null => {
+    if (serverErrors[field]) return serverErrors[field] ?? null;
+    if (!touched[field]) return null;
+    return validateCheckoutField(field, values, ctx);
+  };
+
+  const setField = (field: keyof CheckoutFormValues, value: string) => {
+    setValues((prev) => ({ ...prev, [field]: value }));
+    if (serverErrors[field as FieldName]) {
+      setServerErrors((prev) => {
+        const next = { ...prev };
+        delete next[field as FieldName];
+        return next;
+      });
+    }
+  };
+  const touch = (field: FieldName) => setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+
+  const shippingOptionRef = useRef(shippingOption);
+  useEffect(() => {
+    shippingOptionRef.current = shippingOption;
+  }, [shippingOption]);
+
+  const runQuote = useCallback(
+    async (cleanCep: string) => {
+      const current = itemsRef.current;
+      if (!current.some((i) => i.fulfillmentMode === "internal_physical")) return;
+      const forSignature = physicalSignature(current);
+      setQuotesLoading(true);
+      setQuoteError(null);
+      try {
+        const res = await fetch("/api/store/shipping/calculate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            destinationPostalCode: cleanCep,
+            subtotalCents: current.reduce((acc, i) => acc + i.priceCents * i.quantity, 0),
+            items: current.map((i) => ({
+              productId: i.productId,
+              quantity: i.quantity,
+              priceCents: i.priceCents,
+              weightGrams: i.weightGrams,
+              dimensions: i.dimensions,
+              fulfillmentMode: i.fulfillmentMode,
+            })),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setQuoteError(data.error || "Não conseguimos calcular o frete para esse CEP.");
+          return;
+        }
+        const options = (Array.isArray(data.options) ? data.options : []) as ShippingOption[];
+        setQuotes({ signature: forSignature, options, notice: typeof data.notice === "string" ? data.notice : null });
+        if (options.length === 0) {
+          setQuoteError("Nenhuma opção de entrega para esse CEP.");
+          setShippingOption(null);
+          return;
+        }
+        setShippingOption(prevPick(options, shippingOptionRef.current) ?? options[0]);
+      } catch {
+        setQuoteError("Sem conexão com o serviço de frete. Tente de novo.");
+      } finally {
+        setQuotesLoading(false);
+      }
+    },
+    [setShippingOption],
+  );
+
+  const lookupCep = useCallback(
     async (rawCep: string) => {
       const cleanCep = rawCep.replace(/\D/g, "");
       if (cleanCep.length !== 8) return;
-
       try {
-        window.localStorage.setItem("smkon_last_cep", cleanCep);
+        window.localStorage.setItem(LAST_CEP_STORAGE_KEY, cleanCep);
       } catch {
-        // Ignora falha de storage
+        // Sem storage o CEP só não fica lembrado.
       }
-
-      setCepLoading(true);
-      setCepNotice(null);
+      setCepState("loading");
+      void runQuote(cleanCep);
       try {
-        const res = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`);
-        const data = await res.json();
-        if (!data.erro) {
-          setStreet(data.logradouro || "");
-          setNeighborhood(data.bairro || "");
-          setCity(data.localidade || "");
-          setStateUf(data.uf || "");
-        } else {
-          setCepNotice("CEP não localizado automaticamente. Preencha o endereço abaixo.");
+        // Pela nossa API: a CSP da loja não libera o ViaCEP no navegador.
+        const res = await fetch(`/api/store/cep/${cleanCep}`);
+        if (res.status === 404 || res.status === 400) {
+          setCepState("not_found");
+          return;
         }
+        const parsed = parseCepApiResponse(res.ok ? await res.json().catch(() => null) : null);
+        if (!parsed) {
+          setCepState("offline");
+          return;
+        }
+        setValues((prev) => ({
+          ...prev,
+          street: parsed.street || prev.street,
+          neighborhood: parsed.neighborhood || prev.neighborhood,
+          city: parsed.city,
+          state: parsed.state,
+        }));
+        setCepState("found");
+        // Endereço preenchido: o próximo passo é o número.
+        window.setTimeout(() => numberRef.current?.focus(), 0);
       } catch {
-        setCepNotice("Não foi possível consultar o CEP automaticamente.");
-      } finally {
-        setCepLoading(false);
-      }
-
-      if (hasPhysical && items.length > 0) {
-        setQuotesLoading(true);
-        try {
-          const sRes = await fetch("/api/store/shipping/calculate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              destinationPostalCode: cleanCep,
-              subtotalCents,
-              items: items.map((i) => ({
-                productId: i.productId,
-                quantity: i.quantity,
-                priceCents: i.priceCents,
-                weightGrams: i.weightGrams,
-                dimensions: i.dimensions,
-                fulfillmentMode: i.fulfillmentMode,
-              })),
-            }),
-          });
-          const sData = await sRes.json();
-          if (sData.options && sData.options.length > 0) {
-            setShippingQuotes(sData.options);
-            setShippingNotice(typeof sData.notice === "string" ? sData.notice : null);
-            const stillExists = shippingOption
-              ? sData.options.find((o: ShippingOption) => o.serviceId === shippingOption.serviceId)
-              : null;
-            setShippingOption(stillExists || sData.options[0]);
-          }
-        } catch {
-          // Mantém eventual cotação pré-selecionada no carrinho
-        } finally {
-          setQuotesLoading(false);
-        }
+        setCepState("offline");
       }
     },
-    [hasPhysical, items, subtotalCents, shippingOption, setShippingOption],
+    [runQuote],
   );
 
+  // CEP lembrado do aparelho (o mesmo da sacola).
   useEffect(() => {
-    if (!hasPhysical) return;
+    if (!cartReady || !hasPhysical) return;
     const t = window.setTimeout(() => {
       try {
-        const saved = window.localStorage.getItem("smkon_last_cep");
+        const saved = window.localStorage.getItem(LAST_CEP_STORAGE_KEY);
         if (saved && saved.replace(/\D/g, "").length === 8) {
-          const masked = maskCep(saved);
-          setPostalCode(masked);
-          void fetchShippingAndAddress(saved);
+          setValues((prev) => (prev.postalCode ? prev : { ...prev, postalCode: maskCep(saved) }));
+          void lookupCep(saved);
         }
       } catch {
         // Ignora erro de leitura
       }
     }, 0);
     return () => window.clearTimeout(t);
+    // Só na abertura: depois, quem manda é o campo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasPhysical]);
+  }, [cartReady, hasPhysical]);
 
-  const handleCheckoutSubmit = async (e: React.FormEvent) => {
+  // Pacote mudou depois da cotação: recalcula com o mesmo CEP.
+  const hadQuotes = quotes !== null;
+  useEffect(() => {
+    if (!hadQuotes || !hasPhysical || quotes?.signature === signature) return;
+    const clean = String(values.postalCode ?? "").replace(/\D/g, "");
+    if (clean.length !== 8) return;
+    const t = window.setTimeout(() => void runQuote(clean), 600);
+    return () => window.clearTimeout(t);
+  }, [signature, hadQuotes, hasPhysical, quotes?.signature, values.postalCode, runQuote]);
+
+  const paymentBlocked = readiness !== null && !readiness.payment.ready;
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
 
-    if (hasDemoItems) {
-      setSubmitError(
-        "Há itens de vitrine demonstrativa na sacola. Remova-os e adicione produtos cadastrados para concluir uma compra real.",
-      );
+    const errors = validateCheckoutForm(values, ctx);
+    const first = firstInvalidField(errors);
+    if (first) {
+      setTouched(Object.fromEntries(Object.keys(errors).map((k) => [k, true])));
+      setSubmitError({ message: errorSummary(errors), validation: true });
+      document.getElementById(FIELD_IDS[first])?.focus();
       return;
     }
-
-    const cleanCpf = document.replace(/\D/g, "");
-    const cleanPhone = phone.replace(/\D/g, "");
-    const cleanCep = postalCode.replace(/\D/g, "");
-
-    if (!name.trim() || !email.trim() || cleanCpf.length !== 11 || cleanPhone.length < 10) {
-      setSubmitError("Preencha nome completo, e-mail, CPF com 11 dígitos e WhatsApp com DDD.");
-      return;
-    }
-
-    if (hasPhysical) {
-      if (cleanCep.length !== 8 || !street.trim() || !number.trim() || !city.trim() || !stateUf.trim()) {
-        setSubmitError("Preencha o endereço completo de entrega (CEP, rua, número, cidade e UF).");
-        return;
-      }
-      if (!shippingOption) {
-        setSubmitError("Selecione uma modalidade de entrega para prosseguir.");
-        return;
-      }
-    }
+    if (hasDemoItems || paymentBlocked) return;
 
     setSubmitting(true);
     try {
@@ -206,21 +304,16 @@ export default function LojaCheckoutPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           items: items.map((i) => ({ productId: i.productId, variantId: i.variantId ?? null, quantity: i.quantity })),
-          customer: {
-            name: name.trim(),
-            email: email.trim().toLowerCase(),
-            document: cleanCpf,
-            phone: cleanPhone,
-          },
+          customer: { name: values.name, email: values.email, document: values.document, phone: values.phone },
           shippingAddress: hasPhysical
             ? {
-                postalCode: cleanCep,
-                street: street.trim(),
-                number: number.trim(),
-                complement: complement.trim() || undefined,
-                neighborhood: neighborhood.trim() || "Centro",
-                city: city.trim(),
-                state: stateUf.trim().toUpperCase(),
+                postalCode: values.postalCode,
+                street: values.street,
+                number: values.number,
+                complement: values.complement,
+                neighborhood: values.neighborhood,
+                city: values.city,
+                state: values.state,
               }
             : undefined,
           shippingOption: hasPhysical ? shippingOption : undefined,
@@ -229,39 +322,51 @@ export default function LojaCheckoutPage() {
           paymentMethod,
         }),
       });
-
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setSubmitError(data.error || "Não foi possível processar seu pedido.");
+        if (data.fieldErrors && typeof data.fieldErrors === "object") {
+          const fe = data.fieldErrors as CheckoutErrors;
+          setServerErrors(fe);
+          const firstServer = firstInvalidField(fe);
+          if (firstServer) document.getElementById(FIELD_IDS[firstServer])?.focus();
+        }
+        if (data.code === "payment_not_configured") {
+          setReadiness((prev) => (prev ? { ...prev, payment: { ...prev.payment, ready: false } } : prev));
+        }
+        if (data.code === "insufficient_stock" || data.code === "variant_unavailable" || data.code === "item_not_found") {
+          refreshCart(true);
+        }
+        setSubmitError({ message: data.error || "Não foi possível criar o pedido. Tente de novo.", code: data.code });
         setSubmitting(false);
         return;
       }
 
       clearCart();
-
       if (
         (paymentMethod === "credit_card" || paymentMethod === "boleto") &&
-        data.checkoutUrl &&
         typeof data.checkoutUrl === "string" &&
+        /^https:\/\//.test(data.checkoutUrl) &&
         !data.checkoutUrl.includes(`/loja/pedido/${data.orderCode}`)
       ) {
-        window.location.href = data.checkoutUrl;
+        window.location.assign(data.checkoutUrl);
         return;
       }
-
       router.push(`/loja/pedido/${data.orderCode}`);
     } catch {
-      setSubmitError("Erro de conexão ao finalizar o pedido. Tente novamente.");
+      setSubmitError({ message: "Sem conexão. Seus dados continuam aqui; tente de novo." });
       setSubmitting(false);
     }
   };
 
   if (!cartReady) {
     return (
-      <div style={{ paddingTop: "0.75rem", paddingBottom: "2.5rem" }}>
+      <div className="cart-page chk-page">
         <CheckoutStepper currentStep={2} />
-        <div className="store-flow-card" style={{ padding: "2rem", textAlign: "center", color: "#71717a" }}>
-          Preparando checkout...
+        <div className="cart-page-loading" aria-busy="true">
+          <span className="sr-only">Preparando o checkout…</span>
+          <div className="cart-skel cart-skel-title" />
+          <div className="cart-skel cart-skel-line" />
+          <div className="cart-skel cart-skel-line" />
         </div>
       </div>
     );
@@ -269,713 +374,484 @@ export default function LojaCheckoutPage() {
 
   if (items.length === 0) {
     return (
-      <div className="store-container" style={{ paddingTop: "2.5rem", paddingBottom: "4rem" }}>
+      <div className="cart-page chk-page">
         <CheckoutStepper currentStep={2} />
-        <div
-          className="store-flow-card"
-          style={{ textAlign: "center", maxWidth: "540px", margin: "1rem auto 0", padding: "3rem 2rem" }}
-        >
-          <div
-            style={{
-              width: "58px",
-              height: "58px",
-              borderRadius: "16px",
-              margin: "0 auto 1.15rem",
-              background: "rgba(184, 134, 11, 0.1)",
-              color: "#9a6e08",
-              display: "grid",
-              placeItems: "center",
-            }}
-          >
-            <IconBag size={26} />
+        <section className="cart-page-empty">
+          <h1>Sua sacola está vazia</h1>
+          <p className="cart-muted">Adicione produtos antes de ir para o pagamento.</p>
+          <div className="cart-empty-actions">
+            <Link href="/loja/produtos" className="cart-btn cart-btn-primary">
+              Ver produtos
+            </Link>
           </div>
-          <h1 style={{ fontSize: "1.6rem", margin: "0 0 0.5rem", color: "#09090b" }}>
-            Sacola vazia
-          </h1>
-          <p style={{ color: "#52525b", margin: "0 0 1.5rem", fontSize: "0.94rem" }}>
-            Adicione produtos ao carrinho antes de prosseguir para o pagamento.
-          </p>
-          <Link href="/loja/produtos" className="store-btn store-btn-primary" style={{ textDecoration: "none" }}>
-            Ir para o Catálogo
-            <IconChevronRight size={15} />
-          </Link>
-        </div>
+        </section>
       </div>
     );
   }
 
-  const submitButtonLabel =
-    submitting
-      ? "Processando pagamento..."
-      : paymentMethod === "pix"
-        ? `Gerar PIX de ${formatMoney(totalCents)}`
-        : paymentMethod === "credit_card"
-          ? `Pagar com Cartão · ${formatMoney(totalCents)}`
-          : `Gerar Boleto · ${formatMoney(totalCents)}`;
+  // O resumo de campos com erro acompanha o formulário: some quando tudo foi corrigido.
+  const liveErrors = submitError?.validation ? validateCheckoutForm(values, ctx) : null;
+  const shownError: SubmitError | null = submitError?.validation
+    ? firstInvalidField(liveErrors ?? {})
+      ? { ...submitError, message: errorSummary(liveErrors ?? {}) }
+      : null
+    : submitError;
+
+  const emailSuggestion = touched.email && !errorFor("email") ? suggestEmailDomain(values.email) : null;
+  const submitLabel = submitting
+    ? "Criando pedido…"
+    : paymentMethod === "pix"
+      ? `Gerar Pix de ${formatBRL(totalCents)}`
+      : paymentMethod === "credit_card"
+        ? "Continuar para o cartão"
+        : `Gerar boleto de ${formatBRL(totalCents)}`;
+  const submitDisabled = submitting || hasDemoItems || paymentBlocked;
 
   return (
-    <div className="store-container" style={{ paddingTop: "2rem", paddingBottom: "4.5rem" }}>
-      <CheckoutStepper currentStep={paymentStepActive ? 3 : 2} />
+    <div className="cart-page chk-page">
+      <CheckoutStepper currentStep={2} />
 
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-end",
-          gap: "1rem",
-          flexWrap: "wrap",
-          marginBottom: "1.5rem",
-        }}
-      >
-        <div>
-          <span className="store-section-kicker" style={{ display: "inline-block", marginBottom: "0.25rem" }}>
-            CHECKOUT CRIPTOGRAFADO · SMKON
-          </span>
-          <h1 className="store-section-title" style={{ margin: 0 }}>
-            Finalizar Compra
-          </h1>
-        </div>
-        <Link
-          href="/loja/carrinho"
-          style={{ fontSize: "0.84rem", fontWeight: 700, color: "#52525b", textDecoration: "none" }}
-        >
-          ← Editar itens na sacola
+      <header className="cart-page-head">
+        <h1>Finalizar compra</h1>
+        <Link href="/loja/carrinho" className="cart-link">
+          Voltar à sacola
         </Link>
-      </div>
+      </header>
 
       {hasDemoItems && (
-        <div
-          style={{
-            marginBottom: "1.25rem",
-            padding: "0.9rem 1.15rem",
-            borderRadius: "12px",
-            background: "rgba(184, 134, 11, 0.1)",
-            border: "1px solid rgba(184, 134, 11, 0.35)",
-            color: "#7c5806",
-            fontSize: "0.86rem",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "0.85rem",
-            flexWrap: "wrap",
-          }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.55rem" }}>
-            <IconShield size={16} />
-            Itens de vitrine demonstrativa não geram pedido real. Cadastre ou selecione um produto real para testar o pagamento completo.
-          </span>
-          <Link href="/loja/produtos" style={{ fontWeight: 700, color: "#7c5806" }}>
-            Ver catálogo
-          </Link>
+        <div className="cart-notice" role="note">
+          <p>
+            A sacola tem itens do catálogo de demonstração, que não viram pedido. Troque por produtos cadastrados no
+            painel para comprar.
+          </p>
         </div>
       )}
 
-      <form onSubmit={handleCheckoutSubmit} className="store-flow-grid">
-        {/* Coluna Esquerda: Identificação, Entrega, Pagamento */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.35rem" }}>
-          {/* Bloco 1: Comprador */}
-          <section className="store-flow-card">
-            <div className="store-flow-card-head">
-              <h2 className="store-flow-card-title">
-                <span className="store-flow-step-num">1</span>
-                Dados do Comprador
-              </h2>
-              <span style={{ fontSize: "0.75rem", color: "#52525b" }}>Para nota, emissão e contato</span>
-            </div>
+      {/* Celular: total e itens no topo, recolhidos (o resumo completo fica no fim, junto do botão). */}
+      <div className="chk-mobile-summary">
+        <button
+          type="button"
+          className="chk-mobile-summary-toggle"
+          aria-expanded={showSummary}
+          aria-controls="chk-mobile-items"
+          onClick={() => setShowSummary((v) => !v)}
+        >
+          <span>
+            {showSummary ? "Ocultar" : "Ver"} {itemCount} {itemCount === 1 ? "item" : "itens"}
+          </span>
+          <strong>{formatBRL(totalCents)}</strong>
+        </button>
+        {showSummary && (
+          <div id="chk-mobile-items">
+            <OrderItems />
+          </div>
+        )}
+      </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "1rem" }}>
-              <div>
-                <label className="store-flow-label" htmlFor="chk-name">Nome Completo *</label>
-                <input
-                  id="chk-name"
-                  required
-                  type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex: Maria Clara Oliveira"
-                  className="store-flow-input"
-                />
-              </div>
-
-              <div>
-                <label className="store-flow-label" htmlFor="chk-email">E-mail para confirmação *</label>
-                <input
-                  id="chk-email"
-                  required
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="voce@empresa.com.br"
-                  className="store-flow-input"
-                />
-              </div>
-
-              <div>
-                <label className="store-flow-label" htmlFor="chk-cpf">CPF *</label>
-                <input
-                  id="chk-cpf"
-                  required
-                  type="text"
-                  inputMode="numeric"
-                  value={document}
-                  onChange={(e) => setDocument(maskCpf(e.target.value))}
-                  placeholder="000.000.000-00"
-                  className="store-flow-input"
-                />
-              </div>
-
-              <div>
-                <label className="store-flow-label" htmlFor="chk-phone">WhatsApp *</label>
-                <input
-                  id="chk-phone"
-                  required
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(maskPhoneBr(e.target.value))}
-                  placeholder="(11) 99999-9999"
-                  className="store-flow-input"
-                />
-              </div>
+      <form className="cart-page-grid chk-grid" onSubmit={handleSubmit} noValidate>
+        <div className="cart-page-main">
+          <section className="cart-panel chk-section" aria-labelledby="chk-buyer-title">
+            <h2 id="chk-buyer-title" className="chk-section-title">
+              <span className="chk-step" aria-hidden="true">1</span> Seus dados
+            </h2>
+            <div className="chk-fields chk-fields-2">
+              <CheckoutField
+                id={FIELD_IDS.name}
+                label="Nome completo"
+                autoComplete="name"
+                value={values.name}
+                onChange={(e) => setField("name", e.target.value)}
+                onBlur={() => touch("name")}
+                error={errorFor("name")}
+                className="chk-span-2"
+              />
+              <CheckoutField
+                id={FIELD_IDS.email}
+                label="E-mail"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={values.email}
+                onChange={(e) => setField("email", e.target.value)}
+                onBlur={() => touch("email")}
+                error={errorFor("email")}
+                hint={
+                  emailSuggestion ? (
+                    <>
+                      Você quis dizer{" "}
+                      <button type="button" className="cart-link" onClick={() => setField("email", emailSuggestion)}>
+                        {emailSuggestion}
+                      </button>
+                      ?
+                    </>
+                  ) : (
+                    "A confirmação do pedido vai para este e-mail."
+                  )
+                }
+              />
+              <CheckoutField
+                id={FIELD_IDS.phone}
+                label="Celular com DDD"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                placeholder="(11) 91234-5678"
+                value={values.phone}
+                onChange={(e) => setField("phone", maskPhoneBr(e.target.value))}
+                onBlur={() => touch("phone")}
+                error={errorFor("phone")}
+              />
+              <CheckoutField
+                id={FIELD_IDS.document}
+                label="CPF"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="000.000.000-00"
+                value={values.document}
+                onChange={(e) => setField("document", maskCpf(e.target.value))}
+                onBlur={() => touch("document")}
+                error={errorFor("document")}
+                hint="Exigido pelo Mercado Pago e para a nota fiscal."
+              />
             </div>
           </section>
 
-          {/* Bloco 2: Entrega e Frete */}
-          <section className="store-flow-card">
-            <div className="store-flow-card-head">
-              <h2 className="store-flow-card-title">
-                <span className="store-flow-step-num">2</span>
-                Entrega e Logística
-              </h2>
-              <div className="store-delivery-split" style={{ marginBottom: 0 }}>
-                {hasPhysical && (
-                  <span className="store-mode-pill is-physical">
-                    <IconTruck size={13} /> Físico
-                  </span>
-                )}
-                {hasDigital && (
-                  <span className="store-mode-pill is-digital">
-                    <IconZap size={13} /> Digital
-                  </span>
-                )}
-              </div>
-            </div>
+          <section className="cart-panel chk-section" aria-labelledby="chk-delivery-title">
+            <h2 id="chk-delivery-title" className="chk-section-title">
+              <span className="chk-step" aria-hidden="true">2</span> Entrega
+            </h2>
 
-            {hasPhysical ? (
-              <div>
-                <div className="store-checkout-cep-row" style={{ display: "grid", gridTemplateColumns: "minmax(180px, 260px) auto", gap: "0.75rem", alignItems: "end", marginBottom: "1rem" }}>
-                  <div>
-                    <label className="store-flow-label" htmlFor="chk-cep">CEP de Entrega *</label>
-                    <input
-                      id="chk-cep"
-                      required
-                      type="text"
-                      inputMode="numeric"
-                      value={postalCode}
-                      onChange={(e) => {
-                        const masked = maskCep(e.target.value);
-                        setPostalCode(masked);
-                        if (masked.replace(/\D/g, "").length === 8) {
-                          void fetchShippingAndAddress(masked);
-                        }
-                      }}
-                      placeholder="00000-000"
-                      className="store-flow-input"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void fetchShippingAndAddress(postalCode)}
-                    disabled={cepLoading || postalCode.replace(/\D/g, "").length !== 8}
-                    className="store-btn store-btn-secondary"
-                    style={{ height: "45px" }}
-                  >
-                    {cepLoading ? "Buscando..." : "Buscar CEP"}
-                  </button>
+            {hasPhysical && (
+              <>
+                <div className="chk-fields chk-fields-cep">
+                  <CheckoutField
+                    id={FIELD_IDS.postalCode}
+                    label="CEP"
+                    inputMode="numeric"
+                    autoComplete="postal-code"
+                    placeholder="00000-000"
+                    value={values.postalCode}
+                    onChange={(e) => {
+                      const masked = maskCep(e.target.value);
+                      setField("postalCode", masked);
+                      if (masked.replace(/\D/g, "").length === 8) void lookupCep(masked);
+                    }}
+                    onBlur={() => touch("postalCode")}
+                    error={errorFor("postalCode")}
+                    hint={
+                      cepState === "loading"
+                        ? "Buscando endereço…"
+                        : cepState === "not_found"
+                          ? "Não achamos esse CEP. Preencha o endereço abaixo."
+                          : cepState === "offline"
+                            ? "Não conseguimos buscar o endereço agora. Preencha abaixo."
+                            : (
+                              <a
+                                href="https://buscacepinter.correios.com.br/app/endereco/index.php"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="cart-cep-help"
+                              >
+                                Não sei meu CEP
+                              </a>
+                            )
+                    }
+                  />
                 </div>
 
-                {cepNotice && (
-                  <p style={{ color: "#9a6e08", fontSize: "0.8rem", margin: "-0.4rem 0 0.85rem", fontWeight: 500 }}>
-                    {cepNotice}
-                  </p>
-                )}
-
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "0.9rem" }}>
-                  <div style={{ gridColumn: "1 / -1" }}>
-                    <label className="store-flow-label" htmlFor="chk-street">Rua / Avenida *</label>
-                    <input
-                      id="chk-street"
-                      required
-                      type="text"
-                      value={street}
-                      onChange={(e) => setStreet(e.target.value)}
-                      placeholder="Nome da rua ou avenida"
-                      className="store-flow-input"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="store-flow-label" htmlFor="chk-num">Número *</label>
-                    <input
-                      id="chk-num"
-                      required
-                      type="text"
-                      value={number}
-                      onChange={(e) => setNumber(e.target.value)}
-                      placeholder="Ex: 420"
-                      className="store-flow-input"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="store-flow-label" htmlFor="chk-comp">Complemento</label>
-                    <input
-                      id="chk-comp"
-                      type="text"
-                      value={complement}
-                      onChange={(e) => setComplement(e.target.value)}
-                      placeholder="Apto, Sala, Bloco"
-                      className="store-flow-input"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="store-flow-label" htmlFor="chk-neigh">Bairro *</label>
-                    <input
-                      id="chk-neigh"
-                      required
-                      type="text"
-                      value={neighborhood}
-                      onChange={(e) => setNeighborhood(e.target.value)}
-                      placeholder="Bairro"
-                      className="store-flow-input"
-                    />
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 84px", gap: "0.65rem" }}>
-                    <div>
-                      <label className="store-flow-label" htmlFor="chk-city">Cidade *</label>
-                      <input
-                        id="chk-city"
-                        required
-                        type="text"
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        placeholder="Cidade"
-                        className="store-flow-input"
-                      />
-                    </div>
-                    <div>
-                      <label className="store-flow-label" htmlFor="chk-uf">UF *</label>
-                      <input
-                        id="chk-uf"
-                        required
-                        maxLength={2}
-                        type="text"
-                        value={stateUf}
-                        onChange={(e) => setStateUf(e.target.value.toUpperCase())}
-                        placeholder="SP"
-                        className="store-flow-input"
-                      />
-                    </div>
-                  </div>
+                <div className="chk-fields chk-fields-address">
+                  <CheckoutField
+                    id={FIELD_IDS.street}
+                    label="Rua ou avenida"
+                    autoComplete="address-line1"
+                    value={values.street}
+                    onChange={(e) => setField("street", e.target.value)}
+                    onBlur={() => touch("street")}
+                    error={errorFor("street")}
+                    className="chk-span-full"
+                  />
+                  <CheckoutField
+                    id={FIELD_IDS.number}
+                    label="Número"
+                    inputMode="text"
+                    autoComplete="off"
+                    ref={numberRef}
+                    value={values.number}
+                    onChange={(e) => setField("number", e.target.value)}
+                    onBlur={() => touch("number")}
+                    error={errorFor("number")}
+                  />
+                  <CheckoutField
+                    id="chk-complement"
+                    label="Complemento"
+                    optional
+                    autoComplete="address-line2"
+                    placeholder="Apto, bloco"
+                    value={values.complement}
+                    onChange={(e) => setField("complement", e.target.value)}
+                  />
+                  <CheckoutField
+                    id={FIELD_IDS.neighborhood}
+                    label="Bairro"
+                    autoComplete="address-level3"
+                    value={values.neighborhood}
+                    onChange={(e) => setField("neighborhood", e.target.value)}
+                    onBlur={() => touch("neighborhood")}
+                    error={errorFor("neighborhood")}
+                    className="chk-span-2"
+                  />
+                  <CheckoutField
+                    id={FIELD_IDS.city}
+                    label="Cidade"
+                    autoComplete="address-level2"
+                    value={values.city}
+                    onChange={(e) => setField("city", e.target.value)}
+                    onBlur={() => touch("city")}
+                    error={errorFor("city")}
+                  />
+                  <CheckoutField id={FIELD_IDS.state} label="UF" error={errorFor("state")}>
+                    <select
+                      id={FIELD_IDS.state}
+                      className="chk-input chk-select"
+                      autoComplete="address-level1"
+                      value={values.state}
+                      onChange={(e) => setField("state", e.target.value)}
+                      onBlur={() => touch("state")}
+                      aria-invalid={errorFor("state") ? true : undefined}
+                      aria-describedby={errorFor("state") ? `${FIELD_IDS.state}-error` : undefined}
+                    >
+                      <option value="">—</option>
+                      {BRAZIL_UFS.map((uf) => (
+                        <option key={uf} value={uf}>
+                          {uf}
+                        </option>
+                      ))}
+                    </select>
+                  </CheckoutField>
                 </div>
 
-                {/* Opções de Frete */}
-                <div style={{ marginTop: "1.35rem", paddingTop: "1.1rem", borderTop: "1px solid rgba(9, 9, 11, 0.08)" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
-                    <span className="store-flow-label" style={{ margin: 0 }}>Modalidade de Envio *</span>
-                    {quotesLoading && <span style={{ fontSize: "0.78rem", color: "#9a6e08" }}>Atualizando cotações...</span>}
-                  </div>
-
-                  {shippingQuotes.length > 0 && shippingNotice && (
-                    <p className="pdp-shipping-notice" style={{ margin: "0 0 0.65rem" }} role="note">
-                      {shippingNotice}
+                <fieldset className="cart-quotes chk-quotes" id={FIELD_IDS.shipping} tabIndex={-1} aria-describedby={errorFor("shipping") ? `${FIELD_IDS.shipping}-error` : undefined}>
+                  <legend className="chk-label">Como receber</legend>
+                  {currentQuotes?.notice && <p className="cart-quotes-notice">{currentQuotes.notice}</p>}
+                  {quotesLoading && <p className="chk-hint">Calculando o frete…</p>}
+                  {quoteError && !quotesLoading && <p className="chk-error">{quoteError}</p>}
+                  {currentQuotes && currentQuotes.options.length > 0 ? (
+                    currentQuotes.options.map((opt) => {
+                      const selected = shippingOption?.serviceId === opt.serviceId;
+                      return (
+                        <label key={opt.serviceId} className={`cart-quote${selected ? " is-selected" : ""}`}>
+                          <input
+                            type="radio"
+                            name="chk-shipping"
+                            checked={selected}
+                            onChange={() => {
+                              setShippingOption(opt);
+                              touch("shipping");
+                            }}
+                          />
+                          <span className="cart-quote-body">
+                            <strong>{opt.serviceName}</strong>
+                            <span className="cart-muted">
+                              {opt.carrierName} · {formatDeliveryDays(opt.deliveryDays)}
+                            </span>
+                          </span>
+                          <span className="cart-quote-price">{opt.priceCents === 0 ? "Grátis" : formatBRL(opt.priceCents)}</span>
+                        </label>
+                      );
+                    })
+                  ) : !quotesLoading && !quoteError ? (
+                    <p className="chk-hint">Digite o CEP para ver as opções e prazos.</p>
+                  ) : null}
+                  {errorFor("shipping") && (
+                    <p id={`${FIELD_IDS.shipping}-error`} className="chk-error">
+                      {errorFor("shipping")}
                     </p>
                   )}
-
-                  {shippingQuotes.length > 0 ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
-                      {shippingQuotes.map((opt) => {
-                        const selected = shippingOption?.serviceId === opt.serviceId;
-                        return (
-                          <label
-                            key={opt.serviceId}
-                            onClick={() => setShippingOption(opt)}
-                            className={`store-quote-option ${selected ? "is-selected" : ""}`}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
-                              <input type="radio" checked={selected} onChange={() => setShippingOption(opt)} />
-                              <div>
-                                <strong style={{ display: "block", fontSize: "0.9rem", color: "#09090b" }}>
-                                  {opt.carrierName} — {opt.serviceName}
-                                </strong>
-                                <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
-                                  Entrega estimada em {opt.deliveryDays} {opt.deliveryDays === 1 ? "dia útil" : "dias úteis"} após postagem
-                                </span>
-                              </div>
-                            </div>
-                            <strong style={{ color: opt.priceCents === 0 ? "#15803d" : "#09090b" }}>
-                              {opt.priceCents === 0 ? "Grátis" : formatMoney(opt.priceCents)}
-                            </strong>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ) : shippingOption ? (
-                    <div className="store-quote-option is-selected">
-                      <div>
-                        <strong style={{ display: "block", fontSize: "0.9rem", color: "#09090b" }}>
-                          {shippingOption.carrierName} — {shippingOption.serviceName}
-                        </strong>
-                        <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
-                          Prazo estimado: {shippingOption.deliveryDays} dias úteis
-                        </span>
-                      </div>
-                      <strong style={{ color: shippingOption.priceCents === 0 ? "#15803d" : "#09090b" }}>
-                        {shippingOption.priceCents === 0 ? "Grátis" : formatMoney(shippingOption.priceCents)}
-                      </strong>
-                    </div>
-                  ) : (
-                    <p style={{ margin: 0, fontSize: "0.84rem", color: "#52525b" }}>
-                      Informe os 8 dígitos do CEP acima para calcular e selecionar a transportadora.
-                    </p>
-                  )}
-                </div>
-              </div>
-            ) : null}
+                </fieldset>
+              </>
+            )}
 
             {hasDigital && (
-              <div
-                style={{
-                  marginTop: hasPhysical ? "1rem" : 0,
-                  padding: "0.9rem 1rem",
-                  borderRadius: "12px",
-                  background: "rgba(22, 163, 74, 0.06)",
-                  border: "1px solid rgba(22, 163, 74, 0.22)",
-                  color: "#15803d",
-                  fontSize: "0.85rem",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.65rem",
-                }}
-              >
-                <IconZap size={18} />
-                <span>
-                  <strong>Entrega Digital Automática:</strong> seus arquivos e credenciais ficam disponíveis na página do pedido e no e-mail cadastrado assim que o pagamento for confirmado.
-                </span>
-              </div>
+              <p className={`chk-digital-note${hasPhysical ? " has-physical" : ""}`}>
+                <strong>Produto digital:</strong> o download libera na página do pedido assim que o pagamento for
+                confirmado
+                {readiness?.email.ready ? ", e os links também chegam no seu e-mail." : "."} Cada link vale 30 dias e
+                abre até 10 vezes.
+              </p>
             )}
           </section>
 
-          {/* Bloco 3: Pagamentos (Área principal aprimorada) */}
-          <section
-            className="store-flow-card"
-            onFocus={() => setPaymentStepActive(true)}
-            onClick={() => setPaymentStepActive(true)}
-          >
-            <div className="store-flow-card-head">
-              <h2 className="store-flow-card-title">
-                <span className="store-flow-step-num">3</span>
-                Forma de Pagamento
-              </h2>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                  fontSize: "0.75rem",
-                  fontWeight: 700,
-                  color: "#15803d",
-                }}
-              >
-                <IconLock size={13} /> Ambiente Mercado Pago
-              </span>
-            </div>
+          <section className="cart-panel chk-section" aria-labelledby="chk-pay-title">
+            <h2 id="chk-pay-title" className="chk-section-title">
+              <span className="chk-step" aria-hidden="true">3</span> Pagamento
+            </h2>
 
-            <div className="store-pay-grid">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("pix")}
-                className={`store-pay-method is-pix ${paymentMethod === "pix" ? "is-selected" : ""}`}
-              >
-                <span className="store-pay-badge is-fast">Aprovação imediata</span>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.2rem" }}>
-                  <IconQrCode size={20} />
-                  <strong style={{ fontSize: "0.98rem" }}>PIX</strong>
-                </div>
-                <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
-                  QR Code & Copia e Cola · Sem taxas extras
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("credit_card")}
-                className={`store-pay-method ${paymentMethod === "credit_card" ? "is-selected" : ""}`}
-              >
-                {interestFree && (
-                  <span className="store-pay-badge is-installment">Até {interestFree.count}x sem juros</span>
-                )}
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.2rem" }}>
-                  <IconCreditCard size={20} />
-                  <strong style={{ fontSize: "0.98rem" }}>Cartão de Crédito</strong>
-                </div>
-                <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
-                  {interestFree
-                    ? `${interestFree.count}x de ${formatMoney(interestFree.installmentCents)} sem juros`
-                    : "Parcelas escolhidas no Mercado Pago"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("boleto")}
-                className={`store-pay-method ${paymentMethod === "boleto" ? "is-selected" : ""}`}
-              >
-                <span className="store-pay-badge is-neutral">1 a 2 dias úteis</span>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.2rem" }}>
-                  <IconBarcode size={20} />
-                  <strong style={{ fontSize: "0.98rem" }}>Boleto Bancário</strong>
-                </div>
-                <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
-                  Emissão oficial via Mercado Pago
-                </span>
-              </button>
-            </div>
-
-            {paymentMethod === "pix" && (
-              <div className="store-pay-panel is-pix">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.6rem" }}>
-                  <strong style={{ fontSize: "0.94rem", color: "#15803d", display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
-                    <IconZap size={16} /> PIX Instantâneo — Total {formatMoney(totalCents)}
-                  </strong>
-                  <span style={{ fontSize: "0.75rem", color: "#15803d", display: "inline-flex", alignItems: "center", gap: "0.3rem", fontWeight: 600 }}>
-                    <IconClock size={13} /> Reserva garantida por 30 min
-                  </span>
-                </div>
-                <p style={{ margin: 0, fontSize: "0.84rem", color: "#3f3f46", lineHeight: 1.55 }}>
-                  Ao clicar em <strong>Gerar PIX</strong>, você recebe o QR Code oficial na próxima tela para escanear com o app do seu banco. A baixa é automática em segundos e o pedido segue imediatamente para envio/liberação.
+            {paymentBlocked && (
+              <div className="chk-blocked" role="status">
+                <strong>Pagamentos aguardando configuração</strong>
+                <p>
+                  A loja ainda não ligou o Mercado Pago neste ambiente, então não é possível finalizar a compra agora.
+                  Nenhum pedido é criado e nada é cobrado.
                 </p>
               </div>
             )}
 
-            {paymentMethod === "credit_card" && (
-              <div className="store-pay-panel">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-                  <strong style={{ fontSize: "0.92rem", color: "#09090b" }}>
-                    Simulação de Parcelamento no Cartão
-                  </strong>
-                  <div className="store-card-brands">
-                    <span className="store-brand-chip">VISA</span>
-                    <span className="store-brand-chip">MASTERCARD</span>
-                    <span className="store-brand-chip">ELO</span>
-                    <span className="store-brand-chip">AMEX</span>
-                    <span className="store-brand-chip">HIPERCARD</span>
-                  </div>
-                </div>
-
-                {interestFree && (
-                  <p style={{ margin: "0.6rem 0 0", fontSize: "0.85rem", color: "#15803d", fontWeight: 600 }}>
-                    Até {interestFree.count}x de {formatMoney(interestFree.installmentCents)} sem juros
-                  </p>
-                )}
-
-                <p style={{ margin: "0.85rem 0 0", fontSize: "0.8rem", color: "#52525b", lineHeight: 1.5 }}>
-                  Você escolherá o cartão e a quantidade exata de parcelas dentro do ambiente criptografado do <strong>Mercado Pago Checkout Pro</strong> e retornará automaticamente para acompanhar seu pedido.
-                </p>
-              </div>
-            )}
-
-            {paymentMethod === "boleto" && (
-              <div className="store-pay-panel">
-                <strong style={{ display: "block", fontSize: "0.92rem", color: "#09090b", marginBottom: "0.4rem" }}>
-                  Boleto Bancário — {formatMoney(totalCents)} à vista
-                </strong>
-                <p style={{ margin: 0, fontSize: "0.84rem", color: "#52525b", lineHeight: 1.55 }}>
-                  Você será encaminhado ao ambiente seguro do Mercado Pago para emitir ou copiar o código de barras. A compensação bancária leva de 1 a 2 dias úteis após o pagamento.
-                </p>
-              </div>
-            )}
+            <fieldset className="chk-pay" disabled={paymentBlocked}>
+              <legend className="sr-only">Forma de pagamento</legend>
+              <PayOption
+                value="pix"
+                current={paymentMethod}
+                onSelect={setPaymentMethod}
+                title="Pix"
+                detail="QR Code e copia e cola na próxima tela. Aprovação em instantes."
+              />
+              <PayOption
+                value="credit_card"
+                current={paymentMethod}
+                onSelect={setPaymentMethod}
+                title="Cartão de crédito"
+                detail={
+                  interestFree
+                    ? `Até ${interestFree.count}x de ${formatBRL(interestFree.installmentCents)} sem juros. Você escolhe as parcelas no Mercado Pago.`
+                    : "Você escolhe o cartão e as parcelas no Mercado Pago."
+                }
+              />
+              <PayOption
+                value="boleto"
+                current={paymentMethod}
+                onSelect={setPaymentMethod}
+                title="Boleto"
+                detail="Gerado no Mercado Pago. Compensa em até 2 dias úteis; o pedido segue depois disso."
+              />
+            </fieldset>
           </section>
         </div>
 
-        {/* Coluna Direita: Resumo + Cupom + CTA Final */}
-        <aside className="store-flow-card store-flow-sidebar">
-          <h2 style={{ fontSize: "1.1rem", fontWeight: 800, margin: "0 0 1rem", color: "#09090b" }}>
-            Resumo do Pedido
-          </h2>
+        <aside className="cart-summary chk-summary" aria-labelledby="chk-summary-title">
+          <div className="cart-panel">
+            <h2 id="chk-summary-title">Resumo</h2>
+            <div className="chk-summary-items">
+              <OrderItems />
+            </div>
+            <div className="chk-summary-coupon">
+              <CouponBox />
+            </div>
+            <CartTotalsList shippingPendingLabel="Informe o CEP" />
 
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.75rem",
-              maxHeight: "250px",
-              overflowY: "auto",
-              paddingRight: "0.2rem",
-              marginBottom: "1.05rem",
-            }}
-          >
-            {items.map((item) => {
-              const isDigital = item.fulfillmentMode === "internal_digital";
-              return (
-                <div
-                  key={cartLineKey(item)}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "46px minmax(0, 1fr) auto",
-                    gap: "0.65rem",
-                    alignItems: "center",
-                    fontSize: "0.84rem",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: "46px",
-                      height: "46px",
-                      borderRadius: "8px",
-                      background: "#f4f4f5",
-                      border: "1px solid rgba(9, 9, 11, 0.08)",
-                      overflow: "hidden",
-                      display: "grid",
-                      placeItems: "center",
+            {shownError && (
+              <div className="chk-submit-error" role="alert">
+                <p>{shownError.message}</p>
+                {shownError.code === "coupon_invalid" && coupon && (
+                  <button
+                    type="button"
+                    className="cart-link"
+                    onClick={() => {
+                      setCoupon(null);
+                      setSubmitError(null);
                     }}
                   >
-                    {item.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={item.imageUrl} alt={item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                    ) : (
-                      <IconPackage size={16} />
-                    )}
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <strong style={{ display: "block", color: "#09090b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {item.name}
-                    </strong>
-                    {item.variantLabel && <span className="store-variant-label">{item.variantLabel}</span>}
-                    <span style={{ fontSize: "0.74rem", color: "#71717a" }}>
-                      {item.quantity}x · {isDigital ? "Digital" : "Físico"}
-                    </span>
-                  </div>
-                  <strong style={{ color: "#09090b" }}>{formatMoney(item.priceCents * item.quantity)}</strong>
-                </div>
-              );
-            })}
-          </div>
-
-          <div style={{ marginBottom: "1rem", paddingTop: "0.85rem", borderTop: "1px solid rgba(9, 9, 11, 0.08)" }}>
-            <CouponBox />
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.55rem",
-              fontSize: "0.88rem",
-              paddingTop: "0.85rem",
-              borderTop: "1px solid rgba(9, 9, 11, 0.08)",
-              marginBottom: "1.15rem",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#52525b" }}>
-              <span>Subtotal</span>
-              <span>{formatMoney(subtotalCents)}</span>
-            </div>
-            {discountCents > 0 && (
-              <div style={{ display: "flex", justifyContent: "space-between", color: "#15803d", fontWeight: 600 }}>
-                <span>Cupom {coupon?.code}</span>
-                <span>-{formatMoney(discountCents)}</span>
+                    Remover cupom e continuar
+                  </button>
+                )}
+                {(shownError.code === "insufficient_stock" || shownError.code === "variant_unavailable") && (
+                  <Link href="/loja/carrinho" className="cart-link">
+                    Ajustar na sacola
+                  </Link>
+                )}
               </div>
             )}
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#52525b" }}>
-              <span>Entrega</span>
-              <span>
-                {!hasPhysical ? (
-                  <strong style={{ color: "#15803d" }}>Grátis (Digital)</strong>
-                ) : shippingOption ? (
-                  shippingCents === 0 ? (
-                    <strong style={{ color: "#15803d" }}>Grátis</strong>
-                  ) : (
-                    formatMoney(shippingCents)
-                  )
-                ) : (
-                  "Informe o CEP"
-                )}
-              </span>
-            </div>
 
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "baseline",
-                paddingTop: "0.8rem",
-                marginTop: "0.25rem",
-                borderTop: "1px solid rgba(9, 9, 11, 0.1)",
-              }}
-            >
-              <strong style={{ fontSize: "1rem", color: "#09090b" }}>Total a Pagar</strong>
-              <strong style={{ fontSize: "1.45rem", color: "#9a6e08" }}>{formatMoney(totalCents)}</strong>
-            </div>
-          </div>
-
-          {submitError && (
-            <div
-              role="alert"
-              style={{
-                background: "rgba(220, 38, 38, 0.08)",
-                border: "1px solid rgba(220, 38, 38, 0.25)",
-                color: "#b91c1c",
-                padding: "0.75rem 0.85rem",
-                borderRadius: "10px",
-                fontSize: "0.82rem",
-                marginBottom: "0.95rem",
-                fontWeight: 500,
-              }}
-            >
-              {submitError}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting || hasDemoItems}
-            className="store-btn store-btn-primary"
-            style={{
-              width: "100%",
-              justifyContent: "center",
-              padding: "0.95rem 1.15rem",
-              fontSize: "0.96rem",
-              opacity: submitting || hasDemoItems ? 0.65 : 1,
-            }}
-          >
-            <IconLock size={16} />
-            {submitButtonLabel}
-          </button>
-
-          <div
-            style={{
-              marginTop: "1rem",
-              display: "grid",
-              gap: "0.42rem",
-              fontSize: "0.74rem",
-              color: "#52525b",
-            }}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
-              <IconCheck size={13} /> Dados protegidos com TLS e validação antifraude
-            </span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
-              <IconShield size={13} /> Pagamento processado pelo Mercado Pago
-            </span>
+            <button type="submit" className="cart-btn cart-btn-primary cart-btn-block chk-submit" disabled={submitDisabled}>
+              {submitLabel}
+            </button>
+            <p className="cart-foot-note">
+              {paymentMethod === "pix"
+                ? "O pedido é criado e o estoque separado quando o Pix é gerado."
+                : "Você conclui o pagamento no ambiente do Mercado Pago e volta para acompanhar o pedido."}{" "}
+              Ao continuar, você concorda com os{" "}
+              <Link href="/loja/termos" className="cart-link">
+                termos
+              </Link>{" "}
+              e a{" "}
+              <Link href="/loja/trocas" className="cart-link">
+                política de trocas
+              </Link>
+              .
+            </p>
           </div>
         </aside>
       </form>
     </div>
+  );
+}
+
+/** Mantém o serviço escolhido se ele continua disponível para o pacote novo. */
+function prevPick(options: ShippingOption[], current: ShippingOption | null): ShippingOption | null {
+  if (!current) return null;
+  return options.find((o) => o.serviceId === current.serviceId) ?? null;
+}
+
+function errorSummary(errors: CheckoutErrors): string {
+  const fields = Object.keys(errors) as FieldName[];
+  if (fields.length === 1) return `Confira o campo ${FIELD_LABELS[fields[0]]}.`;
+  return `Confira ${fields.length} campos: ${fields.map((f) => FIELD_LABELS[f]).join(", ")}.`;
+}
+
+function PayOption({
+  value,
+  current,
+  onSelect,
+  title,
+  detail,
+}: {
+  value: StorePaymentMethod;
+  current: StorePaymentMethod;
+  onSelect: (v: StorePaymentMethod) => void;
+  title: string;
+  detail: string;
+}) {
+  const selected = current === value;
+  return (
+    <label className={`chk-pay-option${selected ? " is-selected" : ""}`}>
+      <input type="radio" name="chk-payment" value={value} checked={selected} onChange={() => onSelect(value)} />
+      <span className="chk-pay-body">
+        <strong>{title}</strong>
+        <span>{detail}</span>
+      </span>
+    </label>
+  );
+}
+
+function OrderItems() {
+  const { items } = useCart();
+  return (
+    <ul className="chk-items">
+      {items.map((item) => (
+        <li key={cartLineKey(item)} className="chk-item">
+          <span className="chk-item-media">
+            <Image
+              src={item.imageUrl || PRODUCT_IMAGE_PLACEHOLDER}
+              alt=""
+              width={48}
+              height={48}
+              sizes="48px"
+            />
+            <span className="chk-item-qty" aria-label={`${item.quantity} unidade(s)`}>
+              {item.quantity}
+            </span>
+          </span>
+          <span className="chk-item-body">
+            <span className="chk-item-name">{item.name}</span>
+            <span className="chk-item-meta">
+              {item.variantLabel ? `${item.variantLabel} · ` : ""}
+              {item.fulfillmentMode === "internal_digital" ? "Digital" : "Físico"}
+            </span>
+          </span>
+          <span className="chk-item-price">{formatBRL(item.priceCents * item.quantity)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

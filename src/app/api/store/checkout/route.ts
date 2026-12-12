@@ -9,6 +9,19 @@ import { withFreeShipping } from "@/lib/commerce/shipping";
 import { resolveOrderCoupon } from "@/lib/commerce/cart";
 import { hasVariants, variantLabel } from "@/lib/commerce/variants";
 import { checkStoreRateLimit, getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
+import {
+  firstInvalidField,
+  normalizeCheckoutCustomer,
+  normalizeShippingAddress,
+  validateCheckoutForm,
+  type CheckoutFormValues,
+} from "@/lib/commerce/checkout-form";
+import { getCheckoutReadiness } from "@/lib/store/checkout-readiness";
+
+/** O que o checkout faz de verdade neste ambiente (sem expor chave nenhuma). */
+export async function GET() {
+  return NextResponse.json(getCheckoutReadiness(), { headers: { "Cache-Control": "no-store" } });
+}
 
 function generateValidOrderCode(): string {
   const timePart = Date.now().toString(36).toUpperCase().slice(-5);
@@ -37,15 +50,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const cleanName = String(customer?.name || "").trim().slice(0, 140);
-    const cleanEmail = String(customer?.email || "").trim().toLowerCase().slice(0, 160);
-    const cleanDoc = String(customer?.document || "").replace(/\D/g, "");
-    const cleanPhone = String(customer?.phone || "").replace(/\D/g, "");
-
-    if (!cleanName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanDoc.length !== 11 || cleanPhone.length < 10) {
+    // Mesmas regras da tela (src/lib/commerce/checkout-form.ts): CPF com dígito verificador, DDD real.
+    const formValues: CheckoutFormValues = {
+      name: String(customer?.name ?? ""),
+      email: String(customer?.email ?? ""),
+      document: String(customer?.document ?? ""),
+      phone: String(customer?.phone ?? ""),
+    };
+    const customerErrors = validateCheckoutForm(formValues, { hasPhysical: false });
+    if (firstInvalidField(customerErrors)) {
       return NextResponse.json(
-        { error: "Dados do comprador inválidos (informe nome, e-mail válido, CPF com 11 dígitos e WhatsApp).", code: "invalid_customer" },
+        { error: "Confira os dados do comprador.", code: "invalid_customer", fieldErrors: customerErrors },
         { status: 400 },
+      );
+    }
+    const { name: cleanName, email: cleanEmail, document: cleanDoc, phone: cleanPhone } = normalizeCheckoutCustomer(formValues);
+
+    // Sem meio de pagamento configurado não se cria pedido: nada de estoque preso nem QR ilustrativo (L4).
+    if (!getCheckoutReadiness().payment.ready) {
+      return NextResponse.json(
+        {
+          error: "Os pagamentos da loja ainda estão aguardando configuração. Nenhum pedido foi criado e nada foi cobrado.",
+          code: "payment_not_configured",
+        },
+        { status: 503 },
       );
     }
 
@@ -220,14 +248,27 @@ export async function POST(request: NextRequest) {
       | { serviceId?: string; serviceName?: string; carrierName?: string; deliveryDays?: number }
       | undefined;
 
+    let cleanAddress: ReturnType<typeof normalizeShippingAddress> | null = null;
     if (hasPhysical) {
-      const cleanDestCep = String(shippingAddress?.postalCode || "").replace(/\D/g, "");
-      if (cleanDestCep.length !== 8 || !shippingAddress?.street || !shippingAddress?.number) {
+      const addressValues: CheckoutFormValues = {
+        ...formValues,
+        postalCode: String(shippingAddress?.postalCode ?? ""),
+        street: String(shippingAddress?.street ?? ""),
+        number: String(shippingAddress?.number ?? ""),
+        complement: String(shippingAddress?.complement ?? ""),
+        neighborhood: String(shippingAddress?.neighborhood ?? ""),
+        city: String(shippingAddress?.city ?? ""),
+        state: String(shippingAddress?.state ?? ""),
+      };
+      const addressErrors = validateCheckoutForm(addressValues, { hasPhysical: true });
+      if (firstInvalidField(addressErrors)) {
         return NextResponse.json(
-          { error: "Endereço de entrega completo (CEP de 8 dígitos, rua e número) é obrigatório.", code: "missing_shipping_address" },
+          { error: "Confira o endereço de entrega.", code: "missing_shipping_address", fieldErrors: addressErrors },
           { status: 400 },
         );
       }
+      cleanAddress = normalizeShippingAddress(addressValues);
+      const cleanDestCep = cleanAddress.postalCode;
 
       const settings = await getStoreSettings(organizationId);
       const originPostalCode = settings.shipping_origin_cep || "01001000";
@@ -320,7 +361,7 @@ export async function POST(request: NextRequest) {
         p_customer_name: cleanName,
         p_customer_email: cleanEmail,
         p_customer_phone: cleanPhone,
-        p_shipping_address: hasPhysical ? shippingAddress : null,
+        p_shipping_address: hasPhysical ? cleanAddress : null,
         p_items: rpcItems,
         p_coupon_code: appliedCouponCode,
         p_shipping_cents: shippingAmountCents,
@@ -380,7 +421,7 @@ export async function POST(request: NextRequest) {
           customer_name: cleanName,
           customer_email: cleanEmail,
           customer_phone: cleanPhone,
-          shipping_address: hasPhysical ? shippingAddress : null,
+          shipping_address: hasPhysical ? cleanAddress : null,
           has_physical_items: hasPhysical,
           has_digital_items: hasDigital,
           shipping_provider: hasPhysical ? "melhor_envio" : "digital",
@@ -481,7 +522,6 @@ export async function POST(request: NextRequest) {
         paymentProvider,
         totalAmountCents: persistedTotalCents,
         checkoutUrl,
-        isSimulation: !hasMercadoPago,
       });
       res.cookies.set(orderAccessCookieName(orderCode), rawAccessToken, {
         httpOnly: true,
@@ -520,7 +560,6 @@ export async function POST(request: NextRequest) {
       paymentMethod: "pix",
       paymentProvider,
       totalAmountCents: persistedTotalCents,
-      isSimulation: !hasMercadoPago,
       pix: {
         qrCode: pixData.qr_code,
         qrCodeBase64: pixData.qr_code_base64,
