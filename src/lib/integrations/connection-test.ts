@@ -22,7 +22,8 @@ export type ConnectionTestCode =
   | "unexpected_status"
   | "timeout"
   | "unreachable"
-  | "not_configured";
+  | "not_configured"
+  | "stored_credential_unreadable";
 
 export type ConnectionTestResult = {
   ok: boolean;
@@ -71,6 +72,7 @@ const MESSAGES: Record<ConnectionTestCode, string> = {
   timeout: "O provedor não respondeu a tempo.",
   unreachable: "Não foi possível alcançar o provedor a partir do servidor.",
   not_configured: "Este teste não está disponível neste ambiente.",
+  stored_credential_unreadable: "A credencial salva não abre mais (chave de cifragem trocada ou dado corrompido). Salve o token de novo.",
 };
 
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -235,6 +237,7 @@ export async function runConnectionTest(id: ConnectionTestId, deps: ConnectionTe
         const status = metricoolStatus(error);
         if (status === null) return result("unreachable", latencyMs);
         if (status === 0) return result("missing_credential", latencyMs);
+        if (status === -1) return result("stored_credential_unreadable", latencyMs);
         return result(classifyStatus(status), latencyMs, { httpStatus: status });
       }
     }
@@ -260,11 +263,13 @@ export async function runConnectionTest(id: ConnectionTestId, deps: ConnectionTe
 
 /**
  * Status HTTP de um erro do cliente do Metricool ("... failed with status 401").
- * 0 = credencial não configurada; null = falha de rede/desconhecida.
+ * 0 = credencial não configurada; -1 = envelope cifrado não abre (chave trocada/corrompido);
+ * null = falha de rede/desconhecida.
  */
 export function metricoolStatus(error: unknown): number | null {
   const message = error instanceof Error ? error.message : "";
   if (/credentials not configured/i.test(message)) return 0;
+  if (/encrypted token|token authentication failed|decryption key|token payload|keyring|is not configured\./i.test(message)) return -1;
   const match = /status (\d{3})/.exec(message);
   return match ? Number(match[1]) : null;
 }

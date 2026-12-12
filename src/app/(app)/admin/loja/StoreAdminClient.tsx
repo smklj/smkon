@@ -32,6 +32,7 @@ interface StoreCouponRow {
 
 export function StoreAdminClient({
   initialSettings,
+  userRole,
   providerStatus = [],
 }: {
   workspaceId?: string;
@@ -793,7 +794,7 @@ export function StoreAdminClient({
               </div>
             </div>
 
-            <StoreProviderStatus items={providerStatus} />
+            <StoreProviderStatus items={providerStatus} restricted={userRole !== "owner" && userRole !== "admin"} />
 
             {settingsNotice && (
               <div style={{ color: "var(--ok)", fontSize: "13px" }}>{settingsNotice}</div>

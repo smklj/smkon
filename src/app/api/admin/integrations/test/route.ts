@@ -57,7 +57,10 @@ export async function POST(request: Request) {
         if (!service) return { ok: false, rejected: false };
         const { error: queryError } = await service.from("organizations").select("id", { count: "exact", head: true }).limit(1);
         if (!queryError) return { ok: true };
-        const rejected = /jwt|api key|apikey|unauthor|invalid/i.test(queryError.message ?? "") || queryError.code === "PGRST301";
+        // Só erros de autenticação da chave contam como recusa; o resto é instabilidade do banco/API.
+        const rejected =
+          queryError.code === "PGRST301" ||
+          /invalid api key|jwt|unauthorized|no api key|apikey/i.test(queryError.message ?? "");
         return { ok: false, rejected };
       },
       metricool: async () => {

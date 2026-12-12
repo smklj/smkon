@@ -229,6 +229,7 @@
 .integration-test-result { margin: 0; min-height: 18px; font-size: 12px; line-height: 1.45; text-align: right; overflow-wrap: anywhere; }
 .integration-test-ok { color: var(--ok); }
 .integration-test-fail { color: var(--danger); }
+.integration-test-warn { color: var(--warn); }
 .integration-blocked { text-align: right; max-width: 260px; }
 .integration-actions { margin-top: 12px; }
 .integration-form { margin-top: 12px; max-width: 720px; }

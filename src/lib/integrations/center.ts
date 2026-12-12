@@ -398,7 +398,8 @@ export function integrationCenter(env: Env, workspace: WorkspaceIntegrations = E
       ? ["AGENT_MODEL_AUTH=oidc dependia do token OIDC que só a Vercel injeta: indisponível na Cloudflare (ADR-005). Remova a variável e use GEMINI_API_KEY ou AI_GATEWAY_API_KEY."]
       : keyField.present
         ? []
-        : ["Opcional se houver GEMINI_API_KEY. Necessário para modelos que não são google/…"];
+        : ["Opcional se houver GEMINI_API_KEY. Necessário só para modelos que não são google/…"];
+    notes.push("Hoje o destino é fixo em ai-gateway.vercel.sh (cobrado em créditos): com a regra de custo zero, prefira GEMINI_API_KEY.");
     items.push({
       id: "openai-gateway",
       category: "ia",

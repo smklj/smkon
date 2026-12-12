@@ -192,7 +192,8 @@
           }
         ],
         "notes": [
-          "AGENT_MODEL_AUTH=oidc dependia do token OIDC que só a Vercel injeta: indisponível na Cloudflare (ADR-005). Remova a variável e use GEMINI_API_KEY ou AI_GATEWAY_API_KEY."
+          "AGENT_MODEL_AUTH=oidc dependia do token OIDC que só a Vercel injeta: indisponível na Cloudflare (ADR-005). Remova a variável e use GEMINI_API_KEY ou AI_GATEWAY_API_KEY.",
+          "Hoje o destino é fixo em ai-gateway.vercel.sh (cobrado em créditos): com a regra de custo zero, prefira GEMINI_API_KEY."
         ],
         "testBlockedReason": "Modo OIDC indisponível na Cloudflare."
       },
@@ -688,7 +689,8 @@
           }
         ],
         "notes": [
-          "Opcional se houver GEMINI_API_KEY. Necessário para modelos que não são google/…"
+          "Opcional se houver GEMINI_API_KEY. Necessário só para modelos que não são google/…",
+          "Hoje o destino é fixo em ai-gateway.vercel.sh (cobrado em créditos): com a regra de custo zero, prefira GEMINI_API_KEY."
         ],
         "testBlockedReason": "Cadastre AI_GATEWAY_API_KEY antes de testar."
       },

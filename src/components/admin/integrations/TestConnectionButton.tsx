@@ -43,7 +43,11 @@ export function TestConnectionButton({ testId, title }: { testId: ConnectionTest
         return;
       }
       setOutcome({ kind: "done", result: data, testedAt: data.testedAt ?? new Date().toISOString() });
-      toast(data.ok ? `${title}: conexão confirmada.` : `${title}: ${data.message}`, data.ok ? "ok" : "error");
+      const unverified = data.code === "ok_unverified";
+      toast(
+        data.ok && !unverified ? `${title}: conexão confirmada.` : `${title}: ${data.message}`,
+        unverified ? "info" : data.ok ? "ok" : "error",
+      );
     } catch {
       const message = "Sem resposta do servidor. Confira sua conexão e tente de novo.";
       setOutcome({ kind: "error", message });
@@ -58,7 +62,11 @@ export function TestConnectionButton({ testId, title }: { testId: ConnectionTest
       </button>
       <p className="integration-test-result" role="status" aria-live="polite">
         {outcome.kind === "done" ? (
-          <span className={outcome.result.ok ? "integration-test-ok" : "integration-test-fail"}>
+          <span
+            className={
+              outcome.result.code === "ok_unverified" ? "integration-test-warn" : outcome.result.ok ? "integration-test-ok" : "integration-test-fail"
+            }
+          >
             {describe(outcome.result)}
             <span className="muted">
               {" "}· {new Date(outcome.testedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}

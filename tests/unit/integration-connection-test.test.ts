@@ -155,6 +155,15 @@ test("Supabase servidor e Metricool usam dependências injetadas", async () => {
   assert.equal(mcRejected.code, "credential_rejected");
   assert.equal(metricoolStatus(new Error("Metricool credentials not configured for this organization.")), 0);
   assert.equal(metricoolStatus(new Error("boom")), null);
+  const unreadable = await runConnectionTest("metricool", {
+    env: {},
+    fetch,
+    now,
+    metricool: async () => {
+      throw new Error("Token authentication failed.");
+    },
+  });
+  assert.equal(unreadable.code, "stored_credential_unreadable", "chave trocada não vira 'provedor fora do ar'");
 });
 
 test("destino de logs recebe um registro de teste sem segredo", async () => {
