@@ -6,6 +6,7 @@ import { createPixPayment, createPreference, getMercadoPagoAccessToken } from "@
 import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
 import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
 import { withFreeShipping } from "@/lib/commerce/shipping";
+import { resolveOrderCoupon } from "@/lib/commerce/cart";
 import { hasVariants, variantLabel } from "@/lib/commerce/variants";
 import { checkStoreRateLimit, getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
 
@@ -275,15 +276,16 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Validação segura do cupom no banco
-    let discountAmountCents = 0;
-    let appliedCouponCode: string | null = null;
-    if (couponCode) {
-      const couponCheck = await validateCoupon(organizationId, couponCode, itemsSubtotalCents);
-      if (couponCheck.valid && couponCheck.coupon) {
-        discountAmountCents = couponCheck.coupon.discountAmountCents;
-        appliedCouponCode = couponCheck.coupon.code;
-      }
+    // A sacola mostrou o desconto: cupom inválido recusa (409) em vez de cobrar sem ele (L3).
+    const couponResult = resolveOrderCoupon(
+      couponCode,
+      couponCode ? await validateCoupon(organizationId, String(couponCode), itemsSubtotalCents) : null,
+    );
+    if (!couponResult.ok) {
+      return NextResponse.json({ error: couponResult.error, code: couponResult.code }, { status: couponResult.status });
     }
+    const discountAmountCents = couponResult.discountCents;
+    const appliedCouponCode = couponResult.code;
 
     const totalAmountCents = Math.max(1, itemsSubtotalCents - discountAmountCents + shippingAmountCents);
 

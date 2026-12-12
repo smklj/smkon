@@ -36,7 +36,7 @@ export default async function LojaLayout({
 
   return (
     <PaymentTermsProvider terms={settings.payment_terms}>
-      <CartProvider>
+      <CartProvider freeShippingMinCents={settings.free_shipping_min_cents}>
         <WishlistProvider>
           <Suspense fallback={<div style={{ minHeight: "100vh", background: "#f5f5f7" }} />}>
             <StoreShell
