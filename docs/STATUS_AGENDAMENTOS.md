@@ -2,7 +2,32 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 05/12/2026 — Fase 0 (sessão manual com o owner); Agendamento 2: A0.
+Última atualização: 12/12/2026 08:10 BRT — Integrador (rodada das 07:57).
+
+---
+
+## Integrador — fila de merge e saúde da `main`
+Atualizado a cada rodada do Agendamento 4. Nunca faz merge; a ordem abaixo é sugestão para o owner.
+
+**Saúde da `main` (`5da16ef`, sem commits novos desde 06/12/2026):** CI ✅ · Database migrations ✅ · Cloudflare Deploy ✅ mas **pula o deploy** (`CLOUDFLARE_API_TOKEN` ausente; run 47666550328 imprimiu "pulando deploy automático") · **Playwright · Build local ❌** desde 04/12/2026 · statuses "Vercel – smkon/smkonlj" ❌ "Account is blocked." (integração Git antiga, desligar na Vercel).
+- Causa raiz do Playwright: Supabase de **staging `xoyasrizivadxnpmzzno` continua `INACTIVE` (pausado)** — conferido pela API do Supabase em 12/12/2026 ~11:05 UTC. Só o owner resolve (Restore project). O PR #153 deixa a mensagem do login/E2E acionável.
+
+**Fila sugerida de merge (12/12/2026, rodada das 07:57):**
+| # | PR | Frente | Veredito | Depende de |
+|---|---|---|---|---|
+| 1 | #155 `feature/store-l2-listagem` (Loja L2) | Loja | ✅ Pode entrar (revisão de `e0dca1d`, 06/12; head não mudou) | — |
+| 2 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar (Playwright só fica verde com staging ativo) | — |
+| 3 | #154 este status (`chore/integrador-status`) | Integrador | docs | — |
+| 4 | #157 Dependabot `next` 16.4.6 → 16.5.0 | deps | CI verde; minor do Next — merge isolado, depois `build:vinext` + `check:worker` na `main` | — |
+| 5 | #158 Dependabot `@supabase/supabase-js` 2.119.2 → 2.120.0 | deps | CI verde (patch/minor) | — |
+| — | #159 `feature/store-l3-carrinho` (Loja L3, base #155) | Loja | ❌ Não entra (`73c050f`): conferência da sacola apaga item recém-adicionado (`cart-context.tsx:249/276`) e falha de variações remove linhas (`repository.ts` `getCartCatalog`). Checks locais verdes (793 testes, 0,93 MB) | #155 |
+| — | #156 `feature/admin-a01-integridade-pedidos` (Painel A0.1) | Painel | ❌ Não entra (`51cdefe`): cancelamento devolve estoque, mas `store_confirm_payment` aprova pedido cancelado (venda acima do estoque, receita e entrega digital). Checks locais verdes (765 testes) | — (migration nova só em arquivo) |
+
+Coerência entre frentes (12/12): #156 não toca `src/lib/store/*`; #155/#159 não têm migration; único conflito previsto entre eles é texto em `STATUS_AGENDAMENTOS.md`/`PENDENCIAS_MANUAIS.md`. `src/lib/analytics` intocado. #156 remove a policy de UPDATE de `store_orders` (tabela da Loja) — retrocompatível, registrar aceite da Loja.
+
+**PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6), #135, #131, #126, #113. Sugestão: o owner fechar ou retomar.
+
+**Saúde dos agendamentos (12/12, 11:00 UTC): limite de uso está travando as frentes.** De 07/12 a 12/12 quase nada rodou: últimos PRs — Painel #156 (07/12 00:03 UTC), Loja #159 (12/12 10:50 UTC, única rodada bem-sucedida hoje). Hoje: Painel 08:47 UTC e Studio 09:09 UTC **falharam com `USAGE_LIMIT_REACHED`** (~11 s após iniciar). Studio sem PR desde 06/12 (M2.3 não começou). Nenhum PR duplicado. Recomendação ao owner: reduzir a cadência (ex.: cada frente 1×/6 h intercaladas, ou pausar o Studio até as revisões de #156/#159 serem corrigidas), mantendo o Integrador.
 
 ---
 
@@ -19,10 +44,10 @@ Trabalho anterior **não retomado** sem autorização do owner: PRs abertos #137
 ## Cadência (America/Sao_Paulo) — de hora em hora desde 05/12/2026 (pedido do owner)
 | Agendamento | Minuto de cada hora | Prefixo de branch | Prefixo de commit |
 |---|---|---|---|
-| 3 — Content Studio | :07 | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
-| 1 — Loja Virtual | :27 | `feature/store-*` | `feat(store):` / `fix(store):` |
-| 2 — Painel de Controle | :47 | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
-| 4 — Integrador | :57 | `fix/integracao-*`, `chore/integrador-status` | `fix(integracao):` / `chore(integrador):` |
+| 3 — Content Studio | :07 (a cada 3 h desde 06/12 17:09 UTC) | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
+| 1 — Loja Virtual | :27 (a cada 3 h) | `feature/store-*` | `feat(store):` / `fix(store):` |
+| 2 — Painel de Controle | :47 (a cada 3 h) | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
+| 4 — Integrador | 01:57, 07:57, 13:57, 19:57 | `fix/integracao-*`, `chore/integrador-status` | `fix(integracao):` / `chore(integrador):` |
 
 Escalonados 20 min para não disputarem o mesmo `main`. Com rodadas a cada hora, **uma rodada pode começar enquanto a anterior da mesma frente ainda está aberta**: antes de criar branch, confira se já existe `feature/<frente>-*` com commit há menos de 90 min e, se existir, continue nela (sem force-push) em vez de abrir outra; nunca abra dois PRs para o mesmo marco.
 
