@@ -21,7 +21,7 @@ Até aqui o Editor PRO (`/studio/editor`) só criava texto e retângulo: camada 
 
 - **Inserir**: botão de imagem na barra de ferramentas, **Ctrl/⌘+Shift+K** (atalho do Figma para "inserir imagem"; personalizável) ou a paleta de comandos. O seletor mostra as imagens não arquivadas do workspace com miniatura e o estado da licença ("Licenciada", "Sem licença", "Licença vencida"…). Busca pelo nome vale para a biblioteca inteira (as páginas seguintes vêm sozinhas enquanto há texto). Teclado: Seta para baixo sai da busca para a grade, setas andam na grade, Enter insere, Esc fecha.
 - **Camada nova**: proporção original, no máximo 80% do documento (sem ampliar foto pequena), centrada na área visível, encaixe "Conter". Entra como um passo do histórico (Ctrl+Z desfaz; refazer não baixa de novo).
-- **Licença**: imagem sem licença comercial válida entra, com aviso para registrar a licença em Mídia antes de publicar a peça (mesma regra do editor v1; a fila de publicação continua sendo quem bloqueia).
+- **Licença**: imagem sem licença comercial válida entra, com aviso para registrar a licença em Mídia antes de publicar a peça (mesma regra do editor v1). **Correção da revisão de 12/12:** hoje nada bloqueia a publicação por licença — `src/lib/publication/**` (congelado para esta frente) não confere licença da mídia; o aviso é só orientação. Decisão do owner registrada em `PENDENCIAS_MANUAIS.md`.
 - **Propriedades da camada de imagem**: nome do arquivo, selo da licença, tamanho original, estado ("Baixando a imagem…", "Nova tentativa em N s", erro com "Tentar de novo"), encaixe Cobrir/Conter e **Proporção da imagem** (ajusta a altura da caixa à proporção original).
 - **Abrir projeto com imagens**: só os ids do documento são assinados, num pedido por lote (até 50 por pedido); enquanto baixa, o canvas mostra o marcador; quando chega, só aquela camada é rasterizada de novo.
 - **URL vencida** (10 min) ou recusada pelo Storage: o editor assina de novo uma vez sem contar tentativa. Rede ou servidor fora: tenta de novo em 1 s, 3 s e 9 s e para com o motivo. Sessão vencida: para na hora com "entre de novo".
@@ -75,6 +75,23 @@ Em produção o tempo até a foto depende da rede até o Supabase Storage (não 
 - **Exportar recusa imagem indisponível** com o nome da camada: exportar o marcador tracejado seria entregar peça errada.
 - **Sem miniatura redimensionada no servidor**: a transformação de imagem do Supabase é recurso pago (regra 9, custo zero); a miniatura usa a própria URL assinada, com `loading="lazy"`.
 - **Teste à prova de autosave**: recarregar a página menos de 0,8 s depois da última edição perde essa edição (debounce do autosave do M2; documentado no M2). O roteiro espera o autosave antes de recarregar; avisar ao fechar a aba com edição pendente fica como melhoria para um marco de workspace.
+
+## Revisão de 12/12/2026 (rodada agendada) — correções antes do PR
+
+A rodada de 06/12 deixou a branch pronta mas **sem PR**. Esta rodada refez a bateria inteira e passou o diff pelo revisor independente (`revisor-smkon`). Corrigido:
+
+| Achado | Correção | Teste |
+|---|---|---|
+| Foto que falhou de vez (rede caiu durante as 3 tentativas) ou mídia arquivada e depois restaurada não podia mais ser escolhida no seletor até recarregar: `ensure` devolvia a falha antiga | `ensure` trata pedido explícito como "Tentar de novo" (`rearm`: tentativas zeradas, URL da miniatura aproveitada se ainda vale); "Tentar de novo" do painel usa a mesma rotina | `tests/unit/studio-media.test.ts` — "escolher de novo (ensure) depois de falha definitiva ou de mídia restaurada" (falha no código antigo, passa no novo) |
+| Seletor podia dizer "Nenhuma imagem" com "Carregar mais" quando os 60 mais recentes eram vídeos (filtro depois da página) e assinava URLs de vídeo à toa | `listMedia` ganhou `kind` opcional (aditivo, retrocompatível); o Studio pede `kind = image` no banco | build + typecheck; a lista do harness já era só de imagens |
+| Id de vídeo numa camada de imagem (JSON importado, outro membro) assinava e baixava o vídeo inteiro | `signMediaUrls`/`findActiveMedia` ganharam `kind` opcional; o Studio assina só `image`. No navegador, resposta com `content-type` que não é imagem é cancelada antes de baixar o corpo | — |
+| Foco do teclado ia para o `body` ao escolher com Enter (botões `disabled`); Tab saía do diálogo `aria-modal`; foco não voltava a quem abriu | `aria-disabled` nas miniaturas, armadilha de Tab no diálogo, foco devolvido ao botão que abriu | `tests/gpu/workspace.mjs` — 2 verificações novas (53/53) |
+| `aliases` do motor (prévia da textura antiga) podiam acumular para camadas apagadas ou de outra página | `refreshAssets` descarta prévias de chaves que não estão mais no plano | `npm run test:gpu` 72/72 |
+| Doc dizia que a fila de publicação bloqueia mídia sem licença | Corrigido: nada bloqueia hoje (ver Licença acima); decisão do owner em `PENDENCIAS_MANUAIS.md` | — |
+
+Ficaram registrados, sem correção nesta rodada (não quebram nada): foto acima de 8192 px é decodificada duas vezes (pico de memória na decodificação); bitmaps em uso pelo documento não têm teto; Ctrl+Shift+K no Firefox abre o Console (atalho do navegador; o comando segue na barra e na paleta, e a tecla é personalizável); `refreshAssets` troca o memo inteiro do plano a cada foto que chega.
+
+Medições desta rodada (Chromium 158 headless, GPU em software, mesmo roteiro): escolher → camada 99 ms; escolher → pixels 226 ms; recarregar → foto 460 ms; foto 8K → na tela 355–545 ms; arrasto com a foto 8K mediana 59 quadros/s (mín. 39 no primeiro segundo); exportar 1920×1080 com a foto 8K 0,18–0,25 s.
 
 ## Próximo
 

@@ -169,15 +169,8 @@ export class MediaBitmapCache<B = ImageBitmap> {
   retry(id: string): void {
     const entry = this.entries.get(id);
     if (!entry || entry.state === "pronto" || entry.state === "carregando") return;
-    entry.attempts = 0;
-    entry.renewed = false;
     entry.url = undefined;
-    this.clearTimer(entry);
-    entry.state = "carregando";
-    entry.message = undefined;
-    this.toSign.add(id);
-    this.scheduleFlush();
-    this.changed();
+    this.rearm(entry);
   }
 
   /**
@@ -187,7 +180,11 @@ export class MediaBitmapCache<B = ImageBitmap> {
   async ensure(ids: readonly string[], timeoutMs = 30_000): Promise<EnsureResult> {
     for (const id of ids) {
       this.wanted.add(id);
-      this.request(id);
+      // Pedido explícito (escolher de novo no seletor, exportar) vale como "Tentar de novo":
+      // uma falha antiga (rede que caiu, mídia que voltou a existir) não pode responder sozinha.
+      const entry = this.entries.get(id);
+      if (entry && (entry.state === "ausente" || (entry.state === "erro" && entry.timer === undefined))) this.rearm(entry);
+      else this.request(id);
     }
     const settled = () => ids.every((id) => {
       const entry = this.entries.get(id);
@@ -240,6 +237,24 @@ export class MediaBitmapCache<B = ImageBitmap> {
       this.entries.set(id, entry);
     }
     return entry;
+  }
+
+  /** Volta uma entrada parada (erro/ausente) para "carregando" com as tentativas zeradas. URL ainda válida (ex.: a da miniatura) é aproveitada. */
+  private rearm(entry: Entry<B>): void {
+    if (this.disposed) return;
+    entry.attempts = 0;
+    entry.renewed = false;
+    this.clearTimer(entry);
+    entry.state = "carregando";
+    entry.message = undefined;
+    entry.lastUsed = ++this.tick;
+    if (entry.url && this.urlUsable(entry)) this.startLoad(entry);
+    else {
+      entry.url = undefined;
+      this.toSign.add(entry.id);
+      this.scheduleFlush();
+    }
+    this.changed();
   }
 
   private request(id: string): void {
@@ -432,6 +447,12 @@ export async function fetchImageBitmap(url: string, signal: AbortSignal): Promis
     throw new MediaLoadError("Sem conexão para baixar a imagem.");
   }
   if (!response.ok) throw new MediaLoadError(`O armazenamento recusou a imagem (HTTP ${response.status}).`, { status: response.status, retryable: response.status >= 500 || response.status === 429 || response.status === 400 || response.status === 403 });
+  // Não baixa o arquivo inteiro se o Storage diz que não é imagem (ex.: id de vídeo no documento).
+  const type = response.headers.get("content-type");
+  if (type && !/^image\//i.test(type) && !/^application\/octet-stream/i.test(type)) {
+    void response.body?.cancel();
+    throw new MediaLoadError("O arquivo não é uma imagem que este navegador consegue abrir.", { retryable: false });
+  }
   const blob = await response.blob();
   let probe: ImageBitmap;
   try {

@@ -11,7 +11,7 @@
  * entre as miniaturas; Enter/Espaço inserem; Esc fecha.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { LICENSE_STATUS_LABEL, LICENSE_STATUS_TONE } from "@/lib/media/types";
 import type { LibraryImage, MediaApi } from "@/lib/studio/media/types";
 
@@ -65,9 +65,32 @@ export function MediaLibraryDialog({ api, busyId, onPick, onClose }: Props) {
     };
   }, [api, want]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Foco: entra na busca; ao fechar, volta para quem abriu (botão da barra, paleta…).
   useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     searchRef.current?.focus();
+    return () => {
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
+
+  /** aria-modal: Tab e Shift+Tab circulam só dentro do diálogo. */
+  const trapTab = (event: ReactKeyboardEvent) => {
+    if (event.key !== "Tab" || !dialogRef.current) return;
+    const focusables = [...dialogRef.current.querySelectorAll<HTMLElement>("button:not([disabled]), input, a[href]")].filter((el) => el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const search = (text: string) => {
     queryRef.current = text;
@@ -96,6 +119,7 @@ export function MediaLibraryDialog({ api, busyId, onPick, onClose }: Props) {
   return (
     <div className="ws-modal-backdrop" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>
       <div
+        ref={dialogRef}
         className="ws-dialog ws-media"
         role="dialog"
         aria-modal="true"
@@ -104,7 +128,9 @@ export function MediaLibraryDialog({ api, busyId, onPick, onClose }: Props) {
           if (event.key === "Escape") {
             event.stopPropagation();
             onClose();
+            return;
           }
+          trapTab(event);
         }}
       >
         <header className="ws-dialog-head">
@@ -141,7 +167,7 @@ export function MediaLibraryDialog({ api, busyId, onPick, onClose }: Props) {
               </button>
             </p>
           ) : null}
-          {!loading && !error && items.length === 0 ? (
+          {!loading && !error && items.length === 0 && !cursor ? (
             <p className="ws-empty">
               Nenhuma imagem na biblioteca deste workspace. Envie em <Link href="/midia">Mídia</Link> e registre a licença; ela aparece aqui.
             </p>
@@ -156,10 +182,13 @@ export function MediaLibraryDialog({ api, busyId, onPick, onClose }: Props) {
                   <button
                     type="button"
                     className={`ws-media-item${busy ? " busy" : ""}`}
-                    disabled={!!busyId}
+                    // aria-disabled (não disabled): o foco do teclado fica na miniatura enquanto baixa.
+                    aria-disabled={!!busyId || undefined}
                     aria-busy={busy || undefined}
                     aria-label={`Inserir ${item.name} (${LICENSE_STATUS_LABEL[item.licenseStatus]})`}
-                    onClick={() => onPick(item)}
+                    onClick={() => {
+                      if (!busyId) onPick(item);
+                    }}
                     onKeyDown={(event) => {
                       const moves: Record<string, number | "row-up" | "row-down"> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: "row-up", ArrowDown: "row-down" };
                       const move = moves[event.key];

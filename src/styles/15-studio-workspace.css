@@ -540,8 +540,8 @@
 }
 .ws-media-item:hover:not(:disabled) { border-color: var(--ws-accent); }
 .ws-media-item:focus-visible { outline: none; box-shadow: var(--focus); border-color: var(--ws-accent); }
-.ws-media-item:disabled { cursor: progress; }
-.ws-media-item:disabled:not(.busy) { opacity: 0.5; }
+.ws-media-item[aria-disabled="true"] { cursor: progress; }
+.ws-media-item[aria-disabled="true"]:not(.busy) { opacity: 0.5; }
 .ws-media-thumb {
   position: relative;
   display: grid;

@@ -266,10 +266,14 @@ export class RenderEngine {
     this.rasterQueue = this.rasterQueue.filter((job) => !stale.has(job.contentKey));
     this.replan();
     if (!this.plan) return;
+    const current = new Set<string>();
     for (const item of planLayers(this.plan.items)) {
+      current.add(item.contentKey);
       const old = before.get(item.id);
       if (old && old !== item.contentKey) this.aliases.set(item.contentKey, old);
     }
+    // Prévia de camada que saiu do plano (apagada, outra página) nunca vai ser usada: não acumula.
+    for (const key of [...this.aliases.keys()]) if (!current.has(key)) this.aliases.delete(key);
   }
 
   // ---- geometria tela ↔ documento ----------------------------------------------------

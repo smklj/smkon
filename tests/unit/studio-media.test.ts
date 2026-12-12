@@ -220,6 +220,35 @@ test("cache: servidor fora tenta de novo com espera crescente, para com motivo e
   assert.equal(h.cache.info(A)?.attempts, 0);
 });
 
+test("cache: escolher de novo (ensure) depois de falha definitiva ou de mídia restaurada tenta outra vez", async () => {
+  let failing = true;
+  let archived = true;
+  const h = harness({
+    sign: async (ids) => {
+      if (failing) throw new Error("Failed to fetch");
+      return { ok: true, urls: archived ? {} : Object.fromEntries(ids.map((id) => [id, `https://storage.test/${id}`])), expiresAt: Date.now() * 2 };
+    },
+  });
+  h.cache.want([A]);
+  await h.settle();
+  await h.advance(1_000);
+  await h.advance(3_000);
+  await h.advance(9_000);
+  assert.equal(h.cache.info(A)?.state, "erro");
+  failing = false;
+  // Rede voltou: o seletor manda a URL da miniatura e espera a imagem.
+  h.cache.seed(A, "https://storage.test/miniatura-a", Date.now() * 2);
+  const repick = await h.cache.ensure([A], 5_000);
+  assert.deepEqual(repick.ready, [A], "a falha antiga não responde sozinha");
+  assert.equal(h.cache.info(A)?.attempts, 0);
+  // Arquivada: fica ausente; restaurada na biblioteca, escolher de novo funciona.
+  const absent = await h.cache.ensure([B], 5_000);
+  assert.equal(absent.failed[0]?.state, "ausente");
+  archived = false;
+  const restored = await h.cache.ensure([B], 5_000);
+  assert.deepEqual(restored.ready, [B]);
+});
+
 test("cache: sessão vencida não fica tentando", async () => {
   let calls = 0;
   const h = harness({ sign: async () => (calls++, { ok: false, code: "sem_sessao", message: "Sessão expirada: entre de novo para usar a biblioteca." }) });

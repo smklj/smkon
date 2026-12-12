@@ -806,7 +806,19 @@ async function mediaChecks(browser, port, errors, shot) {
     await page.locator(".ws-media-search input").fill("azul");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
+    // Durante o download o foco continua na miniatura (aria-disabled, não disabled).
+    const focusWhileBusy = await page.evaluate(() => !!document.activeElement?.closest(".ws-media"));
     await page.waitForSelector(".ws-media", { state: "detached", timeout: 20_000 });
+    const focusAfter = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "");
+    check("mídia: foco fica no diálogo enquanto baixa e volta ao botão que abriu", focusWhileBusy && /^Inserir imagem da biblioteca/.test(focusAfter), `durante=${focusWhileBusy} · depois=${focusAfter}`);
+    // Tab circula dentro do diálogo (aria-modal).
+    await placeButton.click();
+    await page.waitForSelector(".ws-media-item", { timeout: 10_000 });
+    for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+    const trapped = await page.evaluate(() => !!document.activeElement?.closest(".ws-media"));
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".ws-media", { state: "detached", timeout: 5_000 });
+    check("mídia: Tab não sai do diálogo do seletor", trapped, `foco dentro=${trapped}`);
     const toast = (await page.locator(".ws-toast").last().textContent()) ?? "";
     check("mídia: teclado (Seta + Enter) insere; sem licença entra com aviso para registrar", /Sem licença/.test(toast) && /registre a licença/.test(toast), toast);
     await page.waitForFunction(() => document.querySelector(".ws-media-status")?.textContent?.includes("Original"), null, { timeout: 10_000 });
