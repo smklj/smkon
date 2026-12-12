@@ -2,7 +2,7 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 12/12/2026 14:10 BRT — Integrador (rodada das 13:57).
+Última atualização: 12/12/2026 20:05 BRT — Integrador (rodada das 19:57).
 
 ---
 
@@ -10,29 +10,30 @@ Memória persistente das três frentes agendadas. Cada rodada começa do zero: *
 Atualizado a cada rodada do Agendamento 4. Nunca faz merge; a ordem abaixo é sugestão para o owner.
 
 **Saúde da `main` (`5da16ef`, sem commits novos desde 06/12/2026):** CI ✅ · Database migrations ✅ · Cloudflare Deploy ✅ mas **pula o deploy** (`CLOUDFLARE_API_TOKEN` ausente) · **Playwright · Build local ❌** desde 04/12/2026 · statuses "Vercel – smkon/smkonlj" ❌ "Account is blocked." (integração Git antiga, desligar na Vercel).
-- Causa raiz do Playwright: Supabase de **staging `xoyasrizivadxnpmzzno` continua `INACTIVE` (pausado)** — conferido pela API do Supabase em 12/12/2026 ~17:00 UTC. Só o owner resolve (Restore project). O PR #153 deixa a mensagem do login/E2E acionável.
+- Causa raiz do Playwright: Supabase de **staging `xoyasrizivadxnpmzzno` continua `INACTIVE` (pausado)** — conferido de novo pela API do Supabase em 12/12/2026 ~23:00 UTC. Só o owner resolve (Restore project). O PR #153 deixa a mensagem do login/E2E acionável.
 
-**Fila sugerida de merge (12/12/2026, rodada das 13:57):**
+**Fila sugerida de merge (12/12/2026, rodada das 19:57):**
 | # | PR | Frente | Veredito | Depende de |
 |---|---|---|---|---|
 | 1 | #155 `feature/store-l2-listagem` (Loja L2) | Loja | ✅ Pode entrar (`e0dca1d`) | — |
 | 2 | #159 `feature/store-l3-carrinho` (Loja L3) | Loja | ✅ Pode entrar (`3e772a5`; 796 testes, 0,93 MB) | #155 |
-| 3 | #161 `feature/studio-m2-3-midia` (Studio M2.3) | Studio | ✅ Pode entrar (`a5dda30`; 761 testes, 0,92 MB) | — |
-| 4 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar (Playwright só fica verde com staging ativo) | — |
-| 5 | #154 este status (`chore/integrador-status`) | Integrador | docs | — |
-| 6 | #157 Dependabot `next` 16.4.6 → 16.5.0 | deps | CI verde; minor do Next — merge isolado, depois `build:vinext` + `check:worker` na `main` | — |
-| 7 | #158 Dependabot `@supabase/supabase-js` 2.119.2 → 2.120.0 | deps | CI verde | — |
-| — | #162 `feature/store-l4-checkout` (Loja L4) | Loja | ❌ Não entra (`dd2883f`): entrega digital/e-mail ignoram `order.status` — pedido cancelado e pago depois entrega o arquivo (`digital-delivery.ts:48-64`, webhook MP `:182`/`:240`). Checks locais verdes (816 testes, 0,94 MB) | #159 |
+| 3 | #162 `feature/store-l4-checkout` (Loja L4) | Loja | ✅ Pode entrar (`1fff67d`; 816 testes, 0,94 MB; bloqueio do pedido cancelado corrigido) | #159 |
+| 4 | #161 `feature/studio-m2-3-midia` (Studio M2.3) | Studio | ✅ Pode entrar (`a5dda30`; 761 testes, 0,92 MB) | — |
+| 5 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar (Playwright só fica verde com staging ativo) | — |
+| 6 | #154 este status (`chore/integrador-status`) | Integrador | docs | — |
+| 7 | #157 Dependabot `next` 16.4.6 → 16.5.0 | deps | CI verde; minor do Next — merge isolado, depois `build:vinext` + `check:worker` na `main` | — |
+| 8 | #158 Dependabot `@supabase/supabase-js` 2.119.2 → 2.120.0 | deps | CI verde | — |
 | — | #156 `feature/admin-a01-integridade-pedidos` (Painel A0.1) | Painel | ❌ Não entra (`51cdefe`, sem mudança): `store_confirm_payment` aprova pedido cancelado | — |
 | — | #160 `feature/admin-a1-integracoes` (Painel A1) | Painel | ✅ no diff (`745c120`; 787 testes, 0,94 MB), mas só entra **depois do #156** e com base trocada para `main` | #156 |
 
-Ordem: a pilha da Loja vai base → topo (#155 → #159 → #162). #161 é independente. #160 espera o #156.
+Ordem: a pilha da Loja vai base → topo (#155 → #159 → #162), agora toda ✅. #161 é independente. #160 espera o #156.
 
-**Coerência entre frentes (12/12 13:57):** #156 (cancelamento muda só `status`; RPC aprova pago de cancelado) e #162 (entrega olha só `payment_status`) divergem no mesmo ponto. Proposto nos dois PRs: Loja nega entrega/e-mail com `status in (cancelled, refunded)`; Painel faz a RPC recusar aprovar pedido `cancelled` (pagamento "a estornar"). #162 muda o contrato `StoreDigitalDeliveryView` (campos removidos não eram lidos fora da Loja). #161 adiciona parâmetro opcional `kind` em `src/lib/media/repository.ts` (fora do mapa do Studio; aditivo, aceito). Sobreposições de arquivo só dentro das pilhas; `src/lib/analytics` e `src/lib/publication` intocados.
+**Coerência entre frentes (12/12 19:57):** a divergência #156 × #162 está pela metade. A Loja fez a parte dela no `1fff67d`: entrega e e-mail são negados com `status`/`payment_status` cancelado ou reembolsado. **Falta o Painel (#156):** a RPC `store_confirm_payment` precisa recusar aprovar pedido `cancelled` e marcar o pagamento "a estornar". Sem isso, pagamento aprovado em pedido cancelado fica sem trilha financeira. #162 muda o contrato `StoreDigitalDeliveryView` (campos removidos não eram lidos fora da Loja). #161 adiciona parâmetro opcional `kind` em `src/lib/media/repository.ts` (fora do mapa do Studio; aditivo, aceito). Sobreposições de arquivo só dentro das pilhas; `src/lib/analytics` e `src/lib/publication` intocados.
 
 **PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6), #135, #131, #126, #113. Sugestão: o owner fechar ou retomar.
 
 **Saúde dos agendamentos (12/12, 17:00 UTC):** as frentes voltaram a rodar após as falhas `USAGE_LIMIT_REACHED` da manhã: Loja corrigiu #159 (11:47 UTC) e abriu #162 (16:57), Painel abriu #160 (12:15), Studio abriu #161 (12:37). Nenhum PR duplicado. Painel abriu A1 empilhado sobre o A0.1 barrado em vez de corrigir o #156 — a próxima rodada do Painel deve corrigir o #156 primeiro (boot sequence, passo 3).
+- 12/12 23:00 UTC: depois das 17:00 UTC só a Loja publicou (#162: `27141a6`, `1fff67d`, respondendo à revisão). Studio (#161) e Painel (#156/#160) estão sem commit novo. **O Painel continua sem corrigir o #156**, que trava o #160. Nenhum PR duplicado.
 
 ---
 
