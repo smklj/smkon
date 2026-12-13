@@ -29,6 +29,9 @@ jobs:
       STORE_DEMO_CATALOG: "1"
       NEXT_PUBLIC_SITE_URL: http://localhost:3100
       NEXT_TELEMETRY_DISABLED: "1"
+      # A loja não usa os binários CUDA do onnxruntime-node (ADR-002: sem ONNX no servidor). O
+      # download do NuGet no postinstall deu timeout no primeiro run deste job; pular evita a queda.
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
