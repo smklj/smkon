@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
-import { findWorkspace } from "@/lib/tenancy/service";
+import { requirePanelPermission } from "@/lib/admin/access";
+import { createServiceClientAs } from "@/lib/admin/service-actor";
 import {
   derivedProductFields,
   firstError,
@@ -12,16 +12,11 @@ import {
   productSlug,
 } from "@/lib/admin/product-input";
 
+/** Catálogo da loja: permissão `store.products.write` (dono, administrador, editor). */
 async function authContext() {
-  const supabase = await createClient();
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) return { response: jsonError(401, "not_authenticated", "Não autenticado.") } as const;
-  const workspace = await findWorkspace(supabase, user.id);
-  if (!workspace) return { response: jsonError(409, "no_workspace", "Workspace ainda não criado.") } as const;
-  const isAdmin = workspace.role === "owner" || workspace.role === "admin";
-  if (!isAdmin) return { response: jsonError(403, "forbidden", "Acesso restrito a administradores.") } as const;
-
-  return { supabase, workspace, userId: user.id } as const;
+  const ctx = await requirePanelPermission("store.products.write");
+  if ("response" in ctx) return { response: ctx.response } as const;
+  return { supabase: ctx.supabase, workspace: ctx.workspace, userId: ctx.user.id } as const;
 }
 
 export async function GET() {
@@ -70,7 +65,8 @@ export async function POST(request: Request) {
     }
     const { fulfillment_mode, ...fields } = parsed.value;
 
-    const serviceClient = createServiceClient();
+    // Autor na trilha (A2): o banco registra a pessoa da sessão, não "servidor".
+    const serviceClient = createServiceClientAs(ctx.userId);
     if (!serviceClient) {
       return jsonError(503, "service_unavailable", "Servidor sem SUPABASE_SERVICE_ROLE_KEY: cadastro de produto indisponível.");
     }
@@ -118,7 +114,7 @@ export async function PATCH(request: Request) {
     const id = typeof body === "object" && body !== null ? (body as Record<string, unknown>).id : null;
     if (typeof id !== "string" || !UUID_RE.test(id)) return jsonError(400, "missing_id", "ID do produto é obrigatório.");
 
-    const serviceClient = createServiceClient();
+    const serviceClient = createServiceClientAs(ctx.userId);
     if (!serviceClient) {
       return jsonError(503, "service_unavailable", "Servidor sem SUPABASE_SERVICE_ROLE_KEY: edição de produto indisponível.");
     }

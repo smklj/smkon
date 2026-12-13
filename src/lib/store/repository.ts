@@ -93,8 +93,10 @@ export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
 export async function saveStoreSettings(
   orgId: string,
   settings: Partial<StoreSettings>,
+  /** Opcional (Painel A2): cliente service role que informa o autor à trilha de auditoria. */
+  client?: ReturnType<typeof createServiceClient>,
 ): Promise<StoreSettings> {
-  const supabase = createServiceClient();
+  const supabase = client ?? createServiceClient();
   if (!supabase) throw new Error("Supabase service client not available.");
 
   const payload = {

@@ -1,34 +1,20 @@
 import { type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
-import { findWorkspace } from "@/lib/tenancy/service";
+import { requirePanelPermission } from "@/lib/admin/access";
+import { createServiceClientAs } from "@/lib/admin/service-actor";
 
 export const dynamic = "force-dynamic";
 
 const COUPON_CODE_RE = /^[A-Z0-9_-]{3,40}$/;
 
+/** Cupons: permissão `store.coupons.write` (dono, administrador). */
 async function requireAdminWorkspace() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  const ctx = await requirePanelPermission("store.coupons.write");
+  if ("response" in ctx) return { error: ctx.response };
+  const { user, workspace } = ctx;
 
-  if (error || !user) {
-    return { error: jsonError(401, "not_authenticated", "Não autenticado.") };
-  }
-
-  const workspace = await findWorkspace(supabase, user.id);
-  if (!workspace) {
-    return { error: jsonError(403, "workspace_not_found", "Workspace não encontrado.") };
-  }
-
-  if (workspace.role !== "owner" && workspace.role !== "admin") {
-    return { error: jsonError(403, "forbidden", "Apenas owner ou admin pode gerenciar cupons.") };
-  }
-
-  const service = createServiceClient();
+  // Escrita com service role levando o autor à trilha de auditoria (A2).
+  const service = createServiceClientAs(user.id);
   if (!service) {
     return { error: jsonError(503, "service_unavailable", "Configuração de serviço indisponível.") };
   }

@@ -1,32 +1,24 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
-import { findWorkspace } from "@/lib/tenancy/service";
+import { requirePanelPermission } from "@/lib/admin/access";
 import { orderUpdateErrorMessage, validateOrderUpdate, type OrderSnapshot } from "@/lib/admin/order-status";
 import {
   ADMIN_ORDER_COLUMNS,
   ADMIN_ORDER_LIST_LIMIT,
   mapAdminOrderRow,
   mapOrderSummary,
+  withoutCustomer,
 } from "@/lib/admin/store-orders";
 
 /**
  * Pedidos da Loja no Painel. Tudo com a sessão do usuário (RLS + funções do banco que conferem
  * o papel): o painel não usa service role para pedido. Status e rastreio só mudam por
  * `store_admin_update_order`; pagamento e reembolso só pelo provedor (`store_confirm_payment`).
+ *
+ * Permissões (A2): ler `store.orders.read` (dono, administrador, atendente, financeiro); mudar
+ * `store.orders.update` (dono, administrador, atendente). Nome/e-mail do cliente só com
+ * `store.customers.read`; receita do resumo só com `store.revenue.read` (o banco já devolve nula).
  */
-async function authContext() {
-  const supabase = await createClient();
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) return { response: jsonError(401, "not_authenticated", "Não autenticado.") } as const;
-  const workspace = await findWorkspace(supabase, user.id);
-  if (!workspace) return { response: jsonError(409, "no_workspace", "Workspace ainda não criado.") } as const;
-  const isAdmin = workspace.role === "owner" || workspace.role === "admin";
-  if (!isAdmin) return { response: jsonError(403, "forbidden", "Acesso restrito a administradores.") } as const;
-
-  return { supabase, workspace } as const;
-}
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function optionalString(value: unknown): string | null {
@@ -35,7 +27,7 @@ function optionalString(value: unknown): string | null {
 
 export async function GET() {
   try {
-    const ctx = await authContext();
+    const ctx = await requirePanelPermission("store.orders.read");
     if ("response" in ctx) return ctx.response;
     const organizationId = ctx.workspace.organizationId;
 
@@ -56,10 +48,16 @@ export async function GET() {
     const rows = (list.data ?? []) as unknown as Record<string, unknown>[];
     const summaryRow = Array.isArray(summary.data) ? (summary.data[0] as Record<string, unknown> | undefined) : undefined;
 
+    const showCustomer = ctx.can("store.customers.read");
     return NextResponse.json({
-      orders: rows.map(mapAdminOrderRow),
+      orders: rows.map(mapAdminOrderRow).map((order) => (showCustomer ? order : withoutCustomer(order))),
       summary: mapOrderSummary(summaryRow),
       listLimit: ADMIN_ORDER_LIST_LIMIT,
+      access: {
+        customers: showCustomer,
+        revenue: ctx.can("store.revenue.read"),
+        update: ctx.can("store.orders.update"),
+      },
     });
   } catch (err) {
     return toErrorResponse("api.admin.store.orders.get", err, "Falha ao consultar pedidos da loja.");
@@ -68,7 +66,7 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
-    const ctx = await authContext();
+    const ctx = await requirePanelPermission("store.orders.update");
     if ("response" in ctx) return ctx.response;
 
     const body: unknown = await request.json().catch(() => null);

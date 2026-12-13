@@ -4,16 +4,17 @@
  * aqui só decidimos o que a interface oferece e qual workspace está ativo.
  */
 
-export type MemberRole = "owner" | "admin" | "analyst" | "viewer";
+import { PANEL_ROLES, PANEL_ROLE_LABEL, type PanelRole } from "../admin/permissions.ts";
 
-export const MEMBER_ROLES: readonly MemberRole[] = ["owner", "admin", "analyst", "viewer"];
+/**
+ * Papéis do workspace. A lista e os nomes vêm da matriz de permissões do Painel (A2):
+ * dono, administrador, editor (`analyst` no banco), atendente, financeiro e leitor.
+ */
+export type MemberRole = PanelRole;
 
-export const ROLE_LABEL: Record<MemberRole, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  analyst: "Analista",
-  viewer: "Leitura",
-};
+export const MEMBER_ROLES: readonly MemberRole[] = PANEL_ROLES;
+
+export const ROLE_LABEL: Record<MemberRole, string> = PANEL_ROLE_LABEL;
 
 export function isMemberRole(value: unknown): value is MemberRole {
   return typeof value === "string" && (MEMBER_ROLES as readonly string[]).includes(value);

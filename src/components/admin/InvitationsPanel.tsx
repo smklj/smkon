@@ -2,18 +2,21 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/PageHeader";
+import { INVITABLE_PANEL_ROLES, PANEL_ROLE_LABEL, isPanelRole } from "@/lib/admin/permissions";
 
 type Invitation = {
   id: string;
   email: string;
-  role: "admin" | "analyst" | "viewer";
+  role: "admin" | "analyst" | "support" | "finance" | "viewer";
   created_at: string;
   expires_at: string;
   accepted_at: string | null;
   revoked_at: string | null;
 };
 
-const ROLE_LABEL: Record<Invitation["role"], string> = { admin: "Admin", analyst: "Analista", viewer: "Leitura" };
+function roleLabel(role: string): string {
+  return isPanelRole(role) ? PANEL_ROLE_LABEL[role] : role;
+}
 
 function statusOf(item: Invitation): { label: string; tone: "ok" | "warn" | "neutral" | "danger" } {
   if (item.accepted_at) return { label: "Aceito", tone: "ok" };
@@ -135,9 +138,9 @@ export function InvitationsPanel() {
         />
         <label className="sr-only" htmlFor="invite-role">Papel</label>
         <select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as Invitation["role"])} disabled={busy}>
-          <option value="viewer">Leitura</option>
-          <option value="analyst">Analista</option>
-          <option value="admin">Admin</option>
+          {[...INVITABLE_PANEL_ROLES].reverse().map((item) => (
+            <option key={item} value={item}>{PANEL_ROLE_LABEL[item]}</option>
+          ))}
         </select>
         <button type="submit" className="button button-primary" disabled={busy} aria-busy={busy}>
           {busy ? "Enviando…" : "Convidar"}
@@ -167,7 +170,7 @@ export function InvitationsPanel() {
                 <div className="row-main">
                   <p className="row-title">{item.email}</p>
                   <p className="row-meta">
-                    {ROLE_LABEL[item.role]} · enviado em {new Date(item.created_at).toLocaleDateString("pt-BR")}
+                    {roleLabel(item.role)} · enviado em {new Date(item.created_at).toLocaleDateString("pt-BR")}
                     {pending ? ` · expira em ${new Date(item.expires_at).toLocaleDateString("pt-BR")}` : ""}
                   </p>
                 </div>

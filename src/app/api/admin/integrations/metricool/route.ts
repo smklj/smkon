@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
-import { findWorkspace } from "@/lib/tenancy/service";
+import { requirePanelPermission } from "@/lib/admin/access";
+import { createServiceClientAs } from "@/lib/admin/service-actor";
+import { isMissingSchemaObject } from "@/lib/tenancy/members";
 import { errorFields, log } from "@/lib/observability/log";
 import { checkStoreRateLimit, sha256Hex } from "@/lib/security/store-security";
 import { validateMetricoolCredentials } from "@/lib/admin/integration-input";
@@ -19,19 +19,16 @@ export const dynamic = "force-dynamic";
  *
  * Salva (ou troca) a credencial do Metricool do workspace. Ordem: valida o formato → confere o
  * token no próprio Metricool (nada inválido é salvo) → cifra em envelope AES-256-GCM amarrado ao
- * workspace e ao blog → grava por `metricool_set_credentials` (service_role) → sincroniza as contas.
+ * workspace e ao blog → grava por `admin_set_metricool_credentials` (service_role; confere a
+ * permissão do autor no banco e registra a troca na auditoria, sem valor) → sincroniza as contas.
  * O token nunca volta na resposta nem vai para o log.
  */
 export async function PUT(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user }, error } = await supabase.auth.getUser();
-    if (error || !user) return jsonError(401, "not_authenticated", "Não autenticado.");
-    const workspace = await findWorkspace(supabase, user.id);
-    if (!workspace) return jsonError(409, "no_workspace", "Workspace ainda não criado.");
-    if (workspace.role !== "owner" && workspace.role !== "admin") {
-      return jsonError(403, "forbidden", "Só owner ou admin troca credenciais de integração.");
-    }
+    // A2: permissão integrations.manage (dono, administrador); o banco confere de novo.
+    const ctx = await requirePanelPermission("integrations.manage");
+    if ("response" in ctx) return ctx.response;
+    const { user, workspace } = ctx;
 
     const limit = checkStoreRateLimit(`admin-metricool-save:${user.id}`, 5, 60_000);
     if (!limit.allowed) {
@@ -47,7 +44,7 @@ export async function PUT(request: Request) {
     }
     const { blogId, userToken } = parsed.value;
 
-    const service = createServiceClient();
+    const service = createServiceClientAs(user.id);
     if (!service) return jsonError(503, "service_not_configured", "Chave de servidor do Supabase ausente: cadastre SUPABASE_SECRET_KEY.");
 
     let keyring;
@@ -83,15 +80,24 @@ export async function PUT(request: Request) {
     const untyped = service as unknown as {
       rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: { message?: string; code?: string } | null }>;
     };
-    const { error: saveError } = await untyped.rpc("metricool_set_credentials", {
+    const credential = {
       p_organization_id: organizationId,
       p_blog_id: blogId,
       p_user_token_hash: sha256Hex(userToken),
       p_encrypted_token: envelope,
-    });
+    };
+    let { error: saveError } = await untyped.rpc("admin_set_metricool_credentials", { ...credential, p_actor_id: user.id });
+    if (saveError && isMissingSchemaObject(saveError)) {
+      // Banco ainda sem a migration do A2: grava pelo caminho antigo (sem trilha no banco) e avisa no log.
+      log("warn", "admin.integrations.metricool.audit_unavailable", { organizationId });
+      ({ error: saveError } = await untyped.rpc("metricool_set_credentials", credential));
+    }
+    if (saveError?.message?.includes("forbidden")) {
+      return jsonError(403, "forbidden", "Seu papel não permite trocar credenciais de integração.");
+    }
     if (saveError) throw saveError;
 
-    // Registro sem valores (a trilha de auditoria completa chega no Marco A2).
+    // Sem valores: a trilha completa (quem, quando, quais campos) fica na auditoria do banco.
     log("info", "admin.integrations.metricool.saved", { organizationId, actorId: user.id, blogId });
 
     let synced: number | null = null;

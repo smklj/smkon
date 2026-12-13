@@ -6,15 +6,17 @@ import { OrderManageDialog } from "@/components/admin/store/OrderManageDialog";
 import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
 import { PAYMENT_STATUS_TONE, orderStatusLabel, paymentStatusLabel } from "@/lib/admin/order-status";
 import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder } from "@/lib/admin/store-orders";
+import { can, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
 
-function formatBRL(cents: number): string {
+function formatBRL(cents: number | null): string {
+  if (cents === null) return "—";
   return (cents / 100).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL",
   });
 }
 
-type TabType = "produtos" | "pedidos" | "cupons" | "metricas" | "aparencia";
+type TabType = StoreTab;
 
 interface StoreCouponRow {
   id: string;
@@ -40,7 +42,13 @@ export function StoreAdminClient({
   initialSettings: StoreSettings;
   providerStatus?: StoreProviderStatusItem[];
 }) {
-  const [activeTab, setActiveTab] = useState<TabType>("produtos");
+  // Abas por permissão (A2): atendente só vê Pedidos; financeiro, Pedidos e Vendas; editor, Produtos.
+  // O servidor recusa de novo cada rota; esconder aqui só evita botão que daria 403.
+  const tabs = visibleStoreTabs(userRole);
+  const showTab = (tab: TabType) => tabs.includes(tab);
+  const canUpdateOrders = can(userRole, "store.orders.update");
+  const canSeeCustomers = can(userRole, "store.customers.read");
+  const [activeTab, setActiveTab] = useState<TabType>(tabs[0] ?? "pedidos");
 
   // Products state
   const [products, setProducts] = useState<StoreProduct[]>([]);
@@ -84,7 +92,7 @@ export function StoreAdminClient({
 
   // Coupons state
   const [coupons, setCoupons] = useState<StoreCouponRow[]>([]);
-  const [couponsLoading, setCouponsLoading] = useState(true);
+  const [couponsLoading, setCouponsLoading] = useState(() => showTab("cupons"));
   const [couponsCheckedAt, setCouponsCheckedAt] = useState(0);
   const [savingCoupon, setSavingCoupon] = useState(false);
   const [couponFeedback, setCouponFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -115,6 +123,7 @@ export function StoreAdminClient({
 
   useEffect(() => {
     let active = true;
+    if (!showTab("cupons")) return;
     fetch("/api/admin/store/coupons")
       .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
       .then(({ ok, data }) => {
@@ -130,6 +139,7 @@ export function StoreAdminClient({
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- papel fixo durante a página
   }, []);
 
   const handleCreateCoupon = async (e: React.FormEvent) => {
@@ -268,17 +278,22 @@ export function StoreAdminClient({
     let mounted = true;
     const loadInitial = async () => {
       try {
+        // Só busca o que o papel pode ver (A2).
         const [prodRes, ordRes] = await Promise.all([
-          fetch("/api/admin/store/products"),
-          fetch("/api/admin/store/orders"),
+          showTab("produtos") ? fetch("/api/admin/store/products") : Promise.resolve(null),
+          showTab("pedidos") ? fetch("/api/admin/store/orders") : Promise.resolve(null),
         ]);
         if (!mounted) return;
-        const prodData = await prodRes.json();
-        if (prodRes.ok && Array.isArray(prodData.products)) {
-          setProducts(prodData.products);
+        if (prodRes) {
+          const prodData = await prodRes.json();
+          if (prodRes.ok && Array.isArray(prodData.products)) {
+            setProducts(prodData.products);
+          }
         }
-        const ordData = (await ordRes.json().catch(() => ({}))) as Record<string, unknown>;
-        applyOrdersResponse(ordRes.ok, ordRes.status, ordData);
+        if (ordRes) {
+          const ordData = (await ordRes.json().catch(() => ({}))) as Record<string, unknown>;
+          applyOrdersResponse(ordRes.ok, ordRes.status, ordData);
+        }
       } catch {
         if (mounted) setOrdersError("Sem conexão com o servidor. Confira a internet e tente de novo.");
       } finally {
@@ -292,6 +307,7 @@ export function StoreAdminClient({
     return () => {
       mounted = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- papel fixo durante a página
   }, []);
 
   const handleTogglePublish = async (product: StoreProduct) => {
@@ -394,50 +410,66 @@ export function StoreAdminClient({
     <div style={{ display: "grid", gap: "24px" }}>
       {/* Abas */}
       <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid var(--line)", paddingBottom: "12px" }}>
-        <button
-          type="button"
-          onClick={() => setActiveTab("produtos")}
-          className={`app-nav-item ${activeTab === "produtos" ? "active" : ""}`}
-          style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-        >
-          🛍️ Produtos & Shopee ({products.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("pedidos")}
-          className={`app-nav-item ${activeTab === "pedidos" ? "active" : ""}`}
-          style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-        >
-          📦 Pedidos & Envios ({orders.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("metricas")}
-          className={`app-nav-item ${activeTab === "metricas" ? "active" : ""}`}
-          style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-        >
-          📈 Vendas & Métricas
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("cupons")}
-          className={`app-nav-item ${activeTab === "cupons" ? "active" : ""}`}
-          style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-        >
-          🎟️ Cupons ({coupons.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("aparencia")}
-          className={`app-nav-item ${activeTab === "aparencia" ? "active" : ""}`}
-          style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-        >
-          ⚙️ Aparência & Integrações
-        </button>
+        {showTab("produtos") && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("produtos")}
+            className={`app-nav-item ${activeTab === "produtos" ? "active" : ""}`}
+            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
+          >
+            🛍️ Produtos & Shopee ({products.length})
+          </button>
+        )}
+        {showTab("pedidos") && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("pedidos")}
+            className={`app-nav-item ${activeTab === "pedidos" ? "active" : ""}`}
+            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
+          >
+            📦 Pedidos & Envios ({orders.length})
+          </button>
+        )}
+        {showTab("metricas") && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("metricas")}
+            className={`app-nav-item ${activeTab === "metricas" ? "active" : ""}`}
+            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
+          >
+            📈 Vendas & Métricas
+          </button>
+        )}
+        {showTab("cupons") && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("cupons")}
+            className={`app-nav-item ${activeTab === "cupons" ? "active" : ""}`}
+            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
+          >
+            🎟️ Cupons ({coupons.length})
+          </button>
+        )}
+        {showTab("aparencia") && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("aparencia")}
+            className={`app-nav-item ${activeTab === "aparencia" ? "active" : ""}`}
+            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
+          >
+            ⚙️ Aparência & Integrações
+          </button>
+        )}
       </div>
 
       {/* ABA 1: PRODUTOS */}
-      {activeTab === "produtos" && (
+      {tabs.length === 0 && (
+        <p className="feedback-error" role="alert">
+          Seu papel não tem acesso à Gestão da Loja. Peça ao dono do workspace para ajustar seu papel.
+        </p>
+      )}
+
+      {activeTab === "produtos" && showTab("produtos") && (
         <section className="panel">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
             <div>
@@ -566,7 +598,7 @@ export function StoreAdminClient({
       )}
 
       {/* ABA 2: PEDIDOS */}
-      {activeTab === "pedidos" && (
+      {activeTab === "pedidos" && showTab("pedidos") && (
         <section className="panel">
           <div style={{ marginBottom: "20px" }}>
             <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
@@ -612,12 +644,12 @@ export function StoreAdminClient({
                 <thead>
                   <tr style={{ borderBottom: "1px solid var(--line)", textAlign: "left", color: "var(--muted)" }}>
                     <th style={{ padding: "12px 8px" }}>Código</th>
-                    <th style={{ padding: "12px 8px" }}>Cliente</th>
+                    {canSeeCustomers && <th style={{ padding: "12px 8px" }}>Cliente</th>}
                     <th style={{ padding: "12px 8px" }}>Total</th>
                     <th style={{ padding: "12px 8px" }}>Pagamento</th>
                     <th style={{ padding: "12px 8px" }}>Status</th>
                     <th style={{ padding: "12px 8px" }}>Rastreio</th>
-                    <th style={{ padding: "12px 8px" }}>Ações</th>
+                    {canUpdateOrders && <th style={{ padding: "12px 8px" }}>Ações</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -626,10 +658,12 @@ export function StoreAdminClient({
                       <td style={{ padding: "12px 8px", fontWeight: "700", color: "var(--store-accent)" }}>
                         {o.order_code}
                       </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        <div style={{ color: "#fff" }}>{o.customer_name}</div>
-                        <div style={{ fontSize: "11px", color: "var(--muted)" }}>{o.customer_email}</div>
-                      </td>
+                      {canSeeCustomers && (
+                        <td style={{ padding: "12px 8px" }}>
+                          <div style={{ color: "#fff" }}>{o.customer_name}</div>
+                          <div style={{ fontSize: "11px", color: "var(--muted)" }}>{o.customer_email}</div>
+                        </td>
+                      )}
                       <td style={{ padding: "12px 8px", fontWeight: "700", color: "#fff" }}>
                         {formatBRL(o.total_cents)}
                       </td>
@@ -654,18 +688,20 @@ export function StoreAdminClient({
                           <span style={{ color: "var(--muted)" }}>Sem rastreio</span>
                         )}
                       </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOrdersNotice(null);
-                            setSelectedOrder(o);
-                          }}
-                          className="button button-secondary button-small"
-                        >
-                          Gerenciar
-                        </button>
-                      </td>
+                      {canUpdateOrders && (
+                        <td style={{ padding: "12px 8px" }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOrdersNotice(null);
+                              setSelectedOrder(o);
+                            }}
+                            className="button button-secondary button-small"
+                          >
+                            Gerenciar
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -676,7 +712,7 @@ export function StoreAdminClient({
       )}
 
       {/* ABA 3: VENDAS & MÉTRICAS */}
-      {activeTab === "metricas" && (
+      {activeTab === "metricas" && showTab("metricas") && (
         <section className="panel">
           <div style={{ marginBottom: "24px" }}>
             <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
@@ -728,7 +764,7 @@ export function StoreAdminClient({
       )}
 
       {/* ABA 4: APARÊNCIA & INTEGRAÇÕES */}
-      {activeTab === "aparencia" && (
+      {activeTab === "aparencia" && showTab("aparencia") && (
         <section className="panel">
           <div style={{ marginBottom: "24px" }}>
             <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
@@ -794,7 +830,7 @@ export function StoreAdminClient({
               </div>
             </div>
 
-            <StoreProviderStatus items={providerStatus} restricted={userRole !== "owner" && userRole !== "admin"} />
+            <StoreProviderStatus items={providerStatus} restricted={!can(userRole, "integrations.manage")} />
 
             {settingsNotice && (
               <div style={{ color: "var(--ok)", fontSize: "13px" }}>{settingsNotice}</div>
@@ -813,7 +849,7 @@ export function StoreAdminClient({
       )}
 
       {/* ABA 5: CUPONS */}
-      {activeTab === "cupons" && (
+      {activeTab === "cupons" && showTab("cupons") && (
         <section style={{ display: "grid", gap: "18px" }}>
           <div className="panel" style={{ padding: "22px" }}>
             <h2 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "6px" }}>

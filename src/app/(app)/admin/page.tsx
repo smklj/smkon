@@ -9,6 +9,7 @@ import { IntegrationHubPanel } from "@/components/admin/IntegrationHubPanel";
 import { InvitationsPanel } from "@/components/admin/InvitationsPanel";
 import { MembersPanel } from "@/components/admin/MembersPanel";
 import { ReadinessPanel } from "@/components/admin/ReadinessPanel";
+import { RolesPanel } from "@/components/admin/RolesPanel";
 import { PageHeader, SectionHeading } from "@/components/ui/PageHeader";
 import { AREAS, REVENUE_DOMAINS } from "@/lib/admin/constants";
 
@@ -28,6 +29,9 @@ export default function AdminPage() {
           <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
             <Link className="link" href="/admin/integracoes">
               Central de Integrações
+            </Link>
+            <Link className="link" href="/admin/auditoria">
+              Auditoria
             </Link>
             <Link className="link" href="/admin/loja">
               Gestão da Loja Virtual
@@ -56,6 +60,21 @@ export default function AdminPage() {
         <SectionHeading id="membros-titulo" title="Membros" aside={<span className="muted">papéis e acesso</span>} />
         <MembersPanel />
       </section>
+
+      <details className="panel panel-collapsible">
+        <summary>
+          <SectionHeading
+            id="papeis-titulo"
+            title="Papéis e permissões"
+            aside={<span className="muted">dono · administrador · editor · atendente · financeiro · leitor</span>}
+          />
+        </summary>
+        <p className="row-meta" style={{ margin: "0 0 12px" }}>
+          A mesma matriz vale no servidor e no banco (RLS). Toda mudança fica na{" "}
+          <Link className="link" href="/admin/auditoria">auditoria</Link>.
+        </p>
+        <RolesPanel />
+      </details>
 
       <section className="panel" aria-labelledby="convites-titulo">
         <SectionHeading id="convites-titulo" title="Convites" aside={<span className="muted">acesso somente por convite</span>} />
