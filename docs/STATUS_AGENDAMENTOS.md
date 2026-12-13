@@ -2,7 +2,51 @@
 
 Memória persistente das três frentes agendadas. Cada rodada começa do zero: **leia este arquivo e `docs/ARCHITECTURE_DECISIONS.md` antes de codar**, e atualize a seção da sua frente ao terminar (marco entregue, PR, testes reais, próximo passo exato). Pendências humanas vão só em `docs/PENDENCIAS_MANUAIS.md`.
 
-Última atualização: 05/12/2026 — Fase 0 (sessão manual com o owner); Agendamento 2: A0.
+Última atualização: 13/12/2026 14:20 BRT — Integrador (rodada das 13:57).
+
+---
+
+## Integrador — fila de merge e saúde da `main`
+Atualizado a cada rodada do Agendamento 4. Nunca faz merge; a ordem abaixo é sugestão para o owner.
+
+**Saúde da `main` (`5da16ef`, sem commits novos desde 06/12/2026; conferido 13/12 ~17:10 UTC):** CI ✅ · Database migrations ✅ · **Playwright · Build local ✅** (re-run do job em 13/12 17:00 UTC, tentativa 2 do run 47666550272) · Cloudflare Deploy ✅ mas **pula o deploy** (`CLOUDFLARE_API_TOKEN` ausente) · statuses "Vercel – smkon/smkonlj" ❌ "Account is blocked." (integração Git antiga, desligar na Vercel).
+- Playwright resolvido: o staging `xoyasrizivadxnpmzzno` voltou a `ACTIVE_HEALTHY` (API do Supabase, 13/12 ~16:55 UTC) e o login QA passou. O PR #153 continua útil (mensagem acionável se o staging pausar de novo; plano grátis pausa por inatividade).
+
+**Fila sugerida de merge (13/12/2026, rodada das 13:57):**
+| # | PR | Frente | Veredito | Depende de |
+|---|---|---|---|---|
+| 1 | #155 `feature/store-l2-listagem` (Loja L2) | Loja | ✅ Pode entrar (`e0dca1d`) | — |
+| 2 | #159 `feature/store-l3-carrinho` (Loja L3) | Loja | ✅ Pode entrar (`3e772a5`; 796 testes, 0,93 MB) | #155 |
+| 3 | #162 `feature/store-l4-checkout` (Loja L4) | Loja | ✅ Pode entrar (`1fff67d`; 816 testes, 0,94 MB; bloqueio do pedido cancelado corrigido) | #159 |
+| 4 | #164 `feature/store-l5-funil` (Loja L5) | Loja | ✅ Pode entrar (`3ca743d`; 837 testes, `test:db` 40 ok, 0,95 MB; pedido sem sessão, trava de consentimento no servidor; base legal da medição é pendência do owner) | #162 |
+| 4a | #166 `feature/store-l6-seo-performance` (Loja L6) | Loja | ✅ Pode entrar (`014692e`; 858 testes, 0,96 MB; 6 melhorias para o L6.1 no comentário, a principal: `headers()` no layout tira o ISR da home). **Antes do merge:** owner decide `STORE_NOINDEX=1` até o domínio definitivo | #164 |
+| 4b | #161 `feature/studio-m2-3-midia` (Studio M2.3) | Studio | ✅ Pode entrar (`a5dda30`; 761 testes, 0,92 MB) | — |
+| 5 | #153 `fix/integracao-login-auth-indisponivel` | Integrador | ✅ Pode entrar (Playwright só fica verde com staging ativo) | — |
+| 6 | #154 este status (`chore/integrador-status`) | Integrador | docs | — |
+| 7 | #157 Dependabot `next` 16.4.6 → 16.5.0 | deps | CI verde; minor do Next — merge isolado, depois `build:vinext` + `check:worker` na `main` | — |
+| 8 | #158 Dependabot `@supabase/supabase-js` 2.119.2 → 2.120.0 | deps | CI verde | — |
+| — | #156 `feature/admin-a01-integridade-pedidos` (Painel A0.1) | Painel | ❌ Não entra (`51cdefe`, sem mudança): `store_confirm_payment` aprova pedido cancelado | — |
+| — | #160 `feature/admin-a1-integracoes` (Painel A1) | Painel | ✅ no diff (`745c120`; 787 testes, 0,94 MB), mas só entra **depois do #156** e com base trocada para `main` | #156 |
+| — | #163 `feature/admin-a2-papeis-auditoria` (Painel A2) | Painel | ✅ no diff (`2840fd1`; 813 testes, 0,95 MB), mas só entra **depois do #156 → #160** | #160 |
+| — | #165 `feature/admin-a3-padrao-tabela` (Painel A3) | Painel | ✅ no diff (`97db59f`; 831 testes, `test:db` 41 ok, 0,96 MB; 6 melhorias não bloqueantes no comentário), mas só entra **depois do #156 → #160 → #163** | #163 |
+
+Ordem: a pilha da Loja vai base → topo (#155 → #159 → #162 → #164 → #166), toda ✅. #161 é independente. A pilha do Painel (#156 → #160 → #163 → #165) está travada pelo #156.
+
+**Coerência entre frentes (13/12 13:57):** L6 (#166) só acrescenta `requestConsent`/`consentSnapshot` em `src/lib/analytics/consent.ts` (aditivo, contrato do L5 intacto) e `cache()` em `getStoreSettings`; recomprime `public/brand/*` (usadas só pela Loja e pelo admin da loja). Ponto Painel × Loja: o admin ainda grava `/brand/brand-identity-board.jpg` como foto padrão (dívida A0, corrigida no #156); até o #156 entrar, o `seo.ts` do L6 pode publicar essa imagem como `Product.image` — o L6.1 deve tratar `/brand/*` como placeholder. Novo workflow `.github/workflows/store-perf.yml` roda em PR de qualquer frente; pedido ao L6.1 restringir `paths`.
+
+**Coerência (13/12 07:57):** A3 (#165) usa `member_can` (`store.orders.read`, `store.customers.read`) e lê `store_orders` só pela sessão; as listas de status do A3 batem com os `check` do banco, e a pilha da Loja (#155–#164) não altera esses `check`. L5 `3ca743d` tirou `session_id` do pedido (`store_order_attributions`) e proibiu sessão em `purchase`; o futuro A5 deve contar `purchase` por pedido, não por sessão (taxa checkout→compra pode passar de 100% em amostra pequena, porque compra sem consentimento entra sem sessão). Migrations novas das pilhas sem colisão de timestamp. `src/lib/analytics` só muda no L5; `src/lib/publication` intocado.
+
+**Coerência (13/12 01:57):** L5 (#164) implementa o contrato do ADR-008 em `src/lib/analytics` sem renomear evento; `revenue_channel` separado de `traffic_type`; `purchase` só no webhook, idempotente. **Nova divergência leve L5 × A2:** as policies do L5 usam `role in ('owner','admin','analyst')` fixo e o A2 passa o painel para `member_can`; compatível hoje, mas `finance` não lerá atribuição (precisa no A6). Proposta (apontada nos dois PRs): o Painel A5 cria `analytics.read` (owner/admin/analyst/finance) e troca as duas policies numa migration nova. A2 amplia o tipo de papel em `src/lib/studio/cloud/types.ts` (escopo do Studio; aditivo, `canWriteCloud` é allowlist, aceito). Sobreposição de código entre as pilhas Loja e Painel: só `src/lib/store/repository.ts` (A2 acrescenta parâmetro opcional; sem conflito lógico).
+
+**Anterior (12/12 19:57):** a divergência #156 × #162 está pela metade. A Loja fez a parte dela no `1fff67d`: entrega e e-mail são negados com `status`/`payment_status` cancelado ou reembolsado. **Falta o Painel (#156):** a RPC `store_confirm_payment` precisa recusar aprovar pedido `cancelled` e marcar o pagamento "a estornar". Sem isso, pagamento aprovado em pedido cancelado fica sem trilha financeira. #162 muda o contrato `StoreDigitalDeliveryView` (campos removidos não eram lidos fora da Loja). #161 adiciona parâmetro opcional `kind` em `src/lib/media/repository.ts` (fora do mapa do Studio; aditivo, aceito). Sobreposições de arquivo só dentro das pilhas; `src/lib/analytics` e `src/lib/publication` intocados.
+
+**PRs antigos fora das frentes (não retomados sem o owner):** #137 → #138 → #139 (pilha Fábrica R4→R5→R6), #135, #131, #126, #113. Sugestão: o owner fechar ou retomar.
+
+**Saúde dos agendamentos (12/12, 17:00 UTC):** as frentes voltaram a rodar após as falhas `USAGE_LIMIT_REACHED` da manhã: Loja corrigiu #159 (11:47 UTC) e abriu #162 (16:57), Painel abriu #160 (12:15), Studio abriu #161 (12:37). Nenhum PR duplicado. Painel abriu A1 empilhado sobre o A0.1 barrado em vez de corrigir o #156 — a próxima rodada do Painel deve corrigir o #156 primeiro (boot sequence, passo 3).
+- 12/12 23:00 UTC: depois das 17:00 UTC só a Loja publicou (#162: `27141a6`, `1fff67d`, respondendo à revisão). Studio (#161) e Painel (#156/#160) estão sem commit novo. **O Painel continua sem corrigir o #156**, que trava o #160. Nenhum PR duplicado.
+- 13/12 17:10 UTC: Loja abriu o **#166 (L6)** às 11:16 UTC (desviou do L4b registrado, com justificativa no STATUS). Painel e Studio sem commit novo desde a rodada anterior; **#156 ainda sem correção** (trava #160, #163, #165). Nenhum PR duplicado.
+- 13/12 11:00 UTC: Painel abriu o **#165 (A3)** às 06:16 UTC, **quarto PR sobre o #156 barrado, ainda sem corrigi-lo**. Loja sem commit desde 04:59 UTC (#164 `3ca743d`). Studio sem commit há ~23 h (desde 12/12 12:25 UTC, #161). Nenhum PR duplicado. Staging continua `INACTIVE` (API do Supabase, 13/12 ~11:00 UTC). Recomendação: travar o prompt do Painel para corrigir o #156 antes de qualquer marco novo.
+- 13/12 05:00 UTC: Painel abriu o **#163 (A2)** às 00:16 UTC, empilhado de novo sobre a pilha barrada, **sem corrigir o #156** (terceiro PR em cima do bloqueio). Loja abriu o **#164 (L5)** às 04:47 UTC. Studio sem commit desde 12/12 12:25 UTC (#161). Nenhum PR duplicado. Staging continua `INACTIVE` (API do Supabase, 13/12 ~05:00 UTC).
 
 ---
 
@@ -19,10 +63,10 @@ Trabalho anterior **não retomado** sem autorização do owner: PRs abertos #137
 ## Cadência (America/Sao_Paulo) — de hora em hora desde 05/12/2026 (pedido do owner)
 | Agendamento | Minuto de cada hora | Prefixo de branch | Prefixo de commit |
 |---|---|---|---|
-| 3 — Content Studio | :07 | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
-| 1 — Loja Virtual | :27 | `feature/store-*` | `feat(store):` / `fix(store):` |
-| 2 — Painel de Controle | :47 | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
-| 4 — Integrador | :57 | `fix/integracao-*`, `chore/integrador-status` | `fix(integracao):` / `chore(integrador):` |
+| 3 — Content Studio | :07 (a cada 3 h desde 06/12 17:09 UTC) | `feature/studio-*` | `feat(studio):` / `fix(studio):` |
+| 1 — Loja Virtual | :27 (a cada 3 h) | `feature/store-*` | `feat(store):` / `fix(store):` |
+| 2 — Painel de Controle | :47 (a cada 3 h) | `feature/admin-*` | `feat(admin):` / `fix(admin):` |
+| 4 — Integrador | 01:57, 07:57, 13:57, 19:57 | `fix/integracao-*`, `chore/integrador-status` | `fix(integracao):` / `chore(integrador):` |
 
 Escalonados 20 min para não disputarem o mesmo `main`. Com rodadas a cada hora, **uma rodada pode começar enquanto a anterior da mesma frente ainda está aberta**: antes de criar branch, confira se já existe `feature/<frente>-*` com commit há menos de 90 min e, se existir, continue nela (sem force-push) em vez de abrir outra; nunca abra dois PRs para o mesmo marco.
 
