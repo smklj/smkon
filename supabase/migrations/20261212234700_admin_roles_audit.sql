@@ -105,7 +105,6 @@ insert into public.role_permissions (role, permission) values
   ('admin', 'store.revenue.read'),
   ('admin', 'store.coupons.write'),
   ('admin', 'store.settings.write'),
-  ('analyst', 'store.products.write'),
   ('support', 'store.orders.read'),
   ('support', 'store.orders.update'),
   ('support', 'store.customers.read'),
@@ -309,10 +308,13 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 4. Loja: RLS e funções por permissão
 -- ---------------------------------------------------------------------------
+-- Leitura DIRETA da linha do pedido (com nome, e-mail, telefone e endereço do cliente) só para
+-- quem tem store.customers.read (dono, administrador, atendente). A RLS é por linha: o Financeiro
+-- lê pedidos pela função store_admin_list_orders, que devolve a lista sem os dados do cliente.
 drop policy if exists "owners admins read store orders" on public.store_orders;
 create policy "panel reads store orders"
 on public.store_orders for select to authenticated
-using ((select public.member_can(organization_id, 'store.orders.read')));
+using ((select public.member_can(organization_id, 'store.customers.read')));
 
 drop policy if exists "owners admins read store order items" on public.store_order_items;
 create policy "panel reads store order items"
@@ -329,10 +331,8 @@ create policy "panel reads shipment events"
 on public.store_shipment_events for select to authenticated
 using ((select public.member_can(organization_id, 'store.orders.read')));
 
-drop policy if exists "owners admins insert shipment events" on public.store_shipment_events;
-create policy "panel inserts shipment events"
-on public.store_shipment_events for insert to authenticated
-with check ((select public.member_can(organization_id, 'store.orders.update')));
+-- Inserção direta de evento de envio continua como antes (owner/admin): o Atendente muda
+-- status e rastreio só por store_admin_update_order, que valida a transição.
 
 drop policy if exists "owners admins read digital deliveries" on public.store_digital_deliveries;
 create policy "panel reads digital deliveries"
@@ -544,7 +544,67 @@ $$;
 revoke all on function public.store_admin_update_order(uuid, text, text, text, text) from public, anon;
 grant execute on function public.store_admin_update_order(uuid, text, text, text, text) to authenticated;
 
+-- Lista de pedidos do painel: quem tem store.orders.read (inclui Financeiro). Nome e e-mail do
+-- cliente só com store.customers.read; telefone, endereço, tokens e Pix nunca saem por aqui.
+create or replace function public.store_admin_list_orders(p_organization_id uuid, p_limit integer default 100)
+returns table (
+  id uuid,
+  order_code text,
+  status text,
+  payment_status text,
+  payment_method text,
+  has_physical_items boolean,
+  has_digital_items boolean,
+  customer_name text,
+  customer_email text,
+  total_cents integer,
+  currency text,
+  tracking_code text,
+  tracking_url text,
+  shipping_carrier text,
+  shipping_service_name text,
+  shipping_status text,
+  created_at timestamptz,
+  updated_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_customers boolean;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if not public.member_can(p_organization_id, 'store.orders.read') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  v_customers := public.member_can(p_organization_id, 'store.customers.read');
+
+  return query
+    select
+      o.id, o.order_code::text, o.status::text, o.payment_status::text, o.payment_method::text,
+      o.has_physical_items, o.has_digital_items,
+      case when v_customers then o.customer_name::text end,
+      case when v_customers then o.customer_email::text end,
+      o.total_cents::integer, o.currency::text, o.tracking_code::text, o.tracking_url::text,
+      o.shipping_carrier::text, o.shipping_service_name::text, o.shipping_status::text,
+      o.created_at, o.updated_at
+    from public.store_orders o
+    where o.organization_id = p_organization_id
+    order by o.created_at desc, o.id desc
+    limit least(greatest(coalesce(p_limit, 100), 1), 500);
+end;
+$$;
+
+revoke all on function public.store_admin_list_orders(uuid, integer) from public, anon;
+grant execute on function public.store_admin_list_orders(uuid, integer) to authenticated;
+
 -- Resumo: contagens para quem lê pedidos; receita só para quem tem store.revenue.read.
+-- security definer (antes invoker): a leitura direta de store_orders agora exige
+-- store.customers.read, e o Financeiro precisa das contagens e da receita.
 create or replace function public.store_admin_order_summary(p_organization_id uuid)
 returns table (
   total_orders bigint,
@@ -555,23 +615,33 @@ returns table (
   refunded_orders bigint,
   awaiting_dispatch_orders bigint
 )
-language sql
+language plpgsql
 stable
-security invoker
+security definer
 set search_path = ''
 as $$
-  select
-    count(*),
-    count(*) filter (where o.status = 'pending_payment'),
-    count(*) filter (where o.payment_status = 'approved'),
-    case when public.member_can(p_organization_id, 'store.revenue.read')
-      then coalesce(sum(o.total_cents) filter (where o.payment_status = 'approved'), 0)::bigint
-    end,
-    count(*) filter (where o.status = 'cancelled'),
-    count(*) filter (where o.status = 'refunded'),
-    count(*) filter (where o.status in ('paid', 'preparing') and o.has_physical_items)
-  from public.store_orders o
-  where o.organization_id = p_organization_id;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if not public.member_can(p_organization_id, 'store.orders.read') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  return query
+    select
+      count(*),
+      count(*) filter (where o.status = 'pending_payment'),
+      count(*) filter (where o.payment_status = 'approved'),
+      case when public.member_can(p_organization_id, 'store.revenue.read')
+        then coalesce(sum(o.total_cents) filter (where o.payment_status = 'approved'), 0)::bigint
+      end,
+      count(*) filter (where o.status = 'cancelled'),
+      count(*) filter (where o.status = 'refunded'),
+      count(*) filter (where o.status in ('paid', 'preparing') and o.has_physical_items)
+    from public.store_orders o
+    where o.organization_id = p_organization_id;
+end;
 $$;
 
 revoke all on function public.store_admin_order_summary(uuid) from public, anon;
@@ -757,7 +827,8 @@ using (
 );
 
 -- Redação de campos sensíveis (dados pessoais e segredos) na consulta. Mesmo padrão de
--- AUDIT_SENSITIVE_KEY_PATTERN em src/lib/admin/audit.ts (o teste confere o texto).
+-- AUDIT_SENSITIVE_KEY_PATTERN em src/lib/admin/audit.ts (o teste confere o texto). content_hash
+-- fica visível: é a prova da versão aprovada (regra 3), não segredo.
 create or replace function public.audit_redact(p_data jsonb)
 returns jsonb
 language sql
@@ -770,7 +841,7 @@ as $$
       select jsonb_object_agg(
         e.key,
         case
-          when e.key ~* '(email|phone|cpf|cnpj|document|address|token|secret|password|hash|encrypt|cipher|_key$|^key$|postal|^ip$|ip_address|customer_name|full_name|birth)' then to_jsonb('[oculto]'::text)
+          when e.key <> 'content_hash' and e.key ~* '(email|phone|cpf|cnpj|document|address|token|secret|password|hash|encrypt|cipher|_key$|^key$|postal|^ip$|ip_address|customer_name|full_name|birth)' then to_jsonb('[oculto]'::text)
           when jsonb_typeof(e.value) = 'object' then public.audit_redact(e.value)
           else e.value
         end

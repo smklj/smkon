@@ -9,8 +9,10 @@
  * Papéis gravados em `organization_members.role` (valores do banco → nome na tela):
  * - owner   → Dono: tudo, inclusive papéis e remoção de membros.
  * - admin   → Administrador: opera tudo, menos papéis/remoção (continua como antes).
- * - analyst → Editor: catálogo, conteúdo e Studio. O valor do banco segue `analyst` para não
- *   quebrar Studio, IA e inteligência de produto, que já liberam edição para ele.
+ * - analyst → Editor: conteúdo, Studio e evidências de produto, como já era. O valor do banco
+ *   segue `analyst` para não quebrar Studio, IA e inteligência de produto. NÃO ganhou o catálogo
+ *   da loja no A2: seria ampliar o privilégio de um papel existente sem decisão do owner
+ *   (PENDENCIAS_MANUAIS.md); a RLS de `products` continua owner/admin.
  * - support → Atendente: pedidos (status, rastreio, dados do cliente), sem receita.
  * - finance → Financeiro: receita, pagamentos e a trilha financeira, sem dados de entrega.
  * - viewer  → Leitor: só leitura do que já era visível a qualquer membro.
@@ -31,7 +33,7 @@ export const PANEL_ROLE_LABEL: Record<PanelRole, string> = {
 export const PANEL_ROLE_DESCRIPTION: Record<PanelRole, string> = {
   owner: "Tudo, inclusive papéis, remoção de membros e credenciais.",
   admin: "Opera loja, integrações, convites e auditoria. Não muda papéis.",
-  analyst: "Cadastra e edita produtos, conteúdo e projetos do Studio.",
+  analyst: "Conteúdo, Studio e evidências de produto. Sem catálogo da loja.",
   support: "Atende pedidos: status, rastreio e dados do cliente. Não vê receita.",
   finance: "Vê receita, pagamentos e a trilha financeira. Não altera pedidos.",
   viewer: "Só leitura do workspace.",
@@ -72,7 +74,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
 const MATRIX: Record<PanelRole, readonly Permission[]> = {
   owner: PERMISSIONS,
   admin: PERMISSIONS.filter((permission) => permission !== "members.manage"),
-  analyst: ["store.products.write"],
+  analyst: [],
   support: ["store.orders.read", "store.orders.update", "store.customers.read"],
   finance: ["store.orders.read", "store.revenue.read", "audit.read_finance"],
   viewer: [],

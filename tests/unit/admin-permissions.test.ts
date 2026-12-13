@@ -45,8 +45,9 @@ test("financeiro vê receita e trilha financeira, não muda pedido nem vê clien
   assert.equal(can("finance", "audit.read"), false);
 });
 
-test("editor (analyst no banco) só mexe no catálogo; leitor nada", () => {
-  assert.deepEqual([...permissionsFor("analyst")], ["store.products.write"]);
+test("editor (analyst no banco) não ganha o catálogo da loja no A2; leitor nada", () => {
+  // Ampliar o privilégio de um papel existente exige decisão do owner (PENDENCIAS_MANUAIS.md).
+  assert.deepEqual([...permissionsFor("analyst")], []);
   assert.equal(PANEL_ROLE_LABEL.analyst, "Editor");
   assert.deepEqual([...permissionsFor("viewer")], []);
 });
@@ -65,7 +66,7 @@ test("abas da Gestão da Loja seguem a permissão", () => {
   assert.deepEqual(visibleStoreTabs("owner"), ["produtos", "pedidos", "metricas", "cupons", "aparencia"]);
   assert.deepEqual(visibleStoreTabs("support"), ["pedidos"]);
   assert.deepEqual(visibleStoreTabs("finance"), ["pedidos", "metricas"]);
-  assert.deepEqual(visibleStoreTabs("analyst"), ["produtos"]);
+  assert.deepEqual(visibleStoreTabs("analyst"), []);
   assert.deepEqual(visibleStoreTabs("viewer"), []);
 });
 
@@ -96,5 +97,5 @@ test("papéis do check constraint e da matriz no banco batem com o TS", () => {
 test("tabelas financeiras e padrão de redação iguais no banco e no TS", () => {
   const finance = FINANCE_AUDIT_TABLES.map((table) => `'${table}'`).join(", ");
   assert.equal(MIGRATION.split(`table_name in (${finance})`).length - 1, 2, "policy e função usam a mesma lista");
-  assert.ok(MIGRATION.includes(`e.key ~* '${AUDIT_SENSITIVE_KEY_PATTERN}'`));
+  assert.ok(MIGRATION.includes(`e.key <> 'content_hash' and e.key ~* '${AUDIT_SENSITIVE_KEY_PATTERN}'`));
 });

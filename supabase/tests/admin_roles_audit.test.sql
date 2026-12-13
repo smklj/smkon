@@ -41,7 +41,7 @@ select tests.throws(
   'organization_members_role_check', '1b papel fora da lista é recusado');
 
 -- 2. Matriz de permissões: semeada e só leitura
-select tests.ok((select count(*) from public.role_permissions) = 30, '2a matriz com 30 pares (espelho do TS)');
+select tests.ok((select count(*) from public.role_permissions) = 29, '2a matriz com 29 pares (espelho do TS)');
 select tests.ok(
   not exists (select 1 from public.role_permissions where role = 'viewer')
   and not exists (select 1 from public.role_permissions where role = 'admin' and permission = 'members.manage'),
@@ -86,15 +86,24 @@ select public.store_confirm_payment(:'order2', 'mercado_pago', 'mp-a2-2', 'appro
 set local role authenticated;
 select tests.login(:'viewer_a');
 select tests.ok((select count(*) from public.store_orders) = 0, '3a leitor não lê pedidos');
+select tests.throws(format($$select * from public.store_admin_list_orders(%L)$$, :'org_a'), 'forbidden', '3a2 leitor não lista pedidos');
+select tests.throws(format($$select * from public.store_admin_order_summary(%L)$$, :'org_a'), 'forbidden', '3a3 leitor não vê resumo');
 select tests.throws(
   format($$select public.store_admin_update_order(%L, 'cancelled', 'Cliente desistiu da compra')$$, :'order1'),
   'forbidden', '3b leitor não muda status');
 
 select tests.login(:'editor_a');
 select tests.ok((select count(*) from public.store_orders) = 0, '3c editor não lê pedidos');
+select tests.ok(not public.member_can(:'org_a', 'store.products.write'), '3c2 editor (analyst) não ganhou o catálogo da loja');
 
 select tests.login(:'finance_a');
-select tests.ok((select count(*) from public.store_orders where organization_id = :'org_a') = 2, '3d financeiro lê pedidos');
+select tests.ok((select count(*) from public.store_orders) = 0,
+  '3d financeiro NÃO lê a linha do pedido direto (nome, e-mail, telefone, endereço)');
+select tests.ok(
+  (select count(*) from public.store_admin_list_orders(:'org_a')) = 2
+  and not exists (select 1 from public.store_admin_list_orders(:'org_a') where customer_email is not null or customer_name is not null),
+  '3d2 financeiro lista pedidos pela função, sem dados do cliente');
+select tests.ok((select total_orders from public.store_admin_order_summary(:'org_a')) = 2, '3d3 resumo do financeiro conta todos os pedidos');
 select tests.ok((select count(*) from public.store_payments) >= 1, '3e financeiro lê pagamentos');
 select tests.ok(
   (select approved_revenue_cents from public.store_admin_order_summary(:'org_a')) > 0,
@@ -105,6 +114,13 @@ select tests.throws(
 
 select tests.login(:'support_a');
 select tests.ok((select count(*) from public.store_orders where organization_id = :'org_a') = 2, '3h atendente lê pedidos');
+select tests.ok(
+  (select count(*) from public.store_admin_list_orders(:'org_a') where customer_email = 'cliente-a2@smkon.test') = 2,
+  '3h2 atendente vê o e-mail do cliente na lista');
+select tests.throws(
+  format($$insert into public.store_shipment_events (organization_id, order_id, status, description) values (%L, %L, 'delivered', 'forjado')$$,
+    :'org_a', :'order2'),
+  '42501', '3h3 atendente não grava evento de envio direto (só pela função)');
 select tests.ok((select count(*) from public.store_payments) = 0, '3i atendente não lê pagamentos');
 select tests.ok(
   (select approved_revenue_cents from public.store_admin_order_summary(:'org_a')) is null
@@ -258,7 +274,8 @@ reset role;
 -- 7. Redação
 select tests.ok(
   public.audit_redact('{"customer_email":"a@b.c","status":"paid","nested":{"user_token_hash":"x","name":"Caneca"}}'::jsonb)
-    = '{"customer_email":"[oculto]","status":"paid","nested":{"user_token_hash":"[oculto]","name":"Caneca"}}'::jsonb,
-  '7a e-mail e hash ocultos, inclusive aninhados; nome de produto fica');
+    = '{"customer_email":"[oculto]","status":"paid","nested":{"user_token_hash":"[oculto]","name":"Caneca"}}'::jsonb
+  and public.audit_redact('{"content_hash":"abc","token":"x"}'::jsonb) = '{"content_hash":"abc","token":"[oculto]"}'::jsonb,
+  '7a e-mail e hash ocultos, inclusive aninhados; nome de produto e content_hash ficam');
 
 rollback;

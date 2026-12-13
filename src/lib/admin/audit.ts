@@ -204,8 +204,9 @@ export function auditQuery(filters: Partial<AuditFilters>): string {
   return params.toString();
 }
 
+/** `content_hash` fica visível: é a prova da versão aprovada (regra 3), não segredo. */
 export function isSensitiveKey(key: string): boolean {
-  return SENSITIVE_KEY.test(key);
+  return key !== "content_hash" && SENSITIVE_KEY.test(key);
 }
 
 /** Segunda camada de redação (o banco já redige). Objetos aninhados também. */

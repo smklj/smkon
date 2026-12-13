@@ -102,6 +102,7 @@ test("redação esconde dados pessoais e segredos, inclusive aninhados", () => {
     user_token_hash: "abc",
     encrypted_config: { iv: "x" },
     idempotency_key: "k",
+    content_hash: "abc123",
     name: "Caneca",
     shipping: { postal_code: "01001000", city: "São Paulo" },
   });
@@ -112,6 +113,7 @@ test("redação esconde dados pessoais e segredos, inclusive aninhados", () => {
     user_token_hash: REDACTED,
     encrypted_config: REDACTED,
     idempotency_key: REDACTED,
+    content_hash: "abc123",
     name: "Caneca",
     shipping: { postal_code: REDACTED, city: "São Paulo" },
   });

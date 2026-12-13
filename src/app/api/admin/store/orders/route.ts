@@ -3,7 +3,6 @@ import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { requirePanelPermission } from "@/lib/admin/access";
 import { orderUpdateErrorMessage, validateOrderUpdate, type OrderSnapshot } from "@/lib/admin/order-status";
 import {
-  ADMIN_ORDER_COLUMNS,
   ADMIN_ORDER_LIST_LIMIT,
   mapAdminOrderRow,
   mapOrderSummary,
@@ -31,14 +30,13 @@ export async function GET() {
     if ("response" in ctx) return ctx.response;
     const organizationId = ctx.workspace.organizationId;
 
+    // A2: a lista vem de store_admin_list_orders (confere store.orders.read e só devolve nome/e-mail
+    // do cliente com store.customers.read). A leitura direta de store_orders exige customers.read.
+    const untyped = ctx.supabase as unknown as {
+      rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>;
+    };
     const [list, summary] = await Promise.all([
-      ctx.supabase
-        .from("store_orders")
-        // Colunas da migration (ver src/lib/admin/store-orders.ts): o tipo gerado à mão diverge.
-        .select(ADMIN_ORDER_COLUMNS as string)
-        .eq("organization_id", organizationId)
-        .order("created_at", { ascending: false })
-        .limit(ADMIN_ORDER_LIST_LIMIT),
+      untyped.rpc("store_admin_list_orders", { p_organization_id: organizationId, p_limit: ADMIN_ORDER_LIST_LIMIT }),
       ctx.supabase.rpc("store_admin_order_summary", { p_organization_id: organizationId }),
     ]);
 

@@ -199,12 +199,11 @@ select tests.ok(
 select tests.ok(
   :sum_approved_revenue_cents = (select sum(total_cents) from public.store_orders where id in (:'order2', :'order3')),
   '6b receita aprovada = soma dos pedidos aprovados (cancelado fora)');
+-- A2: o resumo passou a conferir store.orders.read e recusa (antes: vinha zerado pela RLS).
 select tests.login(:'viewer_a');
-select * from public.store_admin_order_summary(:'org_a') \gset vsum_
-select tests.ok(:vsum_total_orders = 0, '6c viewer não lê pedidos (RLS) e o resumo vem zerado');
+select tests.throws(format($$select * from public.store_admin_order_summary(%L)$$, :'org_a'), 'forbidden', '6c viewer não vê o resumo');
 select tests.login(:'owner_b');
-select * from public.store_admin_order_summary(:'org_a') \gset bsum_
-select tests.ok(:bsum_total_orders = 0, '6d outra organização não soma pedidos alheios');
+select tests.throws(format($$select * from public.store_admin_order_summary(%L)$$, :'org_a'), 'forbidden', '6d outra organização não soma pedidos alheios');
 reset role;
 
 rollback;
