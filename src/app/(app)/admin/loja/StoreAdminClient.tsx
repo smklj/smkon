@@ -5,7 +5,7 @@ import type { StoreProduct, StoreSettings } from "@/lib/store/types";
 import { OrderManageDialog } from "@/components/admin/store/OrderManageDialog";
 import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
 import { PAYMENT_STATUS_TONE, orderStatusLabel, paymentStatusLabel } from "@/lib/admin/order-status";
-import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder } from "@/lib/admin/store-orders";
+import { EMPTY_ORDER_SUMMARY, isRefundDue, type AdminOrderSummary, type AdminStoreOrder } from "@/lib/admin/store-orders";
 
 function formatBRL(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", {
@@ -583,6 +583,16 @@ export function StoreAdminClient({
             </p>
           ) : null}
 
+          {!ordersLoading && !ordersError && summary.refundDueOrders > 0 ? (
+            <p className="feedback feedback-error" role="alert" style={{ marginBottom: 12 }}>
+              {summary.refundDueOrders === 1
+                ? "1 pedido fechado recebeu pagamento depois do cancelamento."
+                : `${summary.refundDueOrders.toLocaleString("pt-BR")} pedidos fechados receberam pagamento depois do cancelamento.`}{" "}
+              O SMKON não aprovou, não entregou e não lançou receita: estorne o valor no provedor de pagamento. O aviso
+              some quando o provedor confirmar o estorno.
+            </p>
+          ) : null}
+
           {ordersLoading ? (
             <div className="skeleton-list" aria-busy="true" aria-label="Carregando pedidos">
               <span />
@@ -645,6 +655,22 @@ export function StoreAdminClient({
                         >
                           {paymentStatusLabel(o.payment_status)}
                         </span>
+                        {isRefundDue(o) ? (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              marginTop: 4,
+                              fontSize: "11px",
+                              padding: "3px 8px",
+                              borderRadius: "4px",
+                              background: "var(--surface-2)",
+                              color: "var(--danger)",
+                            }}
+                            title="O provedor aprovou o pagamento depois que o pedido foi cancelado. Estorne no provedor."
+                          >
+                            Estornar no provedor
+                          </span>
+                        ) : null}
                       </td>
                       <td style={{ padding: "12px 8px" }}>{orderStatusLabel(o.raw_status)}</td>
                       <td style={{ padding: "12px 8px" }}>

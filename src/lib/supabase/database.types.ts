@@ -2753,6 +2753,7 @@ export type Database = {
           awaiting_dispatch_orders: number
           cancelled_orders: number
           pending_payment_orders: number
+          refund_due_orders: number
           refunded_orders: number
           total_orders: number
         }[]
