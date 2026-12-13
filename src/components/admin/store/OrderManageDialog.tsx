@@ -10,7 +10,7 @@ import {
   validateOrderUpdate,
   type OrderStatus,
 } from "@/lib/admin/order-status";
-import type { AdminStoreOrder } from "@/lib/admin/store-orders";
+import { isRefundDue, type AdminStoreOrder } from "@/lib/admin/store-orders";
 
 function formatBRL(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -165,6 +165,13 @@ export function OrderManageDialog({
           {order.customer_name} · {formatBRL(order.total_cents)} · Status: {orderStatusLabel(order.raw_status)} ·
           Pagamento: {paymentStatusLabel(order.payment_status)}
         </p>
+        {isRefundDue(order) ? (
+          <p className="feedback feedback-error" role="alert" style={{ marginBottom: 16 }}>
+            O provedor aprovou o pagamento depois que este pedido foi fechado. O SMKON não aprovou o pedido, não
+            entregou nada e não lançou receita. Estorne o valor no provedor de pagamento; o pedido vira reembolsado
+            quando o estorno for confirmado.
+          </p>
+        ) : null}
 
         <form onSubmit={submit} style={{ display: "grid", gap: 14 }} noValidate>
           <label className="field">

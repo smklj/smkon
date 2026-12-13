@@ -207,4 +207,108 @@ select * from public.store_admin_order_summary(:'org_a') \gset bsum_
 select tests.ok(:bsum_total_orders = 0, '6d outra organização não soma pedidos alheios');
 reset role;
 
+-- 7. Revisão do Integrador (#156): admin cancela → cliente paga o Pix depois → provedor aprova.
+--    Não aprova: pedido segue cancelado, pagamento "a estornar", sem entrega, razão nem estoque.
+select public.store_create_order(:'org_a', 'SMK-A01PED04', :'tok', 'Cliente Teste', 'c@smkon.test', '11999999999',
+  '{"postalCode":"01001000"}'::jsonb,
+  json_build_array(
+    json_build_object('product_id', :'prod_s', 'quantity', 1),
+    json_build_object('product_id', :'prod_d', 'quantity', 1)
+  )::jsonb) ->> 'order_id' as order4 \gset
+select stock_quantity as stock_s_reserved from public.products where id = :'prod_s' \gset
+set local role authenticated;
+select tests.login(:'owner_a');
+select public.store_admin_update_order(:'order4', 'cancelled', 'Cliente desistiu antes de pagar') ->> 'status' as st4 \gset
+reset role;
+select stock_quantity as stock_s_after_cancel from public.products where id = :'prod_s' \gset
+select tests.ok(:'st4' = 'cancelled' and :stock_s_after_cancel = :stock_s_reserved + 1,
+  '7a painel cancela o pedido pendente e a unidade volta para venda');
+select public.store_confirm_payment(:'order4', 'mercado_pago', 'mp-a01-4', 'approved', 'pix', null, 120, null,
+  (select jsonb_build_array(jsonb_build_object(
+     'order_item_id', oi.id, 'token_hash', repeat('d', 64), 'token_hint', 'dddd'))
+   from public.store_order_items oi where oi.order_id = :'order4' and oi.fulfillment_mode = 'internal_digital')
+) as late4 \gset
+select tests.ok(
+  (:'late4'::jsonb ->> 'refund_due')::boolean and not (:'late4'::jsonb ->> 'idempotent')::boolean
+  and (:'late4'::jsonb ->> 'order_status') = 'cancelled',
+  '7b aprovação tardia responde ok com refund_due (o webhook não cai no caminho de erro)');
+select tests.ok(
+  (select status from public.store_orders where id = :'order4') = 'cancelled'
+  and (select payment_status from public.store_orders where id = :'order4') = 'cancelled'
+  and (select refund_due_at from public.store_orders where id = :'order4') is not null
+  and (select external_payment_id from public.store_orders where id = :'order4') = 'mp-a01-4',
+  '7c pedido continua cancelado, marcado "a estornar" e com o id do pagamento do provedor');
+select tests.ok(
+  (select status from public.store_payments where provider = 'mercado_pago' and external_payment_id = 'mp-a01-4') = 'approved',
+  '7d o pagamento recebido fica registrado como fato (store_payments aprovado)');
+select tests.ok(
+  (select count(*) from public.store_digital_deliveries where order_id = :'order4') = 0,
+  '7e nenhuma entrega digital gerada');
+select tests.ok(
+  (select sales_order_id from public.store_orders where id = :'order4') is null
+  and (select count(*) from public.sales_orders where external_order_id = 'SMK-A01PED04') = 0
+  and (select count(*) from public.financial_ledger_entries l
+       join public.sales_orders s on s.id = l.source_id and l.source_table = 'sales_orders'
+       where s.external_order_id = 'SMK-A01PED04') = 0,
+  '7f sem venda e sem lançamento no razão');
+select tests.ok((select stock_quantity from public.products where id = :'prod_s') = :stock_s_after_cancel,
+  '7g estoque não muda (a unidade já tinha voltado para venda)');
+select tests.ok(
+  (select count(*) from public.store_shipment_events
+   where order_id = :'order4' and status = 'refund_due' and description like '%Estornar no provedor (mercado_pago, pagamento mp-a01-4)%') = 1,
+  '7h evento "a estornar" com provedor e id do pagamento');
+select refund_due_at as due4 from public.store_orders where id = :'order4' \gset
+select public.store_confirm_payment(:'order4', 'mercado_pago', 'mp-a01-4', 'approved', 'pix', null, 120, null, '[]'::jsonb) as late4b \gset
+select tests.ok(
+  (:'late4b'::jsonb ->> 'idempotent')::boolean
+  and (select refund_due_at from public.store_orders where id = :'order4') = :'due4'::timestamptz
+  and (select count(*) from public.store_shipment_events where order_id = :'order4' and status = 'refund_due') = 1,
+  '7i confirmação repetida é idempotente (mesma data, um evento só)');
+
+set local role authenticated;
+select tests.login(:'owner_a');
+select * from public.store_admin_order_summary(:'org_a') \gset rsum_
+reset role;
+select tests.ok(
+  :rsum_refund_due_orders = 1 and :rsum_approved_orders = 2
+  and :rsum_approved_revenue_cents = (select sum(total_cents) from public.store_orders where id in (:'order2', :'order3')),
+  '7j resumo conta 1 estorno pendente e a receita aprovada não muda');
+
+-- Estorno feito no provedor: pedido vira reembolsado, sai da lista de pendentes, estoque intacto.
+select public.store_confirm_payment(:'order4', 'mercado_pago', 'mp-a01-4', 'refunded', 'pix', null, 0, null, '[]'::jsonb);
+select tests.ok(
+  (select status from public.store_orders where id = :'order4') = 'refunded'
+  and (select payment_status from public.store_orders where id = :'order4') = 'refunded'
+  and (select stock_quantity from public.products where id = :'prod_s') = :stock_s_after_cancel
+  and (select count(*) from public.financial_ledger_entries l
+       join public.sales_orders s on s.id = l.source_id and l.source_table = 'sales_orders'
+       where s.external_order_id = 'SMK-A01PED04') = 0,
+  '7k estorno no provedor fecha o caso sem mexer em estoque nem no razão');
+set local role authenticated;
+select tests.login(:'owner_a');
+select * from public.store_admin_order_summary(:'org_a') \gset fsum_
+reset role;
+select tests.ok(:fsum_refund_due_orders = 0, '7l resumo zera o estorno pendente depois do estorno');
+
+-- Pedido recusado pelo provedor (estoque devolvido) e aprovado depois: mesma regra.
+select public.store_create_order(:'org_a', 'SMK-A01PED05', :'tok', 'Cliente Teste', 'c@smkon.test', '11999999999',
+  '{"postalCode":"01001000"}'::jsonb,
+  json_build_array(json_build_object('product_id', :'prod_s', 'quantity', 1))::jsonb) ->> 'order_id' as order5 \gset
+select public.store_confirm_payment(:'order5', 'mercado_pago', 'mp-a01-5', 'rejected', 'card', null, 0, null, '[]'::jsonb);
+select stock_quantity as stock_s_after_reject from public.products where id = :'prod_s' \gset
+select public.store_confirm_payment(:'order5', 'mercado_pago', 'mp-a01-5b', 'approved', 'pix', null, 0, null, '[]'::jsonb);
+select tests.ok(
+  (select status from public.store_orders where id = :'order5') = 'cancelled'
+  and (select refund_due_at from public.store_orders where id = :'order5') is not null
+  and (select sales_order_id from public.store_orders where id = :'order5') is null
+  and (select stock_quantity from public.products where id = :'prod_s') = :stock_s_after_reject,
+  '7m recusado pelo provedor e aprovado depois também fica "a estornar"');
+
+-- Caminho normal intacto: pedido pendente aprovado continua virando pago, com venda e razão.
+select tests.ok(
+  (select status from public.store_orders where id = :'order2') = 'delivered'
+  and (select refund_due_at from public.store_orders where id = :'order2') is null
+  and (select sales_order_id from public.store_orders where id = :'order2') is not null,
+  '7n aprovação de pedido aberto segue igual (pago, venda e razão)');
+
 rollback;
