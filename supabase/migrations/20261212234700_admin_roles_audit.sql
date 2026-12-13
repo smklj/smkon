@@ -564,6 +564,7 @@ returns table (
   shipping_carrier text,
   shipping_service_name text,
   shipping_status text,
+  refund_due_at timestamptz,
   created_at timestamptz,
   updated_at timestamptz
 )
@@ -591,7 +592,7 @@ begin
       case when v_customers then o.customer_email::text end,
       o.total_cents::integer, o.currency::text, o.tracking_code::text, o.tracking_url::text,
       o.shipping_carrier::text, o.shipping_service_name::text, o.shipping_status::text,
-      o.created_at, o.updated_at
+      o.refund_due_at, o.created_at, o.updated_at
     from public.store_orders o
     where o.organization_id = p_organization_id
     order by o.created_at desc, o.id desc
@@ -613,7 +614,8 @@ returns table (
   approved_revenue_cents bigint,
   cancelled_orders bigint,
   refunded_orders bigint,
-  awaiting_dispatch_orders bigint
+  awaiting_dispatch_orders bigint,
+  refund_due_orders bigint
 )
 language plpgsql
 stable
@@ -638,7 +640,8 @@ begin
       end,
       count(*) filter (where o.status = 'cancelled'),
       count(*) filter (where o.status = 'refunded'),
-      count(*) filter (where o.status in ('paid', 'preparing') and o.has_physical_items)
+      count(*) filter (where o.status in ('paid', 'preparing') and o.has_physical_items),
+      count(*) filter (where o.refund_due_at is not null and o.payment_status <> 'refunded')
     from public.store_orders o
     where o.organization_id = p_organization_id;
 end;

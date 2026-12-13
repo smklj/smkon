@@ -18,7 +18,7 @@ import {
 export const ADMIN_ORDER_COLUMNS =
   "id, order_code, status, payment_status, payment_method, has_physical_items, has_digital_items, " +
   "customer_name, customer_email, total_cents, currency, tracking_code, tracking_url, shipping_carrier, " +
-  "shipping_service_name, shipping_status, created_at, updated_at";
+  "shipping_service_name, shipping_status, refund_due_at, created_at, updated_at";
 
 /** Quantos pedidos a lista carrega (paginação/filtros entram no A3). O resumo cobre todos. */
 export const ADMIN_ORDER_LIST_LIMIT = 100;
@@ -41,6 +41,11 @@ export type AdminStoreOrder = {
   shipping_carrier: string | null;
   shipping_service_name: string | null;
   shipping_status: string | null;
+  /**
+   * Quando o provedor aprovou pagamento depois de o pedido ser fechado (cancelado/reembolsado).
+   * O banco não aprova esse pedido (`store_confirm_payment`): o valor tem de ser estornado no provedor.
+   */
+  refund_due_at: string | null;
   created_at: string;
 };
 
@@ -56,6 +61,8 @@ export type AdminOrderSummary = {
   cancelledOrders: number;
   refundedOrders: number;
   awaitingDispatchOrders: number;
+  /** Pedidos fechados que receberam pagamento depois e ainda precisam de estorno no provedor. */
+  refundDueOrders: number;
   /** Ticket médio dos pedidos aprovados (0 quando não há aprovado; `null` sem permissão de receita). */
   approvedAverageTicketCents: number | null;
 };
@@ -88,8 +95,17 @@ export function mapAdminOrderRow(row: Record<string, unknown>): AdminStoreOrder 
     shipping_carrier: text(row.shipping_carrier),
     shipping_service_name: text(row.shipping_service_name),
     shipping_status: text(row.shipping_status),
+    refund_due_at: text(row.refund_due_at),
     created_at: String(row.created_at ?? ""),
   };
+}
+
+/**
+ * Pagamento recebido em pedido fechado e ainda não estornado: o dinheiro está no provedor,
+ * o pedido não vale como venda e alguém precisa estornar. Some quando o provedor confirma o estorno.
+ */
+export function isRefundDue(order: Pick<AdminStoreOrder, "refund_due_at" | "payment_status">): boolean {
+  return order.refund_due_at !== null && order.payment_status !== "refunded";
 }
 
 export const EMPTY_ORDER_SUMMARY: AdminOrderSummary = {
@@ -100,6 +116,7 @@ export const EMPTY_ORDER_SUMMARY: AdminOrderSummary = {
   cancelledOrders: 0,
   refundedOrders: 0,
   awaitingDispatchOrders: 0,
+  refundDueOrders: 0,
   approvedAverageTicketCents: 0,
 };
 
@@ -117,6 +134,7 @@ export function mapOrderSummary(row: Record<string, unknown> | null | undefined)
     cancelledOrders: integer(row.cancelled_orders),
     refundedOrders: integer(row.refunded_orders),
     awaitingDispatchOrders: integer(row.awaiting_dispatch_orders),
+    refundDueOrders: integer(row.refund_due_orders),
     approvedAverageTicketCents:
       approvedRevenueCents === null ? null : approvedOrders > 0 ? Math.round(approvedRevenueCents / approvedOrders) : 0,
   };
