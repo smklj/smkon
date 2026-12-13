@@ -21,8 +21,20 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
   const movedRef = useRef(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const zoomScrollRef = useRef<HTMLDivElement>(null);
+  const stageImgRef = useRef<HTMLImageElement>(null);
+  // Miniaturas usam o arquivo inteiro de cada foto (não há redimensionamento no servidor): só
+  // começam a baixar depois da foto principal, que é o LCP da PDP (L6). Até lá, o espaço fica
+  // reservado com o mesmo tamanho (sem CLS).
+  const [thumbsReady, setThumbsReady] = useState(false);
 
   const count = list.length;
+
+  useEffect(() => {
+    // A foto pode ter terminado antes da hidratação (veio no HTML do servidor).
+    const img = stageImgRef.current;
+    if (img?.complete) setThumbsReady(true);
+  }, []);
+
   const go = useCallback((delta: number) => setIndex((i) => wrapIndex(i + delta, count)), [count]);
 
   useEffect(() => {
@@ -120,8 +132,11 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
           {/* Fotos podem vir do Supabase Storage ou de CDN externa; <img> com dimensões evita CLS. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            ref={stageImgRef}
             key={active}
             src={active}
+            onLoad={() => setThumbsReady(true)}
+            onError={() => setThumbsReady(true)}
             alt={count > 1 ? `${productName}, foto ${wrapIndex(index, count) + 1} de ${count}` : productName}
             width={800}
             height={800}
@@ -165,8 +180,12 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
                   aria-current={isActive ? "true" : undefined}
                   className={`pdp-gallery-thumb${isActive ? " is-active" : ""}`}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={url} alt="" width={72} height={72} loading="lazy" decoding="async" />
+                  {thumbsReady ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={url} alt="" width={72} height={72} loading="lazy" decoding="async" fetchPriority="low" />
+                  ) : (
+                    <span className="pdp-gallery-thumb-wait" aria-hidden="true" />
+                  )}
                 </button>
               </li>
             );

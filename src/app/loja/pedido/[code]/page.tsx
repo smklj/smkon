@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { PRIVATE_PAGE_ROBOTS } from "@/lib/store/seo-metadata";
 import { getStoreOrderAccessMetadata, getStoreOrderByCode } from "@/lib/store/repository";
 import { formatMoney } from "@/lib/store/format";
 import { hasValidOrderAccessCookie, orderAccessCookieName, safeHttpUrl, safeOrderCode } from "@/lib/security/store-security";
@@ -34,7 +35,8 @@ type Props = {
 export async function generateMetadata({ params }: Props) {
   const { code } = await params;
   return {
-    title: `Pedido #${code} | SMKON Loja Oficial`,
+    title: `Pedido #${code}`,
+    robots: PRIVATE_PAGE_ROBOTS,
   };
 }
 

@@ -8,6 +8,9 @@ import { CatalogSortSelect } from "@/components/store/CatalogSortSelect";
 import { CatalogFiltersDrawer } from "@/components/store/CatalogFiltersDrawer";
 import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
 import { StoreBreadcrumbs } from "@/components/store/StoreBreadcrumbs";
+import { JsonLd } from "@/components/store/JsonLd";
+import { breadcrumbItemsFromCrumbs, breadcrumbJsonLd, catalogIndexing, storeSiteUrl } from "@/lib/store/seo";
+import { storeOpenGraph, storeRobots } from "@/lib/store/seo-metadata";
 import {
   KIND_LABELS,
   CATALOG_PAGE_SIZE,
@@ -38,13 +41,24 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const filters = parseCatalogFilters(await searchParams);
   const settings = await getStoreSettings();
   const heading = catalogHeading(filters, settings.categories_nav);
+  const title = filters.page > 1 ? `${heading} — página ${filters.page}` : heading;
+  const description =
+    filters.category || filters.kind
+      ? `${heading} na ${settings.store_name}: preço, prazo de entrega e condições de pagamento à vista em cada produto.`
+      : "Produtos físicos, digitais e achados da Shopee com preço, prazo e condições à vista.";
+  // Facetas e busca fora do índice; base, tipo, categoria e paginação deles com canonical próprio (L6).
+  const { index, canonicalPath } = catalogIndexing(filters);
+  const url = canonicalPath ? `${storeSiteUrl()}${canonicalPath}` : null;
   return {
-    title: `${heading} | ${settings.store_name}`,
-    description: "Produtos físicos, digitais e achados da Shopee com preço, prazo e condições à vista.",
-    // Busca e combinações de filtro não entram no índice; a listagem base e os tipos entram (L6 completa).
-    robots: filters.query || filters.minPriceCents !== null || filters.maxPriceCents !== null || filters.inStockOnly || filters.page > 1
-      ? { index: false, follow: true }
-      : undefined,
+    title,
+    description,
+    robots: storeRobots(index),
+    ...(url
+      ? {
+          alternates: { canonical: url },
+          openGraph: storeOpenGraph(settings.store_name, { title, description, url }),
+        }
+      : {}),
   };
 }
 
@@ -96,9 +110,14 @@ export default async function StoreProductsPage({ searchParams }: Props) {
     ...(Object.keys(KIND_LABELS) as CatalogKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] })),
   ];
 
+  const crumbs = catalogBreadcrumbs(filters, categories);
+
   return (
     <div className="catalog">
-      <StoreBreadcrumbs crumbs={catalogBreadcrumbs(filters, categories)} />
+      <StoreBreadcrumbs crumbs={crumbs} />
+      {catalogIndexing(filters).index && source !== "demo" && (
+        <JsonLd data={breadcrumbJsonLd(storeSiteUrl(), breadcrumbItemsFromCrumbs(crumbs, catalogIndexing(filters).canonicalPath ?? "/loja/produtos"))} />
+      )}
 
       <header className="catalog-head">
         <h1>{rejectedQuery ? "Busca sem resultado" : catalogHeading(filters, categories)}</h1>

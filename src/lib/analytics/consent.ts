@@ -111,3 +111,14 @@ export function serverMayRecordMeasurement(input: { cookieHeader: string | null;
   const state = parseConsent(readCookie(input.cookieHeader, CONSENT_COOKIE), input.now);
   return effectiveConsent(state, { gpc: input.secGpc === "1" }).measurement;
 }
+
+/** Consentimento valendo nesta requisição (cookie + cabeçalho Sec-GPC), igual ao do navegador. */
+export function requestConsent(input: { cookieHeader: string | null; secGpc: string | null; now: Date }): EffectiveConsent {
+  const state = parseConsent(readCookie(input.cookieHeader, CONSENT_COOKIE), input.now);
+  return effectiveConsent(state, { gpc: input.secGpc === "1" });
+}
+
+/** Forma compacta ("decidido, medição, terceiros" → "101") usada pelo banner na hidratação. */
+export function consentSnapshot(consent: EffectiveConsent): string {
+  return `${consent.decided ? 1 : 0}${consent.measurement ? 1 : 0}${consent.marketing ? 1 : 0}`;
+}

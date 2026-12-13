@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { consentFromChoice } from "@/lib/analytics/consent";
+import { consentFromChoice, consentSnapshot } from "@/lib/analytics/consent";
 import {
   CONSENT_CHANGE_EVENT,
   OPEN_CONSENT_EVENT,
@@ -15,22 +15,23 @@ import {
  * Consentimento de cookies da loja (L5, LGPD). Regras em `src/lib/analytics/consent.ts`.
  * - Banner fixo no rodapé (não bloqueia a compra), "Recusar" e "Aceitar" com o mesmo peso.
  * - Preferências com uma opção por categoria; reabre pelo link do rodapé a qualquer momento.
- * - Desenhado só depois de ler o cookie no navegador: o HTML do servidor não muda (sem erro de
- *   hidratação) e o banner é `position: fixed` (sem deslocar o layout).
+ * - O servidor lê o mesmo cookie (e o Sec-GPC) e já manda o banner no HTML para quem ainda não
+ *   escolheu (L6): antes ele só aparecia depois do JavaScript e virava o LCP da home (~3,7 s no
+ *   Lighthouse mobile). É `position: fixed` (não desloca o layout). Se o navegador discordar do
+ *   servidor, o `useSyncExternalStore` corrige depois da hidratação, sem erro.
  */
 
 function subscribe(callback: () => void) {
   window.addEventListener(CONSENT_CHANGE_EVENT, callback);
   return () => window.removeEventListener(CONSENT_CHANGE_EVENT, callback);
 }
-const undecidedOnServer = () => "server";
 function snapshot(): string {
-  const c = currentConsent();
-  return `${c.decided ? 1 : 0}${c.measurement ? 1 : 0}${c.marketing ? 1 : 0}`;
+  return consentSnapshot(currentConsent());
 }
 
-export function CookieConsent() {
-  const state = useSyncExternalStore(subscribe, snapshot, undecidedOnServer);
+/** `serverSnapshot`: `consentSnapshot` calculado no servidor com o cookie da requisição. */
+export function CookieConsent({ serverSnapshot }: { serverSnapshot?: string }) {
+  const state = useSyncExternalStore(subscribe, snapshot, () => serverSnapshot ?? "server");
   const [prefsOpen, setPrefsOpen] = useState(false);
   const prefsButtonRef = useRef<HTMLButtonElement>(null);
   // Fechou as preferências sem decidir: o banner volta e o foco vai para "Preferências"

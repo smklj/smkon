@@ -3686,6 +3686,7 @@ html:has(.store-body) body {
   cursor: pointer;
 }
 .pdp-gallery-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pdp-gallery-thumb-wait { display: block; width: 100%; height: 100%; background: #f1f1f0; }
 .pdp-gallery-thumb.is-active { border: 2px solid var(--pdp-ink); }
 
 /* Tela cheia */

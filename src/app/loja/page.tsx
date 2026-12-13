@@ -7,8 +7,17 @@ import { SmartDiscoveryShelf } from "@/components/store/SmartDiscoveryShelf";
 import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
 import { IconArrowUpRight } from "@/components/store/StoreIcons";
 import { formatBRL } from "@/lib/commerce/pricing";
+import { JsonLd } from "@/components/store/JsonLd";
+import { organizationJsonLd, storeHomeTitle, storeSiteUrl, websiteJsonLd } from "@/lib/store/seo";
+import type { Metadata } from "next";
 
 export const revalidate = 60;
+
+// "/loja" mostra a mesma home de "/": um endereço só no índice.
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getStoreSettings();
+  return { title: { absolute: storeHomeTitle(settings.store_name) }, alternates: { canonical: "/" } };
+}
 
 export default async function LojaHomePage() {
   const settings = await getStoreSettings();
@@ -45,8 +54,11 @@ export default async function LojaHomePage() {
       ? formatBRL(settings.free_shipping_min_cents).replace(/,00$/, "")
       : null;
 
+  const base = storeSiteUrl();
+
   return (
     <>
+      <JsonLd data={[organizationJsonLd(base, settings), websiteJsonLd(base, settings.store_name)]} />
       {/* 1. Hero Principal */}
       <HeroBanner banners={settings.hero_banners} />
 

@@ -16,6 +16,8 @@ import {
 import {
   CONSENT_MAX_AGE_DAYS,
   consentFromChoice,
+  consentSnapshot,
+  requestConsent,
   effectiveConsent,
   parseConsent,
   readCookie,
@@ -355,4 +357,15 @@ test("pedido recusado e pago depois não é tratado como fechado (venda e entreg
   assert.equal(isOrderClosed({ status: "cancelled", payment_status: "rejected" }), false);
   assert.equal(isOrderClosed({ status: "cancelled", payment_status: "pending" }), true, "cancelado no painel continua fechado");
   assert.equal(isOrderClosed({ status: "paid", payment_status: "refunded" }), true);
+});
+
+test("banner no HTML (L6): o servidor calcula o mesmo estado do navegador a partir do cookie e do Sec-GPC", () => {
+  const now = new Date("2026-12-13T10:00:00Z");
+  assert.equal(consentSnapshot(requestConsent({ cookieHeader: null, secGpc: null, now })), "010", "sem escolha: banner, medição própria ativa");
+  assert.equal(consentSnapshot(requestConsent({ cookieHeader: null, secGpc: "1", now })), "000", "GPC sem escolha: medição desligada");
+  const accepted = serializeConsent(consentFromChoice("accept_all", now));
+  assert.equal(consentSnapshot(requestConsent({ cookieHeader: `a=1; smkon_consent=${accepted}`, secGpc: null, now })), "111");
+  const rejected = serializeConsent(consentFromChoice("reject_all", now));
+  assert.equal(consentSnapshot(requestConsent({ cookieHeader: `smkon_consent=${rejected}`, secGpc: null, now })), "100");
+  assert.equal(consentSnapshot(requestConsent({ cookieHeader: "smkon_consent=lixo", secGpc: null, now })), "010", "cookie malformado = sem escolha");
 });

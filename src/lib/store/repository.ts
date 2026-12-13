@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
 import { getDefaultStoreSettings } from "./defaults";
@@ -41,7 +42,12 @@ export type ListStoreProductsOptions = {
   offset?: number;
 };
 
-export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
+/**
+ * Uma leitura por request (L6): layout, `generateMetadata` e página pediam as configurações
+ * separadamente (3 idas ao banco por página). `cache` do React deduplica dentro da renderização;
+ * fora dela (rotas de API) só repassa a chamada.
+ */
+export const getStoreSettings = cache(async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
   const supabase = createServiceClient();
   if (!supabase) return getDefaultStoreSettings(orgId);
 
@@ -95,7 +101,7 @@ export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
     log("error", "store.getStoreSettings", { error: err instanceof Error ? err.message : String(err) });
     return getDefaultStoreSettings(orgId);
   }
-}
+});
 
 export async function saveStoreSettings(
   orgId: string,

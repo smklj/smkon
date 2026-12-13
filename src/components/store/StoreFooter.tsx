@@ -121,6 +121,8 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
           <Link href="/loja/trocas">Trocas e Devoluções</Link>
           <Link
             href="/painel"
+            // Visitante da loja não vai ao painel: sem prefetch (era uma ida ao servidor por página).
+            prefetch={false}
             aria-label="Acesso restrito"
             title="Acesso restrito"
             style={{

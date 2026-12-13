@@ -1,0 +1,83 @@
+name: Loja · Orçamento de performance
+
+# L6: LCP e CLS da loja em celular emulado (rede 4G lenta e CPU 4x), com o catálogo demo
+# (o CI não tem banco). O job reprova o PR se a PDP, a listagem ou a home passarem do limite de
+# tests/perf/store-budget.json. O relatório Lighthouse (simulado, igual ao PageSpeed) roda depois
+# só para informação e não reprova.
+on:
+  pull_request:
+    branches: [main, 'feature/**']
+    paths-ignore: ['docs/**', '**/*.md', 'supabase/**']
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md', 'supabase/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  budget:
+    name: Loja · LCP/CLS mobile
+    # Fixo em 24.04: ubuntu-latest virou 26.04, ainda sem suporte do Playwright 1.56.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      STORE_DEMO_CATALOG: "1"
+      NEXT_PUBLIC_SITE_URL: http://localhost:3100
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências, Playwright e Lighthouse (sem mexer no lockfile)
+        run: |
+          npm ci
+          npm install --no-save --no-package-lock playwright@1.56.1 lighthouse@12.8.2
+          npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Subir a loja (catálogo demo)
+        run: |
+          nohup npx next start -p 3100 > next-start.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://localhost:3100/loja; then echo "loja no ar"; exit 0; fi
+            sleep 1
+          done
+          echo "a loja não subiu"; tail -n 80 next-start.log; exit 1
+
+      - name: Orçamento (reprova se piorar)
+        run: node tests/perf/store-budget.mjs store-perf.json
+
+      - name: Lighthouse simulado (informativo)
+        if: ${{ always() }}
+        continue-on-error: true
+        run: node tests/perf/store-lighthouse.mjs store-lighthouse.json
+
+      - name: Log do servidor em caso de falha
+        if: ${{ failure() }}
+        run: tail -n 200 next-start.log || true
+
+      - name: Resultados
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-perf-${{ github.run_number }}
+          path: |
+            store-perf.json
+            store-lighthouse.json
+          if-no-files-found: ignore
+          retention-days: 14

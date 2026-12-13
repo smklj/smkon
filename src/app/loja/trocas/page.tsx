@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { StoreLegalPage } from "@/components/store/StoreLegalPage";
 
 export const metadata: Metadata = {
-  title: "Trocas e Devoluções | SMKON Loja Oficial",
+  title: "Trocas e Devoluções",
+  alternates: { canonical: "/loja/trocas" },
   description: "Política de devolução em até 7 dias corridos, garantia e assistência.",
 };
 

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { StoreLegalPage } from "@/components/store/StoreLegalPage";
 
 export const metadata: Metadata = {
-  title: "Política de Privacidade (LGPD) | SMKON Loja Oficial",
+  title: "Política de Privacidade (LGPD)",
+  alternates: { canonical: "/loja/privacidade" },
   description: "Quais dados a loja SMKON trata, para quê, com qual base legal, por quanto tempo e como exercer seus direitos.",
 };
 

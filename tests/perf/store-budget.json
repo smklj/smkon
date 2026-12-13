@@ -1,0 +1,30 @@
+{
+  "$comment": "Orçamento de performance da loja (L6), conferido por tests/perf/store-budget.mjs (portão do CI): celular emulado 412x823 @1,75, rede 150 ms/1,6 Mbit/s e CPU 4x (perfil mobile do Lighthouse aplicado pelo DevTools), mediana de cargas frias com o catálogo demo. LCP e CLS: limites de 'bom' do Core Web Vitals. Bytes: medido em 13/12/2026 + folga de ~15%, para travar piora. Subir um limite exige justificar no PR.",
+  "runs": 3,
+  "pages": [
+    {
+      "name": "PDP mobile",
+      "path": "/loja/produtos/teclado-mecanico-smkon-apex-75-wireless",
+      "lcpMs": 2500,
+      "cls": 0.1,
+      "maxJsKb": 240,
+      "maxTotalKb": 700
+    },
+    {
+      "name": "Listagem mobile",
+      "path": "/loja/produtos",
+      "lcpMs": 2500,
+      "cls": 0.1,
+      "maxJsKb": 240,
+      "maxTotalKb": 560
+    },
+    {
+      "name": "Home mobile",
+      "path": "/",
+      "lcpMs": 2500,
+      "cls": 0.1,
+      "maxJsKb": 240,
+      "maxTotalKb": 580
+    }
+  ]
+}

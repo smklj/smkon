@@ -20,6 +20,9 @@ import { hasVariants } from "@/lib/commerce/variants";
 import type { StoreProduct } from "@/lib/store/types";
 import { ProductDetailActions } from "./ProductDetailActions";
 import { TrackViewItem } from "@/components/store/FunnelTracking";
+import { JsonLd } from "@/components/store/JsonLd";
+import { breadcrumbJsonLd, metaDescription, productImageUrls, productJsonLd, storeSiteUrl } from "@/lib/store/seo";
+import { storeOpenGraph, storeRobots } from "@/lib/store/seo-metadata";
 
 // generateMetadata e a página pedem o mesmo produto: uma consulta por request.
 const getProduct = cache(getStoreProductBySlug);
@@ -29,45 +32,40 @@ type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-function siteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "");
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const { product, source } = await getProduct(slug);
+  const [{ product, source }, settings] = await Promise.all([getProduct(slug), getStoreSettings()]);
 
   if (!product) {
     return {
-      title: source === "unavailable" ? "Produto indisponível no momento | SMKON" : "Produto não encontrado | SMKON",
-      robots: { index: false },
+      title: source === "unavailable" ? "Produto indisponível no momento" : "Produto não encontrado",
+      robots: storeRobots(false),
     };
   }
 
-  const title = `${product.name} | SMKON Loja Oficial`;
   const description =
-    product.short_description || product.description?.slice(0, 160) || `${product.name} por ${formatBRL(product.price_cents)} na SMKON.`;
-  const base = siteUrl();
-  const url = `${base}/loja/produtos/${product.slug}`;
-  const primary = product.image_urls[0];
-  const ogImage = primary ? (primary.startsWith("http") ? primary : `${base}${primary}`) : undefined;
+    metaDescription(product.short_description || product.description) ??
+    `${product.name} por ${formatBRL(product.price_cents)} na ${settings.store_name}.`;
+  const base = storeSiteUrl();
+  // Canonical sem `?variante=`: uma página por produto, variações no JSON-LD (ProductGroup).
+  const url = `${base}/loja/produtos/${encodeURIComponent(product.slug)}`;
+  const ogImage = productImageUrls(base, product.image_urls)[0];
 
   return {
-    title,
+    title: product.name,
     description,
     alternates: { canonical: url },
-    ...(source === "demo" ? { robots: { index: false, follow: false } } : {}),
-    openGraph: {
-      title,
+    // Demo nunca entra no índice.
+    robots: storeRobots(source !== "demo"),
+    openGraph: storeOpenGraph(settings.store_name, {
+      title: product.name,
       description,
-      type: "website",
-      locale: "pt_BR",
       url,
       ...(ogImage ? { images: [{ url: ogImage, alt: product.name }] } : {}),
-    },
+    }),
     twitter: {
       card: ogImage ? "summary_large_image" : "summary",
-      title,
+      title: product.name,
       description,
       ...(ogImage ? { images: [ogImage] } : {}),
     },
@@ -142,8 +140,23 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
   // Só cita o meio de pagamento quando ele está de fato configurado neste ambiente.
   const paymentsConfigured = Boolean(getMercadoPagoAccessToken());
 
+  const base = storeSiteUrl();
+  // Demo não vira dado estruturado. Avaliação só a aprovada de compra verificada (L1b).
+  const structuredData = isDemo
+    ? []
+    : [
+        productJsonLd(base, product, { storeName: settings.store_name, reviews: reviews.summary }),
+        breadcrumbJsonLd(base, [
+          { name: "Início", path: "/" },
+          { name: "Produtos", path: "/loja/produtos" },
+          { name: product.category, path: categoryHref },
+          { name: product.name, path: `/loja/produtos/${encodeURIComponent(product.slug)}` },
+        ]),
+      ];
+
   return (
     <div className="pdp">
+      <JsonLd data={structuredData} />
       <TrackViewItem productId={product.id} enabled={!isDemo} />
       <nav aria-label="Trilha de navegação" className="pdp-breadcrumb">
         <ol>
