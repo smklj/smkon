@@ -212,23 +212,23 @@ export function parseStoredAttribution(raw: string | null | undefined, now: Date
   }
 }
 
-/** O que vai junto do pedido no checkout (o servidor valida de novo com `sanitizeOrderAttribution`). */
+/**
+ * O que vai junto do pedido no checkout (o servidor valida de novo com `sanitizeOrderAttribution`).
+ * Sem sessão: o pedido identifica a pessoa e não pode virar chave para a navegação dela.
+ */
 export type OrderAttributionInput = {
-  session_id: string | null;
   first: AttributionTouch | null;
   last: AttributionTouch | null;
   measurement: boolean;
 };
 
-export function sanitizeOrderAttribution(raw: unknown, sessionPattern: RegExp): OrderAttributionInput {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { session_id: null, first: null, last: null, measurement: false };
-  }
+/** `allowed` = o servidor também permite medir (cookie de escolha e GPC conferidos de novo). */
+export function sanitizeOrderAttribution(raw: unknown, { allowed }: { allowed: boolean }): OrderAttributionInput {
+  const none: OrderAttributionInput = { first: null, last: null, measurement: false };
+  if (!allowed || !raw || typeof raw !== "object" || Array.isArray(raw)) return none;
   const r = raw as Record<string, unknown>;
-  const measurement = r.measurement === true;
-  if (!measurement) return { session_id: null, first: null, last: null, measurement: false };
+  if (r.measurement !== true) return none;
   return {
-    session_id: typeof r.session_id === "string" && sessionPattern.test(r.session_id) ? r.session_id : null,
     first: sanitizeTouch(r.first),
     last: sanitizeTouch(r.last),
     measurement: true,

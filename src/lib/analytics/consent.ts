@@ -49,7 +49,13 @@ export function serializeConsent(state: ConsentState): string {
 /** Cookie inválido, de outra versão ou vencido = sem escolha (o banner volta). */
 export function parseConsent(raw: string | null | undefined, now: Date): ConsentState | null {
   if (!raw) return null;
-  const match = /^(\d+)\.m([01])\.k([01])\.(\d{9,11})\.([arp])$/.exec(decodeURIComponent(raw).trim());
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw).trim();
+  } catch {
+    return null; // cookie malformado (ex.: "%E0") = sem escolha; nunca derruba a loja
+  }
+  const match = /^(\d+)\.m([01])\.k([01])\.(\d{9,11})\.([arp])$/.exec(decoded);
   if (!match) return null;
   if (Number(match[1]) !== CONSENT_VERSION) return null;
   const decidedMs = Number(match[4]) * 1000;

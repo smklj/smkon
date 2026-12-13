@@ -138,9 +138,9 @@ export function captureAttribution(): void {
 
 /** O que vai junto do pedido no checkout (sem medição: só o "não"). */
 export function orderAttributionPayload(): OrderAttributionInput {
-  if (!currentConsent().measurement) return { session_id: null, first: null, last: null, measurement: false };
+  if (!currentConsent().measurement) return { first: null, last: null, measurement: false };
   const stored = readAttribution();
-  return { session_id: sessionId(), first: stored?.first ?? null, last: stored?.last ?? null, measurement: true };
+  return { first: stored?.first ?? null, last: stored?.last ?? null, measurement: true };
 }
 
 const recent = new Map<string, number>();

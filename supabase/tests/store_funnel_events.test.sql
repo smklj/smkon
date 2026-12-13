@@ -58,6 +58,13 @@ select tests.ok(
   and has_function_privilege('service_role', 'public.store_funnel_events_purge(timestamptz)', 'execute'),
   '1c purga só pelo service_role'
 );
+select tests.ok(
+  has_table_privilege('service_role', 'public.store_funnel_events', 'insert')
+  and not has_table_privilege('service_role', 'public.store_funnel_events', 'delete')
+  and not has_table_privilege('service_role', 'public.store_funnel_events', 'update')
+  and not has_table_privilege('service_role', 'public.store_order_attributions', 'delete'),
+  '1d service_role só lê e acrescenta (não apaga nem altera venda)'
+);
 
 -- 2. Gravação válida (como service_role faria)
 insert into public.store_funnel_events (event_id, organization_id, event_name, session_id, product_id, quantity,
@@ -90,8 +97,11 @@ select tests.throws(
   'store_funnel_events_purchase_value', '2g purchase sem valor é recusado');
 
 -- 3. purchase conta uma vez por pedido
-insert into public.store_funnel_events (event_id, organization_id, event_name, session_id, order_id, value_cents, revenue_channel, traffic_type)
-values ('a5000000-0000-4000-8000-000000000010', :'org_a', 'purchase', :'sid', :'order_a', 25000, 'own', 'social');
+select tests.throws(
+  format($$insert into public.store_funnel_events (event_id, organization_id, event_name, session_id, order_id, value_cents, revenue_channel) values (gen_random_uuid(), %L, 'purchase', %L, %L, 25000, 'own')$$, :'org_a', :'sid', :'order_a'),
+  'store_funnel_events_purchase_no_session', '3c purchase não carrega a sessão de navegação');
+insert into public.store_funnel_events (event_id, organization_id, event_name, order_id, value_cents, revenue_channel, traffic_type)
+values ('a5000000-0000-4000-8000-000000000010', :'org_a', 'purchase', :'order_a', 25000, 'own', 'social');
 select tests.throws(
   format($$insert into public.store_funnel_events (event_id, organization_id, event_name, order_id, value_cents, revenue_channel) values (gen_random_uuid(), %L, 'purchase', %L, 25000, 'own')$$, :'org_a', :'order_a'),
   'store_funnel_events_purchase_order_uidx', '3a segundo purchase do mesmo pedido é recusado');
@@ -105,9 +115,13 @@ select tests.throws(
   'store_funnel_append_only', '4a evento não é alterado');
 
 -- 5. Atribuição do pedido
-insert into public.store_order_attributions (order_id, organization_id, session_id, traffic_type, utm_source, utm_medium,
+select tests.ok(
+  not exists (select 1 from information_schema.columns where table_schema = 'public'
+    and table_name = 'store_order_attributions' and column_name = 'session_id'),
+  '5f atribuição do pedido não tem coluna de sessão');
+insert into public.store_order_attributions (order_id, organization_id, traffic_type, utm_source, utm_medium,
   utm_campaign, utm_content, landing_path, referrer_host, touched_at, first_traffic_type, first_utm_source, measurement_consent)
-values (:'order_a', :'org_a', :'sid', 'paid_media', 'meta', 'cpc', 'natal', 'peca-123', '/loja/produtos/teclado-l5', null, now(),
+values (:'order_a', :'org_a', 'paid_media', 'meta', 'cpc', 'natal', 'peca-123', '/loja/produtos/teclado-l5', null, now(),
   'social', 'instagram', true);
 select tests.ok((select utm_content from public.store_order_attributions where order_id = :'order_a') = 'peca-123', '5a UTMs gravadas no pedido');
 select tests.throws(

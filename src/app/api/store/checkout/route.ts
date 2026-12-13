@@ -18,7 +18,7 @@ import {
 } from "@/lib/commerce/checkout-form";
 import { getCheckoutReadiness } from "@/lib/store/checkout-readiness";
 import { sanitizeOrderAttribution } from "@/lib/analytics/attribution";
-import { SESSION_ID_PATTERN } from "@/lib/analytics/events";
+import { serverMayRecordMeasurement } from "@/lib/analytics/consent";
 import { recordOrderAttribution } from "@/lib/analytics/server";
 
 /** O que o checkout faz de verdade neste ambiente (sem expor chave nenhuma). */
@@ -46,7 +46,14 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { items, customer, shippingAddress, shippingOption, couponCode, paymentMethod } = body;
     // Origem da visita (L5): validada aqui; sem medição permitida não guarda nada além do "não".
-    const attribution = sanitizeOrderAttribution(body?.attribution, SESSION_ID_PATTERN);
+    // Segunda trava: o cookie de escolha e o GPC valem também aqui, não só o que o navegador diz.
+    const attribution = sanitizeOrderAttribution(body?.attribution, {
+      allowed: serverMayRecordMeasurement({
+        cookieHeader: request.headers.get("cookie"),
+        secGpc: request.headers.get("sec-gpc"),
+        now: new Date(),
+      }),
+    });
 
     if (!Array.isArray(items) || items.length === 0 || items.length > 30) {
       return NextResponse.json(

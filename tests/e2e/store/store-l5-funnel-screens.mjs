@@ -112,6 +112,7 @@ async function runViewport(browser, width, height, tag) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     check(await banner.isVisible(), `${tag} Esc fecha as preferências e o banner volta`);
+    check(await page.evaluate(() => document.activeElement?.textContent?.trim() === "Preferências"), `${tag} foco volta para "Preferências" no banner`);
 
     // Salvar só medição.
     await page.getByRole("button", { name: "Preferências", exact: true }).click();
@@ -173,7 +174,7 @@ async function runViewport(browser, width, height, tag) {
     ]);
     const body = JSON.parse(req.postData() || "{}");
     check(body.attribution?.measurement === true && body.attribution?.last?.utm_campaign === "natal-2026", `${tag} pedido leva as UTMs da visita`);
-    check(body.attribution?.first?.utm_content === "peca-123" && /^[A-Za-z0-9_-]{16,64}$/.test(body.attribution?.session_id ?? ""), `${tag} pedido leva primeiro toque e sessão`);
+    check(body.attribution?.first?.utm_content === "peca-123" && !("session_id" in (body.attribution ?? {})), `${tag} pedido leva primeiro toque e nunca a sessão de navegação`);
     check(!JSON.stringify(body.attribution).includes("maria"), `${tag} atribuição não carrega dado pessoal`);
     if (width === 390) await page.screenshot({ path: `${out}/l5-checkout-aceito-${width}.png` });
     check(errors.length === 0, `${tag} sem erro de console no fluxo aceito (${errors.join(" | ")})`);
@@ -245,6 +246,8 @@ async function apiChecks() {
   check(r.status() === 503 && (await r.json()).code === "analytics_unavailable", "API: sem banco → 503 honesto (nada fingido)");
   r = await ctx.request.post(`${DEMO}/api/store/events`, { data: "x".repeat(9000), headers: { "content-type": "application/json" } });
   check(r.status() === 413, "API: corpo grande → 413");
+  r = await post(valid, { cookie: "smkon_consent=%E0" });
+  check(r.status() === 503, "API: cookie de consentimento malformado não derruba a rota (segue como sem escolha)");
   await ctx.close();
 }
 

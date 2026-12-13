@@ -32,6 +32,14 @@ function snapshot(): string {
 export function CookieConsent() {
   const state = useSyncExternalStore(subscribe, snapshot, undecidedOnServer);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const prefsButtonRef = useRef<HTMLButtonElement>(null);
+  // Fechou as preferências sem decidir: o banner volta e o foco vai para "Preferências"
+  // (o botão que abriu o diálogo foi desmontado junto com o banner).
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (wasOpenRef.current && !prefsOpen) prefsButtonRef.current?.focus();
+    wasOpenRef.current = prefsOpen;
+  }, [prefsOpen]);
 
   useEffect(() => {
     const open = () => setPrefsOpen(true);
@@ -57,7 +65,12 @@ export function CookieConsent() {
             <Link href="/loja/privacidade#cookies">Como tratamos seus dados</Link>
           </p>
           <div className="consent-actions">
-            <button type="button" className="consent-btn consent-btn-link" onClick={() => setPrefsOpen(true)}>
+            <button
+              ref={prefsButtonRef}
+              type="button"
+              className="consent-btn consent-btn-link"
+              onClick={() => setPrefsOpen(true)}
+            >
               Preferências
             </button>
             <button type="button" className="consent-btn" onClick={() => decide("reject_all")}>

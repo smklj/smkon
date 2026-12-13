@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { log } from "@/lib/observability/log";
 import {
   attributionColumns,
+  buildClientEventRecord,
   purchaseEventIdFromHash,
-  revenueChannelForFulfillment,
+  type CatalogProduct,
+  type CatalogVariant,
   type ClientEventRequest,
   type FunnelEventRecord,
-  type RevenueChannel,
 } from "./events";
 import type { OrderAttributionInput } from "./attribution";
 import type { FunnelRow } from "./funnel";
@@ -22,14 +23,6 @@ import type { FunnelRow } from "./funnel";
 type Db = { from: (table: string) => any };
 
 export type RecordResult = { stored: true } | { stored: false; reason: string };
-
-type ProductRow = {
-  id: string;
-  organization_id: string;
-  fulfillment_mode: string | null;
-  price_cents: number | null;
-};
-type VariantRow = { id: string; product_id: string; price_cents: number | null; is_active: boolean };
 
 export async function recordClientFunnelEvent(
   client: unknown,
@@ -48,68 +41,24 @@ export async function recordClientFunnelEvent(
     log("warn", "store.funnel.product_lookup_failed", { error: error.message });
     return { stored: false, reason: "lookup_failed" };
   }
-  const productMap = new Map<string, ProductRow>(((products ?? []) as ProductRow[]).map((p) => [p.id, p]));
-  if (productMap.size === 0) return { stored: false, reason: "product_unavailable" };
+  if (!products || products.length === 0) return { stored: false, reason: "product_unavailable" };
 
   const variantIds = [...new Set(req.items.map((i) => i.variant_id).filter((v): v is string => Boolean(v)))];
-  const variantMap = new Map<string, VariantRow>();
+  let variants: CatalogVariant[] = [];
   if (variantIds.length > 0) {
-    const { data: variants } = await db
+    const { data } = await db
       .from("product_variants")
       .select("id, product_id, price_cents, is_active")
       .in("id", variantIds);
-    for (const v of (variants ?? []) as VariantRow[]) variantMap.set(v.id, v);
+    variants = (data ?? []) as CatalogVariant[];
   }
 
-  // Loja de uma organização: a primeira manda; item de outra organização é descartado.
-  const organizationId = productMap.get(req.items.find((i) => productMap.has(i.product_id))?.product_id ?? "")?.organization_id;
-  if (!organizationId) return { stored: false, reason: "product_unavailable" };
-
-  let value = 0;
-  let units = 0;
-  let lines = 0;
-  const channels = new Set<RevenueChannel>();
-  let firstProduct: ProductRow | null = null;
-  let firstVariant: string | null = null;
-  for (const item of req.items) {
-    const product = productMap.get(item.product_id);
-    if (!product || product.organization_id !== organizationId) continue;
-    const variant = item.variant_id ? variantMap.get(item.variant_id) : undefined;
-    const validVariant = variant && variant.product_id === product.id && variant.is_active ? variant : undefined;
-    const unit = Math.max(0, Number(validVariant?.price_cents ?? product.price_cents ?? 0));
-    value += unit * item.quantity;
-    units += item.quantity;
-    lines += 1;
-    channels.add(revenueChannelForFulfillment(product.fulfillment_mode));
-    if (!firstProduct) {
-      firstProduct = product;
-      firstVariant = validVariant?.id ?? null;
-    }
-  }
-  if (!firstProduct || lines === 0) return { stored: false, reason: "product_unavailable" };
-
-  const single = req.event_name !== "begin_checkout";
-  const record: FunnelEventRecord = {
-    event_id: req.event_id,
-    organization_id: organizationId,
-    event_name: req.event_name,
-    occurred_at: now.toISOString(),
-    session_id: req.session_id,
-    product_id: single ? firstProduct.id : null,
-    variant_id: single ? firstVariant : null,
-    order_id: null,
-    quantity: units,
-    item_count: lines,
-    value_cents: value,
-    currency: "BRL",
-    // Checkout só leva venda própria; com afiliado misturado, o próprio prevalece.
-    revenue_channel: channels.has("own") ? "own" : channels.has("affiliate") ? "affiliate" : "own",
-    ...attributionColumns(req.touch),
-  };
+  const built = buildClientEventRecord(req, products as CatalogProduct[], variants, now);
+  if (!built.ok) return { stored: false, reason: built.reason };
 
   const { error: insertError } = await db
     .from("store_funnel_events")
-    .upsert(record, { onConflict: "event_id", ignoreDuplicates: true });
+    .upsert(built.record, { onConflict: "event_id", ignoreDuplicates: true });
   if (insertError) {
     log("warn", "store.funnel.insert_failed", { event: req.event_name, error: insertError.message });
     return { stored: false, reason: "insert_failed" };
@@ -117,7 +66,7 @@ export async function recordClientFunnelEvent(
   return { stored: true };
 }
 
-/** UTMs da visita gravadas no pedido. Sem consentimento de medição: linha só com "unknown". */
+/** UTMs da visita gravadas no pedido (sem sessão). Sem consentimento de medição: só "unknown". */
 export async function recordOrderAttribution(
   client: unknown,
   input: { orderId: string; organizationId: string; attribution: OrderAttributionInput },
@@ -130,9 +79,14 @@ export async function recordOrderAttribution(
   const row = {
     order_id: input.orderId,
     organization_id: input.organizationId,
-    session_id: attribution.session_id,
     revenue_channel: "own",
-    ...lastCols,
+    traffic_type: lastCols.traffic_type,
+    utm_source: lastCols.utm_source,
+    utm_medium: lastCols.utm_medium,
+    utm_campaign: lastCols.utm_campaign,
+    utm_content: lastCols.utm_content,
+    landing_path: lastCols.landing_path,
+    referrer_host: lastCols.referrer_host,
     touched_at: last?.touched_at ?? null,
     first_traffic_type: first?.traffic_type ?? "unknown",
     first_utm_source: first?.utm_source ?? null,
@@ -164,7 +118,7 @@ export async function recordPurchaseEvent(
   const db = client as Db;
   const { data: attribution } = await db
     .from("store_order_attributions")
-    .select("session_id, traffic_type, utm_source, utm_medium, utm_campaign, utm_content, landing_path, referrer_host")
+    .select("traffic_type, utm_source, utm_medium, utm_campaign, utm_content, landing_path, referrer_host")
     .eq("order_id", order.id)
     .maybeSingle();
   const a = (attribution ?? null) as Partial<FunnelEventRecord> | null;
@@ -173,7 +127,8 @@ export async function recordPurchaseEvent(
     organization_id: order.organization_id,
     event_name: "purchase",
     occurred_at: now.toISOString(),
-    session_id: a?.session_id ?? null,
+    // Sem sessão: o pedido identifica a pessoa (ver migration). O passo "compra" conta pedidos.
+    session_id: null,
     product_id: null,
     variant_id: null,
     order_id: order.id,

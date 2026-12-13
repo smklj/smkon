@@ -23,14 +23,15 @@ import {
   serverMayRecordMeasurement,
 } from "../../src/lib/analytics/consent.ts";
 import {
-  SESSION_ID_PATTERN,
   attributionColumns,
+  buildClientEventRecord,
   isUuid,
   parseClientEventRequest,
   purchaseEventIdFromHash,
   revenueChannelForFulfillment,
 } from "../../src/lib/analytics/events.ts";
 import { aggregateFunnel, type FunnelRow } from "../../src/lib/analytics/funnel.ts";
+import { isOrderClosed } from "../../src/lib/commerce/digital-delivery.ts";
 
 const NOW = new Date("2026-12-13T12:00:00.000Z");
 const SITE = "loja.smkon.com.br";
@@ -140,12 +141,15 @@ test("atribuição: armazenamento corrompido ou com campo inválido é descartad
 });
 
 test("pedido: sem medição permitida não leva origem nenhuma, mesmo se o navegador mandar", () => {
-  const raw = { measurement: false, session_id: "abcdefghijklmnop", last: touchOf("paid_media", NOW) };
-  assert.deepEqual(sanitizeOrderAttribution(raw, SESSION_ID_PATTERN), { session_id: null, first: null, last: null, measurement: false });
-  const ok = sanitizeOrderAttribution({ measurement: true, session_id: "abcdefghijklmnop", last: touchOf("paid_media", NOW) }, SESSION_ID_PATTERN);
+  const none = { first: null, last: null, measurement: false };
+  const raw = { measurement: false, last: touchOf("paid_media", NOW) };
+  assert.deepEqual(sanitizeOrderAttribution(raw, { allowed: true }), none);
+  const claimed = { measurement: true, session_id: "abcdefghijklmnop", last: touchOf("paid_media", NOW) };
+  assert.deepEqual(sanitizeOrderAttribution(claimed, { allowed: false }), none, "cookie de recusa/GPC no servidor vence o navegador");
+  const ok = sanitizeOrderAttribution(claimed, { allowed: true });
   assert.equal(ok.measurement, true);
   assert.equal(ok.last?.traffic_type, "paid_media");
-  assert.equal(sanitizeOrderAttribution({ measurement: true, session_id: "joao@x.com" }, SESSION_ID_PATTERN).session_id, null);
+  assert.ok(!("session_id" in ok), "pedido nunca leva a sessão de navegação");
   assert.deepEqual(attributionColumns(null).traffic_type, "unknown");
 });
 
@@ -162,6 +166,8 @@ test("consentimento: ida e volta pelo cookie, versão e validade de 12 meses", (
   assert.equal(parseConsent(raw, later), null, "vencido: pergunta de novo");
   assert.equal(parseConsent(raw.replace(/^1/, "2"), NOW), null, "outra versão: pergunta de novo");
   assert.equal(parseConsent("1.m1.k1.abc.a", NOW), null);
+  assert.equal(parseConsent("%E0", NOW), null, "cookie malformado não lança erro");
+  assert.equal(serverMayRecordMeasurement({ cookieHeader: "smkon_consent=%E0", secGpc: null, now: NOW }), true);
 });
 
 test("consentimento: sem escolha mede só o próprio (salvo GPC) e nunca terceiros", () => {
@@ -265,14 +271,14 @@ test("funil: conversão por sessão, receita só de purchase, separada por canal
     ["view_item", 4, 3],
     ["add_to_cart", 1, 1],
     ["begin_checkout", 1, 1],
-    ["purchase", 3, 1],
+    ["purchase", 2, 2],
   ]);
   assert.equal(report.orders, 2, "pedido repetido conta uma vez");
   assert.deepEqual(report.revenueByChannel, { own: 35500, affiliate: 0, media: 0 });
   assert.equal(report.byTraffic.social.revenue_cents, 26500);
   assert.equal(report.byTraffic.unknown.orders, 1);
   assert.equal(report.conversion.view_to_cart, 1 / 3);
-  assert.equal(report.conversion.checkout_to_purchase, 1);
+  assert.equal(report.conversion.checkout_to_purchase, 1, "2 pedidos ÷ 1 sessão no checkout, limitado a 100%");
   assert.deepEqual(report.topCampaigns, [{ utm_campaign: "natal", orders: 1, revenue_cents: 26500 }]);
 });
 
@@ -280,4 +286,73 @@ test("funil: sem dados não divide por zero", () => {
   const report = aggregateFunnel([]);
   assert.equal(report.conversion.view_to_purchase, null);
   assert.equal(report.orders, 0);
+});
+
+test("funil: venda de pedido apagado (order_id nulo) não é fundida com outra de mesmo valor", () => {
+  const report = aggregateFunnel([
+    row({ event_name: "purchase", session_id: null, value_cents: 25000, order_id: null }),
+    row({ event_name: "purchase", session_id: null, value_cents: 25000, order_id: null }),
+  ]);
+  assert.equal(report.orders, 2);
+  assert.equal(report.revenueByChannel.own, 50000);
+});
+
+// ---------------------------------------------------------------- montagem do evento no servidor
+
+const ORG = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OTHER_ORG = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const OWN = { id: PRODUCT, organization_id: ORG, fulfillment_mode: "internal_physical", price_cents: 10000 };
+const AFF_ID = "44444444-4444-4444-8444-444444444444";
+const AFF = { id: AFF_ID, organization_id: ORG, fulfillment_mode: "external_affiliate", price_cents: 5000 };
+const FOREIGN_ID = "55555555-5555-4555-8555-555555555555";
+const FOREIGN = { id: FOREIGN_ID, organization_id: OTHER_ORG, fulfillment_mode: "internal_physical", price_cents: 999 };
+const req = (event_name: "view_item" | "add_to_cart" | "begin_checkout", items: Array<{ product_id: string; variant_id?: string | null; quantity?: number }>) => ({
+  event_id: EVENT,
+  event_name,
+  session_id: "abcdefghijklmnop",
+  items: items.map((i) => ({ product_id: i.product_id, variant_id: i.variant_id ?? null, quantity: i.quantity ?? 1 })),
+  touch: null,
+});
+
+test("montagem: preço da variação ativa vem do catálogo; variação de outro produto ou inativa é ignorada", () => {
+  const variants = [
+    { id: VARIANT, product_id: PRODUCT, price_cents: 12000, is_active: true },
+    { id: "66666666-6666-4666-8666-666666666666", product_id: PRODUCT, price_cents: 1, is_active: false },
+  ];
+  const built = buildClientEventRecord(req("add_to_cart", [{ product_id: PRODUCT, variant_id: VARIANT, quantity: 2 }]), [OWN], variants, NOW);
+  assert.ok(built.ok);
+  if (built.ok) {
+    assert.equal(built.record.value_cents, 24000);
+    assert.equal(built.record.variant_id, VARIANT);
+    assert.equal(built.record.organization_id, ORG);
+    assert.equal(built.record.revenue_channel, "own");
+    assert.equal(built.record.traffic_type, "unknown");
+  }
+  const inactive = buildClientEventRecord(req("add_to_cart", [{ product_id: PRODUCT, variant_id: "66666666-6666-4666-8666-666666666666" }]), [OWN], variants, NOW);
+  assert.ok(inactive.ok && inactive.record.value_cents === 10000 && inactive.record.variant_id === null);
+});
+
+test("montagem: checkout soma só o próprio da mesma organização; afiliado e outra organização ficam fora", () => {
+  const built = buildClientEventRecord(
+    req("begin_checkout", [{ product_id: PRODUCT, quantity: 2 }, { product_id: AFF_ID }, { product_id: FOREIGN_ID }]),
+    [OWN, AFF, FOREIGN],
+    [],
+    NOW,
+  );
+  assert.ok(built.ok);
+  if (built.ok) {
+    assert.equal(built.record.value_cents, 20000);
+    assert.equal(built.record.item_count, 1);
+    assert.equal(built.record.product_id, null, "begin_checkout é da sacola, não de um produto");
+  }
+  assert.deepEqual(buildClientEventRecord(req("add_to_cart", [{ product_id: AFF_ID }]), [AFF], [], NOW), { ok: false, reason: "product_unavailable" });
+  const view = buildClientEventRecord(req("view_item", [{ product_id: AFF_ID }]), [AFF], [], NOW);
+  assert.ok(view.ok && view.record.revenue_channel === "affiliate", "ver produto de afiliado conta como afiliado");
+  assert.deepEqual(buildClientEventRecord(req("view_item", [{ product_id: PRODUCT }]), [], [], NOW), { ok: false, reason: "product_unavailable" });
+});
+
+test("pedido recusado e pago depois não é tratado como fechado (venda e entrega contam)", () => {
+  assert.equal(isOrderClosed({ status: "cancelled", payment_status: "rejected" }), false);
+  assert.equal(isOrderClosed({ status: "cancelled", payment_status: "pending" }), true, "cancelado no painel continua fechado");
+  assert.equal(isOrderClosed({ status: "paid", payment_status: "refunded" }), true);
 });

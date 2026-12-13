@@ -3,9 +3,13 @@
  *
  * Regras:
  * - Conversão por sessão (visitante pseudônimo), não por evento: 10 visualizações da mesma pessoa
- *   contam uma sessão em `view_item`.
- * - Receita só de `purchase` (pagamento aprovado), separada por canal (`own`/`affiliate`/`media`) e por
- *   origem do tráfego. Nunca soma pedido pendente nem cancelado: o evento só nasce na aprovação.
+ *   contam uma sessão em `view_item`. O passo `purchase` não tem sessão (o pedido identifica a
+ *   pessoa e não é ligado à navegação): ele conta pedidos, e `checkout_to_purchase` = pedidos ÷
+ *   sessões que abriram o checkout.
+ * - Valor = vendas **aprovadas, bruto** (total pago no momento da aprovação), separadas por canal
+ *   (`own`/`affiliate`/`media`) e por origem. Pendente nunca entra (o evento nasce na aprovação),
+ *   mas estorno/chargeback posterior **não é descontado** aqui: receita líquida e conciliação são do
+ *   financeiro (Painel A6), não do funil.
  */
 
 import { FUNNEL_EVENT_NAMES, REVENUE_CHANNELS, type FunnelEventName, type FunnelEventRecord, type RevenueChannel } from "./events.ts";
@@ -28,6 +32,7 @@ export type FunnelReport = {
     view_to_purchase: number | null;
   };
   orders: number;
+  /** Vendas aprovadas (bruto, sem descontar estorno posterior), em centavos, por canal de receita. */
   revenueByChannel: Record<RevenueChannel, number>;
   byTraffic: Record<TrafficType, { sessions: number; orders: number; revenue_cents: number }>;
   topCampaigns: Array<{ utm_campaign: string; orders: number; revenue_cents: number }>;
@@ -64,10 +69,12 @@ export function aggregateFunnel(rows: FunnelRow[], { campaignLimit = 10 } = {}):
       trafficSessions.get(row.traffic_type)?.add(row.session_id);
     }
     if (row.event_name !== "purchase") continue;
-    // Um pedido conta uma vez, mesmo se a leitura trouxer linha repetida.
-    const orderKey = row.order_id ?? `${row.session_id}:${row.value_cents}`;
-    if (countedOrders.has(orderKey)) continue;
-    countedOrders.add(orderKey);
+    // Um pedido conta uma vez, mesmo se a leitura trouxer linha repetida. Sem order_id (pedido
+    // apagado depois) não há como saber se é o mesmo: conta (o banco já garante um purchase por pedido).
+    if (row.order_id) {
+      if (countedOrders.has(row.order_id)) continue;
+      countedOrders.add(row.order_id);
+    }
     const value = Math.max(0, Number(row.value_cents ?? 0));
     orders += 1;
     revenueByChannel[row.revenue_channel] += value;
@@ -88,8 +95,9 @@ export function aggregateFunnel(rows: FunnelRow[], { campaignLimit = 10 } = {}):
 
   const steps = FUNNEL_EVENT_NAMES.map((name) => ({
     name,
-    events: eventsByStep.get(name) ?? 0,
-    sessions: sessionsByStep.get(name)!.size,
+    events: name === "purchase" ? orders : eventsByStep.get(name) ?? 0,
+    // Compra não carrega sessão: o passo conta pedidos.
+    sessions: name === "purchase" ? orders : sessionsByStep.get(name)!.size,
   }));
   const s = Object.fromEntries(steps.map((step) => [step.name, step.sessions])) as Record<FunnelEventName, number>;
 

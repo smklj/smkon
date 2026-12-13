@@ -29,8 +29,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Evento grande demais.", code: "payload_too_large" }, { status: 413 });
+  }
   const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) {
+  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
     return NextResponse.json({ error: "Evento grande demais.", code: "payload_too_large" }, { status: 413 });
   }
   let raw: unknown;

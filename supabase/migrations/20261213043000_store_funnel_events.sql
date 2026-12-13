@@ -4,7 +4,8 @@
 -- store_funnel_events: view_item, add_to_cart, begin_checkout (navegador, via API com service_role)
 --   e purchase (webhook, na aprovação do pagamento). Pseudônimo: sessão gerada no navegador, sem IP,
 --   nome, e-mail ou documento. Retenção de 13 meses (store_funnel_events_purge).
--- store_order_attributions: UTMs da visita (primeiro e último toque) gravadas no pedido.
+-- store_order_attributions: UTMs da visita (primeiro e último toque) gravadas no pedido, sem a
+--   sessão (o pedido identifica a pessoa; a sessão ligaria a navegação a ela). Vive com o pedido.
 --
 -- Escrita só por service_role (as rotas leem organização, preço e canal do banco). Leitura por
 -- owner/admin/analyst da organização (sem dado pessoal; o pedido em si continua owner/admin).
@@ -39,7 +40,10 @@ create table if not exists public.store_funnel_events (
   created_at timestamptz not null default now(),
   constraint store_funnel_events_event_id_key unique (event_id),
   -- purchase é venda aprovada: sempre tem valor; o pedido pode sumir depois (set null), o valor fica.
-  constraint store_funnel_events_purchase_value check (event_name <> 'purchase' or value_cents is not null)
+  constraint store_funnel_events_purchase_value check (event_name <> 'purchase' or value_cents is not null),
+  -- purchase aponta para um pedido (pessoa identificada): nunca leva a sessão, senão a navegação
+  -- pseudônima viraria histórico de um comprador conhecido.
+  constraint store_funnel_events_purchase_no_session check (event_name <> 'purchase' or session_id is null)
 );
 
 create index if not exists store_funnel_events_org_time_idx
@@ -59,7 +63,7 @@ create unique index if not exists store_funnel_events_purchase_order_uidx
 create table if not exists public.store_order_attributions (
   order_id uuid primary key references public.store_orders(id) on delete cascade,
   organization_id uuid not null references public.organizations(id) on delete cascade,
-  session_id text check (session_id is null or session_id ~ '^[A-Za-z0-9_-]{16,64}$'),
+  -- Sem session_id de propósito: o pedido identifica a pessoa; aqui fica só de qual campanha veio.
   revenue_channel text not null default 'own' check (revenue_channel in ('own', 'affiliate', 'media')),
   traffic_type text not null default 'unknown' check (traffic_type in (
     'paid_media', 'social', 'email', 'affiliate', 'organic_search', 'referral', 'direct', 'unknown'
@@ -84,7 +88,7 @@ create table if not exists public.store_order_attributions (
   -- Sem consentimento de medição não se guarda origem nenhuma.
   constraint store_order_attributions_consent check (
     measurement_consent
-    or (session_id is null and traffic_type = 'unknown' and first_traffic_type = 'unknown'
+    or (traffic_type = 'unknown' and first_traffic_type = 'unknown'
         and utm_source is null and utm_medium is null and utm_campaign is null and utm_content is null
         and first_utm_source is null and first_utm_medium is null and first_utm_campaign is null
         and first_utm_content is null and landing_path is null and referrer_host is null)
@@ -184,6 +188,10 @@ revoke all on public.store_funnel_events from public, anon, authenticated;
 revoke all on public.store_order_attributions from public, anon, authenticated;
 grant select on public.store_funnel_events to authenticated;
 grant select on public.store_order_attributions to authenticated;
+-- O Supabase costuma dar ALL ao service_role em tabelas novas: aqui só leitura e acréscimo.
+-- A purga (security definer, dona = quem roda a migration) continua apagando o que venceu.
+revoke all on public.store_funnel_events from service_role;
+revoke all on public.store_order_attributions from service_role;
 grant select, insert on public.store_funnel_events to service_role;
 grant select, insert on public.store_order_attributions to service_role;
 
@@ -232,6 +240,6 @@ grant execute on function public.store_funnel_events_purge(timestamptz) to servi
 comment on table public.store_funnel_events is
   'Funil da loja (ADR-008): view_item, add_to_cart, begin_checkout, purchase. Pseudônimo, só acréscimo, 13 meses.';
 comment on table public.store_order_attributions is
-  'UTMs da visita gravadas no pedido (primeiro e último toque não direto, 30 dias). Sem medição: unknown.';
+  'UTMs da visita gravadas no pedido (primeiro e último toque não direto, 30 dias), sem sessão. Sem medição: unknown.';
 
 commit;

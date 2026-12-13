@@ -180,3 +180,73 @@ export function purchaseEventIdFromHash(sha256Hex: string): string {
   const h = hex.join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
+
+export type CatalogProduct = {
+  id: string;
+  organization_id: string;
+  fulfillment_mode: string | null;
+  price_cents: number | null;
+};
+export type CatalogVariant = { id: string; product_id: string; price_cents: number | null; is_active: boolean };
+
+/**
+ * Monta a linha de um evento do navegador a partir do catálogo lido no servidor (puro, testável).
+ * - Organização = a do primeiro produto encontrado; item de outra organização é descartado.
+ * - Preço = da variação ativa do próprio produto, senão o do produto; nunca o do navegador.
+ * - `add_to_cart`/`begin_checkout` só contam produto próprio: afiliado não entra na sacola, e somar
+ *   o preço dele em `own` misturaria canais. `view_item` aceita os dois (canal `affiliate`).
+ */
+export function buildClientEventRecord(
+  req: ClientEventRequest,
+  products: CatalogProduct[],
+  variants: CatalogVariant[],
+  now: Date,
+): { ok: true; record: FunnelEventRecord } | { ok: false; reason: "product_unavailable" } {
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const variantMap = new Map(variants.map((v) => [v.id, v]));
+  const ownOnly = req.event_name !== "view_item";
+  const eligible = req.items.filter((i) => {
+    const p = productMap.get(i.product_id);
+    return p && (!ownOnly || revenueChannelForFulfillment(p.fulfillment_mode) === "own");
+  });
+  const organizationId = eligible.length > 0 ? productMap.get(eligible[0].product_id)!.organization_id : null;
+  if (!organizationId) return { ok: false, reason: "product_unavailable" };
+
+  let value = 0;
+  let units = 0;
+  let lines = 0;
+  let first: { product: CatalogProduct; variantId: string | null } | null = null;
+  for (const item of eligible) {
+    const product = productMap.get(item.product_id)!;
+    if (product.organization_id !== organizationId) continue;
+    const variant = item.variant_id ? variantMap.get(item.variant_id) : undefined;
+    const valid = variant && variant.product_id === product.id && variant.is_active ? variant : undefined;
+    const unit = Math.max(0, Number(valid?.price_cents ?? product.price_cents ?? 0));
+    value += unit * item.quantity;
+    units += item.quantity;
+    lines += 1;
+    first ??= { product, variantId: valid?.id ?? null };
+  }
+  if (!first) return { ok: false, reason: "product_unavailable" };
+
+  const single = req.event_name !== "begin_checkout";
+  return {
+    ok: true,
+    record: {
+      event_id: req.event_id,
+      organization_id: organizationId,
+      event_name: req.event_name,
+      occurred_at: now.toISOString(),
+      session_id: req.session_id,
+      product_id: single ? first.product.id : null,
+      variant_id: single ? first.variantId : null,
+      order_id: null,
+      quantity: units,
+      item_count: lines,
+      value_cents: value,
+      currency: "BRL",
+      revenue_channel: revenueChannelForFulfillment(first.product.fulfillment_mode),
+      ...attributionColumns(req.touch),
+    },
+  };
+}
