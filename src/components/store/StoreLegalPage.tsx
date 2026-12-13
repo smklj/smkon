@@ -10,7 +10,7 @@ export function StoreLegalPage({
   kicker: string;
   title: string;
   updatedAt: string;
-  sections: Array<{ heading: string; body: string }>;
+  sections: Array<{ heading: string; body: string; id?: string }>;
 }) {
   return (
     <div style={{ maxWidth: "780px", margin: "1rem auto 3rem" }}>
@@ -41,7 +41,7 @@ export function StoreLegalPage({
 
         <div style={{ display: "grid", gap: "1.25rem" }}>
           {sections.map((sec) => (
-            <section key={sec.heading}>
+            <section key={sec.heading} id={sec.id} style={sec.id ? { scrollMarginTop: "88px" } : undefined}>
               <h2 style={{ fontSize: "1.02rem", fontWeight: 700, color: "#09090b", margin: "0 0 0.4rem" }}>
                 {sec.heading}
               </h2>

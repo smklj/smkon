@@ -19,6 +19,7 @@ import { formatBRL } from "@/lib/commerce/pricing";
 import { hasVariants } from "@/lib/commerce/variants";
 import type { StoreProduct } from "@/lib/store/types";
 import { ProductDetailActions } from "./ProductDetailActions";
+import { TrackViewItem } from "@/components/store/FunnelTracking";
 
 // generateMetadata e a página pedem o mesmo produto: uma consulta por request.
 const getProduct = cache(getStoreProductBySlug);
@@ -143,6 +144,7 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
 
   return (
     <div className="pdp">
+      <TrackViewItem productId={product.id} enabled={!isDemo} />
       <nav aria-label="Trilha de navegação" className="pdp-breadcrumb">
         <ol>
           <li>

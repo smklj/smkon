@@ -6,6 +6,7 @@ import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/valida
 import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
 import { createDeliveryToken, finalizeDigitalDeliveries, type DeliveryToken } from "@/lib/store/digital-delivery-service";
 import { isOrderClosed } from "@/lib/commerce/digital-delivery";
+import { recordPurchaseEvent } from "@/lib/analytics/server";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
   switch (status) {
@@ -171,6 +172,10 @@ export async function POST(request: NextRequest) {
     });
 
     if (!rpcError && rpcResult) {
+      // Funil (L5): a venda entra no Painel só aprovada, uma vez por pedido (event_id do pedido).
+      if (mappedStatus === "approved" && !orderClosed) {
+        await recordPurchaseEvent(supabase, order);
+      }
       if (mappedStatus === "approved" && order.payment_status !== "approved") {
         await supabase.from("store_shipment_events").insert({
           organization_id: order.organization_id,
@@ -254,6 +259,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      if (!orderClosed) await recordPurchaseEvent(supabase, order);
       log("info", "mp.webhook.payment_confirmed", { orderCode: externalReference, amountCents });
     }
 

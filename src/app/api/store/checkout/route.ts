@@ -17,6 +17,9 @@ import {
   type CheckoutFormValues,
 } from "@/lib/commerce/checkout-form";
 import { getCheckoutReadiness } from "@/lib/store/checkout-readiness";
+import { sanitizeOrderAttribution } from "@/lib/analytics/attribution";
+import { SESSION_ID_PATTERN } from "@/lib/analytics/events";
+import { recordOrderAttribution } from "@/lib/analytics/server";
 
 /** O que o checkout faz de verdade neste ambiente (sem expor chave nenhuma). */
 export async function GET() {
@@ -42,6 +45,8 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { items, customer, shippingAddress, shippingOption, couponCode, paymentMethod } = body;
+    // Origem da visita (L5): validada aqui; sem medição permitida não guarda nada além do "não".
+    const attribution = sanitizeOrderAttribution(body?.attribution, SESSION_ID_PATTERN);
 
     if (!Array.isArray(items) || items.length === 0 || items.length > 30) {
       return NextResponse.json(
@@ -478,6 +483,11 @@ export async function POST(request: NextRequest) {
     const orderId = String(orderRecord.order_id ?? orderRecord.id ?? "");
     const orderCode = String(orderRecord.order_code || generatedCode);
     const persistedTotalCents = Number(orderRecord.total_cents ?? totalAmountCents);
+
+    // UTMs da visita gravadas no pedido (ADR-008). Falhar aqui não impede a compra.
+    if (orderId && organizationId) {
+      await recordOrderAttribution(supabase, { orderId, organizationId, attribution });
+    }
 
     const payer = {
       email: cleanEmail,
