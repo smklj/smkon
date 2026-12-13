@@ -47,7 +47,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       ? `${heading} na ${settings.store_name}: preço, prazo de entrega e condições de pagamento à vista em cada produto.`
       : "Produtos físicos, digitais e achados da Shopee com preço, prazo e condições à vista.";
   // Facetas e busca fora do índice; base, tipo, categoria e paginação deles com canonical próprio (L6).
-  const { index, canonicalPath } = catalogIndexing(filters);
+  const { index, canonicalPath } = catalogIndexing(filters, settings.categories_nav.map((c) => c.slug));
   const url = canonicalPath ? `${storeSiteUrl()}${canonicalPath}` : null;
   return {
     title,
@@ -111,12 +111,13 @@ export default async function StoreProductsPage({ searchParams }: Props) {
   ];
 
   const crumbs = catalogBreadcrumbs(filters, categories);
+  const indexing = catalogIndexing(filters, categories.map((c) => c.slug));
 
   return (
     <div className="catalog">
       <StoreBreadcrumbs crumbs={crumbs} />
-      {catalogIndexing(filters).index && source !== "demo" && (
-        <JsonLd data={breadcrumbJsonLd(storeSiteUrl(), breadcrumbItemsFromCrumbs(crumbs, catalogIndexing(filters).canonicalPath ?? "/loja/produtos"))} />
+      {indexing.index && indexing.canonicalPath && source !== "demo" && (
+        <JsonLd data={breadcrumbJsonLd(storeSiteUrl(), breadcrumbItemsFromCrumbs(crumbs, indexing.canonicalPath))} />
       )}
 
       <header className="catalog-head">

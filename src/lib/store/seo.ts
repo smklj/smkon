@@ -23,10 +23,15 @@ export const PLACEHOLDER_IMAGE = "/brand/sem-foto.svg";
 
 type Env = Record<string, string | undefined>;
 
-/** URL pública sem barra final. Valor inválido (sem http/https) cai no padrão. */
-export function storeSiteUrl(env: Env = process.env): string {
-  const raw = env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
-  if (raw && /^https?:\/\/[^\s/]+/i.test(raw)) return raw;
+/**
+ * URL pública sem barra final. Valor inválido (sem http/https) cai no padrão.
+ * O padrão lê `process.env.NEXT_PUBLIC_SITE_URL` LITERAL: o vinext substitui esse literal no build
+ * do Worker (é assim que o deploy passa a variável); uma leitura dinâmica (`env[nome]`) não seria
+ * substituída e o canonical cairia no domínio workers.dev. (Achado da revisão do L6.)
+ */
+export function storeSiteUrl(raw: string | undefined = process.env.NEXT_PUBLIC_SITE_URL): string {
+  const value = raw?.trim().replace(/\/+$/, "");
+  if (value && /^https?:\/\/[^\s/]+/i.test(value)) return value;
   return DEFAULT_SITE_URL;
 }
 
@@ -208,18 +213,15 @@ function axisKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
-/**
- * Devolução em 7 dias (CDC art. 49, /loja/trocas). Sem custo para quem compra: o parágrafo único
- * do art. 49 manda devolver tudo o que foi pago, frete incluído, e a página fala em reembolso integral.
- */
+/** Devolução em 7 dias após o recebimento (CDC art. 49), como diz /loja/trocas. */
 function returnPolicy() {
   return {
     "@type": "MerchantReturnPolicy",
     applicableCountry: "BR",
     returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
     merchantReturnDays: 7,
-    returnMethod: "https://schema.org/ReturnByMail",
-    returnFees: "https://schema.org/FreeReturn",
+    // Sem `returnFees`/`returnMethod`: /loja/trocas não diz quem paga o frete de volta nem como o
+    // produto volta. O dado estruturado não afirma mais do que a página (revisão do L6).
   };
 }
 
@@ -289,6 +291,9 @@ export function productJsonLd(
     ? (product.variants ?? []).filter((v) => v.is_active && v.option_values.length === axes.length)
     : [];
 
+  // Produto com eixos e nenhuma variação ativa: a PDP não deixa comprar. Sem Offer "InStock" falsa.
+  if (hasVariants(axes) && variants.length === 0) return null;
+
   if (variants.length === 0) {
     const stock = describeStock(product);
     return {
@@ -344,10 +349,16 @@ export function productJsonLd(
  * - base, tipo e categoria (e as páginas seguintes deles) entram no índice com canonical próprio;
  *   cada página da paginação aponta para si mesma (orientação do Google para paginação);
  * - ordenação não muda o conjunto: canonical para a mesma URL sem `ordem`;
+ * - categoria que não está no menu da loja: `noindex, follow` (evita página vazia indexável);
  * - busca, faixa de preço, "disponível", destaque e mais vendidos: `noindex, follow`, sem canonical
  *   (noindex e canonical apontando para outra URL são sinais conflitantes).
  */
-export function catalogIndexing(filters: CatalogFilters): { index: boolean; canonicalPath: string | null } {
+export function catalogIndexing(
+  filters: CatalogFilters,
+  knownCategorySlugs: readonly string[],
+): { index: boolean; canonicalPath: string | null } {
+  // Categoria fora do menu (link antigo, slug inventado) seria página vazia ou fina no índice.
+  if (filters.category && !knownCategorySlugs.includes(filters.category)) return { index: false, canonicalPath: null };
   const faceted =
     filters.query !== null ||
     filters.minPriceCents !== null ||

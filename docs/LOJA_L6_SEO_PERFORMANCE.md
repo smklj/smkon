@@ -23,18 +23,18 @@ loja como componente) também. Ou seja: sitemap e robots.txt convidavam o robô,
 - Listagem (`catalogIndexing`): base, tipo, categoria e páginas seguintes indexáveis com canonical
   próprio (orientação do Google para paginação: cada página aponta para si); ordenação aponta para a
   versão sem `ordem`; busca, preço, "disponível", destaque e mais vendidos com `noindex, follow` e
-  sem canonical (os dois juntos são sinais conflitantes). Muda a regra do L2, que tirava página > 1 do índice.
+  sem canonical (os dois juntos são sinais conflitantes); categoria fora do menu também sai do índice (evita página vazia indexável). Muda a regra do L2, que tirava página > 1 do índice.
 - Carrinho, checkout e pedido: `noindex, nofollow` (layouts novos; as duas primeiras são client
   components). Rastrear, orçamentos e páginas legais com canonical.
 
 ### Dados estruturados (`src/lib/store/seo.ts`, `src/components/store/JsonLd.tsx`)
 - PDP: `Product` + `Offer` (preço da venda, BRL, disponibilidade pela mesma regra da vitrine,
-  `NewCondition` e devolução de 7 dias grátis só em produto físico, vendedor = loja). Com variação
+  `NewCondition` e devolução em 7 dias só em produto físico — sem `returnFees`/`returnMethod`, porque `/loja/trocas` não diz quem paga o frete de volta, vendedor = loja). Com variação
   ativa: `ProductGroup` com `productGroupID`, `variesBy` (cor, tamanho, material, estampa) e uma
   `Product`/`Offer` por combinação com URL `?variante=`. `aggregateRating` só com avaliação
   aprovada de compra verificada (L1b).
 - Fora de propósito: sem `brand` (o catálogo não tem campo de marca e a loja revende marcas de
-  terceiros), sem `shippingDetails` (frete depende do CEP e da cotação; a loja não promete frete
+  terceiros), sem `Offer` em produto com eixos de variação e nenhuma variação ativa (a PDP não deixa comprar), sem `shippingDetails` (frete depende do CEP e da cotação; a loja não promete frete
   grátis sem cotação), sem JSON-LD em afiliado (preço/estoque são da Shopee e ficariam velhos) e em demo.
 - `BreadcrumbList` na PDP e na listagem indexável; `Organization` (logo, e-mail de suporte, perfis
   https com caminho) + `WebSite` na home.
@@ -44,8 +44,11 @@ loja como componente) também. Ou seja: sitemap e robots.txt convidavam o robô,
 - `buildStoreSitemap`: home, listagem, tipos, categorias do menu (slug normalizado), produtos reais
   paginados até 5.000, páginas institucionais; `lastModified` só com data real; nada de demo nem
   de transação. Banco fora do ar ou demo → sem URL de produto.
-- `robots.ts` agora é dinâmico (antes era gerado no build e ignorava a URL/variáveis do Worker);
-  a listagem com filtros não é bloqueada porque o robô precisa ler o `noindex`.
+- `robots.ts` agora é dinâmico (antes era gerado no build e ignorava `STORE_NOINDEX` do Worker).
+  Nem a listagem com filtros nem carrinho/checkout/pedido são bloqueados: o robô precisa ler o
+  `noindex` da página (URL bloqueada pode aparecer no índice sem conteúdo, como link de pedido em e-mail).
+- A URL pública continua lida como `process.env.NEXT_PUBLIC_SITE_URL` literal: o vinext só substitui
+  o literal no build do Worker (é por onde o deploy passa a variável).
 
 ### Performance
 | Medida (celular emulado, 4G lenta, CPU 4x; mediana de 3) | Antes (L5) | Depois |
@@ -68,6 +71,8 @@ Causas atacadas:
 5. Link do painel no rodapé sem prefetch (era uma requisição a mais por página, 503 sem banco).
 
 ### Orçamento no CI
+- SEO no CI: `tests/e2e/store/store-l6-seo-screens.mjs` roda no mesmo workflow e reprova se a loja
+  voltar a `noindex`, se faceta ganhar canonical, se checkout ficar indexável etc.
 - Portão: `tests/perf/store-budget.mjs` + `tests/perf/store-budget.json`, workflow
   `.github/workflows/store-perf.yml` ("Loja · LCP/CLS mobile"). Chromium do Playwright, rede e CPU
   do perfil mobile do Lighthouse aplicadas pelo DevTools, LCP/CLS lidos no navegador. Reprova se
@@ -78,6 +83,15 @@ Causas atacadas:
   home ficam em ~3,8 s ali e ~1,2–1,5 s no navegador real. Reduzir esse número exige cortar JS do
   framework/CSS global (próximo item).
 - Tudo grátis, sem serviço externo; usa o catálogo demo porque o CI não tem banco.
+
+## Revisão independente (`revisor-smkon`)
+Corrigido no mesmo PR: `Offer` "InStock" em produto com eixos e sem variação ativa (bloqueante);
+URL pública lida de forma dinâmica (o vinext não substituiria no build); política de devolução mais
+forte que a página; `?categoria=` inexistente indexável; nenhum teste automático contra a volta do
+`noindex` (agora no CI); categoria fora do menu na trilha estruturada; `Disallow` que impedia ler o
+`noindex` do pedido. Aceito e anotado: listagem com catálogo demo sai `index` (o demo é opt-in e
+proibido em produção, PENDÊNCIAS); páginas legais herdam o Open Graph da home (cosmético); o
+Lighthouse instalado sem lockfile no CI (mesmo padrão do `e2e.yml`, job sem segredo).
 
 ## Limites conhecidos e próximos passos
 - O CSS global do app (estúdio, painel) vai junto para a loja: o Lighthouse aponta ~36 KB sem uso
@@ -102,6 +116,6 @@ Causas atacadas:
 ## Verificação
 `npm run typecheck` ok · `npm run lint` ok · `npm run test:unit` 858/858 · `npm run build` ok ·
 `npm run build:vinext` ok · `npm run check:worker` OK (0,96 MB gzip) ·
-`node tests/e2e/store/store-l6-seo-screens.mjs docs/loja/l6` 60 verificações ok em 1440 e 390 px ·
+`node tests/e2e/store/store-l6-seo-screens.mjs` 62 verificações ok em 1440 e 390 px ·
 regressão `store-pdp-l1-screens.mjs` 61 ok · `node tests/perf/store-budget.mjs` dentro do orçamento.
 Sem migration nesta rodada.

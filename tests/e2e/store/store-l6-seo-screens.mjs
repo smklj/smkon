@@ -1,17 +1,24 @@
 // L6 — SEO técnico e performance da loja, em 1440 e 390 px.
-// Uso (servidor do build atual, catálogo demo, sem banco):
-//   STORE_DEMO_CATALOG=1 NEXT_PUBLIC_SITE_URL=https://loja.exemplo.com.br npx next start -p 3100 &
-//   node tests/e2e/store/store-l6-seo-screens.mjs docs/loja/l6
+// Uso (servidor do build atual, catálogo demo, sem banco; STORE_SITE = NEXT_PUBLIC_SITE_URL do build):
+//   NEXT_PUBLIC_SITE_URL=https://loja.exemplo.com.br npm run build
+//   STORE_DEMO_CATALOG=1 npx next start -p 3100 &
+//   STORE_SITE=https://loja.exemplo.com.br node tests/e2e/store/store-l6-seo-screens.mjs docs/loja/l6
+// Também roda no CI (workflow store-perf.yml): trava a volta do noindex herdado do layout raiz.
 // Confere metadados (title, description, canonical, robots, Open Graph), JSON-LD, sitemap e robots,
 // banner de cookies no HTML do servidor, miniaturas da PDP só depois da foto principal, CLS e
 // erros de console. Não é spec do Playwright Test; Playwright vem do NODE_PATH.
 import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
+const requireFromCwd = createRequire(`${process.cwd()}/noop.js`);
+const { chromium } = requireFromCwd(
+  requireFromCwd.resolve("playwright", { paths: [process.cwd(), ...(process.env.NODE_PATH || "").split(":").filter(Boolean)] }),
+);
 const BASE = process.env.STORE_BASE || "http://localhost:3100";
 const SITE = process.env.STORE_SITE || "https://loja.exemplo.com.br";
 const PDP = "/loja/produtos/teclado-mecanico-smkon-apex-75-wireless";
 const out = process.argv[2] || ".";
+mkdirSync(out, { recursive: true });
 const failures = [];
 
 function check(cond, msg) {
@@ -64,7 +71,7 @@ const amp = (s) => s?.replace(/&amp;/g, "&");
   const paged = head((await html("/loja/produtos?categoria=tecnologia&pagina=2")).body);
   check(paged.robots === "index, follow" && amp(paged.canonical) === `${SITE}/loja/produtos?categoria=tecnologia&pagina=2`, "página 2 indexável com canonical próprio");
   check(/página 2/.test(paged.title ?? ""), `título da página 2 diz a página: ${paged.title}`);
-  for (const qs of ["q=teclado", "preco_max=300", "disponivel=1"]) {
+  for (const qs of ["q=teclado", "preco_max=300", "disponivel=1", "categoria=nao-existe"]) {
     const facet = head((await html(`/loja/produtos?${qs}`)).body);
     check(facet.robots === "noindex, follow" && facet.canonical === null, `faceta ${qs}: noindex, follow e sem canonical`);
   }
@@ -91,8 +98,9 @@ const amp = (s) => s?.replace(/&amp;/g, "&");
 // ------------------------------------------------------------------ 2. robots.txt e sitemap
 {
   const robots = (await html("/robots.txt")).body;
-  check(/Sitemap: https:\/\/loja\.exemplo\.com\.br\/sitemap\.xml/.test(robots), "robots.txt aponta o sitemap da URL pública");
-  check(/Disallow: \/loja\/checkout/.test(robots) && /Disallow: \/api\//.test(robots), "robots.txt bloqueia checkout e API");
+  check(robots.includes(`Sitemap: ${SITE}/sitemap.xml`), "robots.txt aponta o sitemap da URL pública");
+  check(/Disallow: \/api\//.test(robots) && /Disallow: \/painel/.test(robots), "robots.txt bloqueia API e painel");
+  check(!/Disallow: \/loja\/(checkout|carrinho|pedido)/.test(robots), "robots.txt deixa ler o noindex de checkout, sacola e pedido");
   check(!/Disallow: \/loja\/produtos/.test(robots), "robots.txt não bloqueia a listagem (o robô precisa ler o noindex das facetas)");
   const sitemap = await html("/sitemap.xml");
   check(sitemap.status === 200, "sitemap.xml responde 200");

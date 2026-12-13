@@ -22,6 +22,7 @@ import { EMPTY_FILTERS, parseCatalogFilters } from "../../src/lib/commerce/catal
 import type { ProductVariant } from "../../src/lib/commerce/variants.ts";
 
 const BASE = "https://loja.exemplo.com.br";
+const CAT_SLUGS = ["cursos", "tecnologia"];
 
 const PHYSICAL: ProductJsonLdInput = {
   id: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
@@ -57,10 +58,10 @@ function variant(over: Partial<ProductVariant>): ProductVariant {
 }
 
 test("URL pública: env sem barra final, padrão quando vazia ou sem http(s)", () => {
-  assert.equal(storeSiteUrl({ NEXT_PUBLIC_SITE_URL: "https://smkon.com.br///" }), "https://smkon.com.br");
-  assert.equal(storeSiteUrl({}), DEFAULT_SITE_URL);
-  assert.equal(storeSiteUrl({ NEXT_PUBLIC_SITE_URL: "javascript:alert(1)" }), DEFAULT_SITE_URL);
-  assert.equal(storeSiteUrl({ NEXT_PUBLIC_SITE_URL: "  " }), DEFAULT_SITE_URL);
+  assert.equal(storeSiteUrl("https://smkon.com.br///"), "https://smkon.com.br");
+  assert.equal(storeSiteUrl(""), DEFAULT_SITE_URL);
+  assert.equal(storeSiteUrl("javascript:alert(1)"), DEFAULT_SITE_URL);
+  assert.equal(storeSiteUrl("  "), DEFAULT_SITE_URL);
 });
 
 test("indexação: liga por padrão e STORE_NOINDEX=1 desliga", () => {
@@ -120,6 +121,7 @@ test("Product físico: Offer com preço, BRL, estoque, condição e devolução 
   assert.equal(ld.offers.itemCondition, "https://schema.org/NewCondition");
   assert.equal(ld.offers.hasMerchantReturnPolicy.merchantReturnDays, 7);
   assert.equal(ld.offers.hasMerchantReturnPolicy.applicableCountry, "BR");
+  assert.equal(ld.offers.hasMerchantReturnPolicy.returnFees, undefined, "a página de trocas não diz quem paga o frete de volta");
   assert.equal(ld.offers.shippingDetails, undefined, "frete depende do CEP: não é declarado");
   assert.equal(ld.brand, undefined, "sem campo de marca no catálogo: nada de marca inventada");
   assert.equal(ld.aggregateRating, undefined, "sem avaliação real, sem nota");
@@ -188,9 +190,13 @@ test("variações viram ProductGroup com uma Offer por combinação e URL ?varia
   assert.equal(ld.offers, undefined, "o grupo não tem Offer própria");
 });
 
-test("produto com eixos mas sem variação ativa cai em Product simples", () => {
-  const ld = productJsonLd(BASE, { ...PHYSICAL, variant_option_names: ["Cor"], variants: [variant({ is_active: false })] }, { storeName: "SMKON" }) as Record<string, any>;
-  assert.equal(ld["@type"], "Product");
+test("produto com eixos e nenhuma variação ativa não gera Offer (a PDP não deixa comprar)", () => {
+  for (const variants of [[variant({ is_active: false })], []]) {
+    assert.equal(
+      productJsonLd(BASE, { ...PHYSICAL, track_inventory: false, variant_option_names: ["Cor"], variants }, { storeName: "SMKON" }),
+      null,
+    );
+  }
 });
 
 test("BreadcrumbList exige 2 itens e numera a partir de 1", () => {
@@ -234,24 +240,29 @@ test("Organization só com perfis https (com caminho) e e-mail real", () => {
 });
 
 test("listagem: base, tipo, categoria e paginação indexáveis com canonical próprio", () => {
-  assert.deepEqual(catalogIndexing(EMPTY_FILTERS), { index: true, canonicalPath: "/loja/produtos" });
-  assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams("tipo=digital&categoria=cursos"))), {
+  assert.deepEqual(catalogIndexing(EMPTY_FILTERS, CAT_SLUGS), { index: true, canonicalPath: "/loja/produtos" });
+  assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams("tipo=digital&categoria=cursos")), CAT_SLUGS), {
     index: true,
     canonicalPath: "/loja/produtos?tipo=digital&categoria=cursos",
   });
-  assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams("categoria=cursos&pagina=3"))), {
+  assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams("categoria=cursos&pagina=3")), CAT_SLUGS), {
     index: true,
     canonicalPath: "/loja/produtos?categoria=cursos&pagina=3",
   });
 });
 
 test("listagem: ordenação aponta para a versão sem ordem; facetas e busca saem do índice", () => {
-  assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams("tipo=fisico&ordem=price_asc"))), {
+  assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams("tipo=fisico&ordem=price_asc")), CAT_SLUGS), {
     index: true,
     canonicalPath: "/loja/produtos?tipo=fisico",
   });
+  assert.deepEqual(
+    catalogIndexing(parseCatalogFilters(new URLSearchParams("categoria=nao-existe")), CAT_SLUGS),
+    { index: false, canonicalPath: null },
+    "categoria fora do menu não vira página indexável",
+  );
   for (const qs of ["q=teclado", "preco_min=100", "preco_max=300", "disponivel=1", "destaque=true", "mais_vendidos=true"]) {
-    assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams(qs))), { index: false, canonicalPath: null }, qs);
+    assert.deepEqual(catalogIndexing(parseCatalogFilters(new URLSearchParams(qs)), CAT_SLUGS), { index: false, canonicalPath: null }, qs);
   }
 });
 

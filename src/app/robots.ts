@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { isStoreIndexable, storeSiteUrl } from "@/lib/store/seo";
 
-// Lido por requisição: STORE_NOINDEX e a URL pública vêm do ambiente do Worker, não do build.
+// Lido por requisição: STORE_NOINDEX vem do ambiente do Worker (a URL pública é fixada no build).
 export const dynamic = "force-dynamic";
 
 export default function robots(): MetadataRoute.Robots {
@@ -15,7 +15,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: ["/", "/loja"],
-        // Área logada, API e páginas de transação. Listagem com busca/filtro não é bloqueada aqui:
+        // Área logada e API. Listagem com busca/filtro não é bloqueada aqui:
         // ela leva `noindex, follow`, e o robô precisa conseguir ler a página para ver isso.
         disallow: [
           "/painel",
@@ -33,10 +33,10 @@ export default function robots(): MetadataRoute.Robots {
           "/produtos",
           "/conta",
           "/convite",
-          "/loja/checkout",
-          "/loja/carrinho",
-          "/loja/pedido/",
         ],
+        // Carrinho, checkout e pedido NÃO entram aqui: levam `noindex, nofollow` na página, e uma
+        // URL bloqueada no robots.txt nunca tem o noindex lido (link de pedido em e-mail podia
+        // aparecer no índice sem conteúdo). Revisão do L6.
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

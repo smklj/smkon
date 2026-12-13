@@ -1,6 +1,6 @@
 name: Loja · Orçamento de performance
 
-# L6: LCP e CLS da loja em celular emulado (rede 4G lenta e CPU 4x), com o catálogo demo
+# L6: SEO técnico (a loja não pode voltar a herdar o noindex do layout raiz) e LCP e CLS da loja em celular emulado (rede 4G lenta e CPU 4x), com o catálogo demo
 # (o CI não tem banco). O job reprova o PR se a PDP, a listagem ou a home passarem do limite de
 # tests/perf/store-budget.json. O relatório Lighthouse (simulado, igual ao PageSpeed) roda depois
 # só para informação e não reprova.
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   budget:
-    name: Loja · LCP/CLS mobile
+    name: Loja · SEO e LCP/CLS mobile
     # Fixo em 24.04: ubuntu-latest virou 26.04, ainda sem suporte do Playwright 1.56.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -59,7 +59,13 @@ jobs:
           done
           echo "a loja não subiu"; tail -n 80 next-start.log; exit 1
 
+      - name: SEO técnico (metadados, JSON-LD, sitemap, robots)
+        env:
+          STORE_SITE: http://localhost:3100
+        run: node tests/e2e/store/store-l6-seo-screens.mjs store-l6-shots
+
       - name: Orçamento (reprova se piorar)
+        if: ${{ success() || failure() }}
         run: node tests/perf/store-budget.mjs store-perf.json
 
       - name: Lighthouse simulado (informativo)
@@ -79,5 +85,6 @@ jobs:
           path: |
             store-perf.json
             store-lighthouse.json
+            store-l6-shots/
           if-no-files-found: ignore
           retention-days: 14

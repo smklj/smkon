@@ -149,7 +149,8 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
         breadcrumbJsonLd(base, [
           { name: "Início", path: "/" },
           { name: "Produtos", path: "/loja/produtos" },
-          { name: product.category, path: categoryHref },
+          // Categoria fora do menu vira link de busca (noindex): fica fora da trilha estruturada.
+          ...(categoryHref.includes("categoria=") ? [{ name: product.category, path: categoryHref }] : []),
           { name: product.name, path: `/loja/produtos/${encodeURIComponent(product.slug)}` },
         ]),
       ];
