@@ -167,11 +167,11 @@ test("consentimento: ida e volta pelo cookie, versão e validade de 12 meses", (
   assert.equal(parseConsent(raw.replace(/^1/, "2"), NOW), null, "outra versão: pergunta de novo");
   assert.equal(parseConsent("1.m1.k1.abc.a", NOW), null);
   assert.equal(parseConsent("%E0", NOW), null, "cookie malformado não lança erro");
-  assert.equal(serverMayRecordMeasurement({ cookieHeader: "smkon_consent=%E0", secGpc: null, now: NOW }), true);
+  assert.equal(serverMayRecordMeasurement({ cookieHeader: "smkon_consent=%E0", secGpc: null, now: NOW }), false, "cookie inválido equivale a ausência de consentimento");
 });
 
-test("consentimento: sem escolha mede só o próprio (salvo GPC) e nunca terceiros", () => {
-  assert.deepEqual(effectiveConsent(null, { gpc: false }), { decided: false, measurement: true, marketing: false });
+test("consentimento: sem escolha não mede nem ativa terceiros, com ou sem GPC", () => {
+  assert.deepEqual(effectiveConsent(null, { gpc: false }), { decided: false, measurement: false, marketing: false });
   assert.deepEqual(effectiveConsent(null, { gpc: true }), { decided: false, measurement: false, marketing: false });
   const rejected = consentFromChoice("reject_all", NOW);
   assert.deepEqual(effectiveConsent(rejected, { gpc: false }), { decided: true, measurement: false, marketing: false });
@@ -184,7 +184,7 @@ test("consentimento: servidor respeita cookie de recusa e GPC", () => {
   assert.equal(readCookie(`a=1; smkon_consent=${rejected}; b=2`, "smkon_consent"), rejected);
   assert.equal(serverMayRecordMeasurement({ cookieHeader: `smkon_consent=${rejected}`, secGpc: null, now: NOW }), false);
   assert.equal(serverMayRecordMeasurement({ cookieHeader: null, secGpc: "1", now: NOW }), false);
-  assert.equal(serverMayRecordMeasurement({ cookieHeader: null, secGpc: null, now: NOW }), true);
+  assert.equal(serverMayRecordMeasurement({ cookieHeader: null, secGpc: null, now: NOW }), false, "sem escolha, servidor não grava");
 });
 
 // ---------------------------------------------------------------- contrato de evento
