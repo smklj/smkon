@@ -61,8 +61,8 @@ export function CookieConsent({ serverSnapshot }: { serverSnapshot?: string }) {
       {!decided && !prefsOpen && (
         <section className="consent-banner" aria-label="Cookies e privacidade" data-testid="consent-banner">
           <p className="consent-text">
-            Guardamos no seu aparelho a sacola e, para saber quais páginas e campanhas trazem pedidos, um
-            registro de visita sem seu nome, sem terceiros. Nenhum pixel de anúncio está ativo.{" "}
+            Usamos apenas cookies necessários para a loja funcionar. Medição de visitas e campanhas só começa
+            se você autorizar; sem escolha, nada é coletado. Nenhum pixel de anúncio está ativo.{" "}
             <Link href="/loja/privacidade#cookies">Como tratamos seus dados</Link>
           </p>
           <div className="consent-actions">
@@ -189,7 +189,7 @@ function ConsentPreferences({
             </label>
             <p id={`${titleId}-measurement`}>
               Registro sem nome nem e-mail de produtos vistos, itens na sacola, início do checkout e de qual
-              link ou campanha você veio (UTM). Fica só com a loja, por até 13 meses.
+              link ou campanha você veio (UTM). A coleta só começa após sua autorização. O prazo de retenção está em validação; 13 meses é apenas uma proposta.
             </p>
           </li>
           <li>
