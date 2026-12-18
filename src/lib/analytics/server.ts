@@ -71,8 +71,9 @@ export async function recordOrderAttribution(
   client: unknown,
   input: { orderId: string; organizationId: string; attribution: OrderAttributionInput },
 ): Promise<RecordResult> {
-  const db = client as Db;
   const { attribution } = input;
+  if (!attribution.measurement) return { stored: false, reason: "no_measurement_consent" };
+  const db = client as Db;
   const last = attribution.last ?? attribution.first;
   const first = attribution.first ?? attribution.last;
   const lastCols = attributionColumns(last);
@@ -118,10 +119,13 @@ export async function recordPurchaseEvent(
   const db = client as Db;
   const { data: attribution } = await db
     .from("store_order_attributions")
-    .select("traffic_type, utm_source, utm_medium, utm_campaign, utm_content, landing_path, referrer_host")
+    .select("measurement_consent, traffic_type, utm_source, utm_medium, utm_campaign, utm_content, landing_path, referrer_host")
     .eq("order_id", order.id)
     .maybeSingle();
-  const a = (attribution ?? null) as Partial<FunnelEventRecord> | null;
+  if (!attribution || attribution.measurement_consent !== true) {
+    return { stored: false, reason: "no_measurement_consent" };
+  }
+  const a = attribution as Partial<FunnelEventRecord>;
   const record: FunnelEventRecord = {
     event_id: purchaseEventIdFromHash(createHash("sha256").update(`purchase:${order.id}`).digest("hex")),
     organization_id: order.organization_id,
