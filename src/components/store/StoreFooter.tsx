@@ -29,7 +29,7 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
             />
           ) : (
             <Logo
-              variant="horizontal-ink"
+              variant="horizontal-gold"
               className="store-footer-official-svg"
               title={settings.store_name}
             />
