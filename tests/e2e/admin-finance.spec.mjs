@@ -4,7 +4,7 @@ test("Convites: criar, link exibido uma única vez e revogar", async ({ page }) 
   const email = `e2e-${runId}@example.com`.toLowerCase();
   await page.goto("/admin");
   await page.getByLabel("E-mail do convidado").fill(email);
-  await page.getByLabel("Papel").selectOption("viewer");
+  await page.getByLabel("Papel", { exact: true }).selectOption("viewer");
   await page.getByRole("button", { name: "Convidar" }).click();
   await expect(page.getByRole("status")).toContainText("Convite criado");
   await expect(page.getByLabel("Link do convite")).toHaveValue(/\/convite\?token=/);
