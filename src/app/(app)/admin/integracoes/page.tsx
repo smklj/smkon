@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { IntegrationCenter } from "@/components/admin/integrations/IntegrationCenter";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { loadWorkspaceIntegrations } from "@/lib/admin/integrations-workspace";
+import { integrationCenter } from "@/lib/integrations/center";
+import { createClient } from "@/lib/supabase/server";
+import { findWorkspace } from "@/lib/tenancy/service";
+
+export const metadata: Metadata = {
+  title: "Central de Integrações",
+  description: "Status real de cada conector, credenciais mascaradas e teste de conexão.",
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function IntegrationCenterPage() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login?next=/admin/integracoes");
+  const workspace = await findWorkspace(supabase, user.id);
+  const isAdmin = workspace?.role === "owner" || workspace?.role === "admin";
+
+  const header = (
+    <PageHeader
+      eyebrow="08 · Segurança e admin"
+      title="Central de Integrações"
+      description="O que está conectado de verdade neste ambiente, o que falta configurar e um teste real de cada conector."
+      actions={
+        <Link className="link" href="/admin">
+          Voltar à Administração
+        </Link>
+      }
+    />
+  );
+
+  if (!workspace || !isAdmin) {
+    return (
+      <div className="page">
+        {header}
+        <section className="panel">
+          <div className="empty">
+            <p className="empty-title">Acesso restrito</p>
+            <p>Só owner ou admin do workspace vê e testa integrações. Peça acesso a quem administra o workspace.</p>
+            <Link className="button button-secondary empty-action" href="/painel">
+              Ir para o Painel
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  const workspaceState = await loadWorkspaceIntegrations(supabase, workspace.organizationId);
+  const items = integrationCenter(process.env, workspaceState);
+
+  return (
+    <div className="page">
+      {header}
+      <IntegrationCenter items={items} workspace={workspaceState} />
+    </div>
+  );
+}

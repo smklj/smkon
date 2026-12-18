@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/service";
 import { getStoreSettings } from "@/lib/store/repository";
+import { STATE_LABEL, STATE_TONE, storeProviderStatus } from "@/lib/integrations/center";
 import { StoreAdminClient } from "./StoreAdminClient";
 
 export const metadata: Metadata = {
@@ -27,6 +28,17 @@ export default async function AdminLojaPage() {
   }
 
   const initialSettings = await getStoreSettings(workspaceId);
+  // Só owner/admin recebe o status (nomes de variáveis); nunca valores.
+  const providerStatus =
+    userRole === "owner" || userRole === "admin"
+      ? storeProviderStatus(process.env).map((item) => ({
+          id: item.id,
+          title: item.title,
+          label: STATE_LABEL[item.state],
+          tone: STATE_TONE[item.state],
+          note: item.note,
+        }))
+      : [];
 
   return (
     <div className="page">
@@ -50,6 +62,7 @@ export default async function AdminLojaPage() {
         workspaceId={workspaceId}
         userRole={userRole}
         initialSettings={initialSettings}
+        providerStatus={providerStatus}
       />
     </div>
   );

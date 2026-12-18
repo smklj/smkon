@@ -54,11 +54,16 @@ const SERVICE_HINT =
   "Supabase → Project Settings → API Keys → crie uma secret key e cadastre no Worker da Cloudflare como secret SUPABASE_SECRET_KEY (`npx wrangler secret put`).";
 const KEY_HINT = "Gere com `openssl rand -base64 32` e cadastre como secret no Worker da Cloudflare (`npx wrangler secret put`). O _ID é um rótulo curto (ex.: k2026).";
 
+/** Rótulo do adaptador OpenAI-compatível (ADR-005): não é acoplamento de hospedagem. */
+export const OPENAI_GATEWAY_LABEL = "gateway OpenAI-compatível";
+const OIDC_UNAVAILABLE =
+  "AGENT_MODEL_AUTH=oidc dependia do token OIDC da Vercel e não existe na Cloudflare (ADR-005): remova a variável e use GEMINI_API_KEY ou AI_GATEWAY_API_KEY.";
+
 /** De onde sai a cobrança do modelo, em uma frase. */
-function destination(env: Env, model: string, oidc: boolean): string {
+function destination(env: Env, model: string): string {
   if (isGoogleModel(model) && googleApiKey(env)) return "Gemini direto na conta Google (GEMINI_API_KEY).";
-  if (has(env, "AI_GATEWAY_API_KEY")) return "Pelo Vercel AI Gateway com chave própria.";
-  return oidc ? "Pelo Vercel AI Gateway (OIDC): exige saldo de créditos do AI Gateway." : "Sem credencial do modelo.";
+  if (has(env, "AI_GATEWAY_API_KEY")) return `Pelo ${OPENAI_GATEWAY_LABEL}, com chave própria (AI_GATEWAY_API_KEY).`;
+  return "Sem credencial do modelo.";
 }
 
 export function readinessChecks(env: Env): ReadinessCheck[] {
@@ -159,11 +164,11 @@ export function readinessChecks(env: Env): ReadinessCheck[] {
       hint: "Desligado (AGENT_EXECUTOR_ENABLED diferente de true).",
     });
   } else {
-    // Com AGENT_MODEL_AUTH=oidc o token chega a cada execução na Vercel; aqui só a configuração é conferida.
-    const oidc = env.AGENT_MODEL_AUTH === "oidc";
-    const model = modelConfigStatus(env, oidc ? "token-oidc-verificado-na-execucao" : null);
+    // OIDC só existia na Vercel: na Cloudflare o modo é inválido, mesmo que o resto esteja certo (ADR-005).
+    const oidc = env.AGENT_MODEL_AUTH?.trim() === "oidc";
+    const model = modelConfigStatus(oidc ? { ...env, AGENT_MODEL_AUTH: undefined } : env, null);
     const missing = [...needService];
-    const invalid: string[] = [];
+    const invalid: string[] = oidc ? ["AGENT_MODEL_AUTH"] : [];
     if (!has(env, "CRON_SECRET")) missing.push("CRON_SECRET");
     else if (!cronSecret(env)) invalid.push("CRON_SECRET");
     if (!has(env, "AGENT_MONTHLY_BUDGET_USD")) missing.push("AGENT_MONTHLY_BUDGET_USD");
@@ -176,6 +181,7 @@ export function readinessChecks(env: Env): ReadinessCheck[] {
       else if (model.reason === "model_invalid") invalid.push("AGENT_MODEL");
       else if (model.reason === "key_missing") missing.push("AI_GATEWAY_API_KEY");
       else if (model.reason === "key_invalid") invalid.push("AI_GATEWAY_API_KEY");
+      else if (model.reason === "oidc_token_missing") invalid.push("AGENT_MODEL_AUTH");
     }
     checks.push(
       result(
@@ -185,7 +191,8 @@ export function readinessChecks(env: Env): ReadinessCheck[] {
           unlocks: "Rascunhos e análises por agentes (Planner → Executor → Verifier), sem publicar nada.",
           hint: [
             model.ok ? `Modelo: ${model.model}${modelPrice(model.model) ? "" : " (sem preço cadastrado; use um dos modelos suportados)"}.` : null,
-            model.ok ? destination(env, model.model, oidc) : null,
+            model.ok ? destination(env, model.model) : null,
+            oidc ? OIDC_UNAVAILABLE : null,
           ]
             .filter(Boolean)
             .join(" ") || undefined,
@@ -199,15 +206,15 @@ export function readinessChecks(env: Env): ReadinessCheck[] {
   // IA nos módulos (Studio, compliance...): usa a sessão do usuário, não depende da chave de servidor.
   {
     const assistModel = env.AI_MODEL?.trim() || env.AGENT_MODEL?.trim() || "";
-    const oidc = env.AGENT_MODEL_AUTH === "oidc";
+    const oidc = env.AGENT_MODEL_AUTH?.trim() === "oidc";
     const missing: string[] = [];
-    const invalid: string[] = [];
+    const invalid: string[] = oidc ? ["AGENT_MODEL_AUTH"] : [];
     if (!assistModel) missing.push("AGENT_MODEL");
     else if (!modelPrice(assistModel)) invalid.push(env.AI_MODEL?.trim() ? "AI_MODEL" : "AGENT_MODEL");
     if (parseBudget(env.AI_MONTHLY_BUDGET_USD ?? env.AGENT_MONTHLY_BUDGET_USD) === null) missing.push("AI_MONTHLY_BUDGET_USD");
     const googleDirect = assistModel && isGoogleModel(assistModel) && googleApiKey(env);
     if (has(env, "GEMINI_API_KEY") && !googleApiKey(env)) invalid.push("GEMINI_API_KEY");
-    else if (!googleDirect && !has(env, "AI_GATEWAY_API_KEY") && !oidc) {
+    else if (!googleDirect && !has(env, "AI_GATEWAY_API_KEY")) {
       missing.push(assistModel && isGoogleModel(assistModel) ? "GEMINI_API_KEY" : "AI_GATEWAY_API_KEY");
     }
     checks.push(
@@ -216,7 +223,9 @@ export function readinessChecks(env: Env): ReadinessCheck[] {
           id: "ai-assist",
           title: "IA nos módulos",
           unlocks: "Escrever com IA e revisão de conformidade no Studio; resumos em produtos, financeiro e audiência.",
-          hint: assistModel ? `Modelo: ${assistModel}. ${destination(env, assistModel, oidc)}` : undefined,
+          hint: [assistModel ? `Modelo: ${assistModel}. ${destination(env, assistModel)}` : null, oidc ? OIDC_UNAVAILABLE : null]
+            .filter(Boolean)
+            .join(" ") || undefined,
         },
         missing,
         invalid,

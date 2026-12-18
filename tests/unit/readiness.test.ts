@@ -34,7 +34,11 @@ test("produção como hoje: núcleo pronto, integrações dependem da chave de s
     "MERCADO_LIVRE_REDIRECT_URI",
     "MERCADO_LIVRE_TOKEN_ENCRYPTION_KEY",
   ]);
-  assert.deepEqual(checks.agents.missing, ["SUPABASE_SECRET_KEY"], "OIDC conta como credencial; só a chave de servidor falta");
+  // ADR-005: OIDC só existia na Vercel. Na Cloudflare o modo é inválido e a credencial do modelo falta.
+  assert.equal(checks.agents.status, "invalid");
+  assert.deepEqual(checks.agents.invalid, ["AGENT_MODEL_AUTH"]);
+  assert.deepEqual(checks.agents.missing, ["SUPABASE_SECRET_KEY", "AI_GATEWAY_API_KEY"]);
+  assert.match(checks.agents.hint ?? "", /ADR-005/);
   assert.equal(checks.kiwify.status, "off");
 });
 
@@ -88,7 +92,7 @@ test("agentes: mostra o modelo e recusa modelo sem preço cadastrado", () => {
     SUPABASE_SECRET_KEY: "sb_secret_teste",
     AGENT_EXECUTOR_ENABLED: "true",
     AGENT_MODEL_PROVIDER: "vercel-ai-gateway",
-    AGENT_MODEL_AUTH: "oidc",
+    AI_GATEWAY_API_KEY: "k".repeat(40),
     AGENT_MONTHLY_BUDGET_USD: "5",
     CRON_SECRET: "x".repeat(40),
   };
@@ -109,9 +113,14 @@ test("IA nos módulos: Gemini direto com GEMINI_API_KEY; sem chave do Google apo
   const none = byId(base)["ai-assist"];
   assert.equal(none.status, "action");
   assert.deepEqual(none.missing, ["GEMINI_API_KEY"]);
-  const gateway = byId({ ...base, AGENT_MODEL_AUTH: "oidc" })["ai-assist"];
+  const gateway = byId({ ...base, AI_GATEWAY_API_KEY: "k".repeat(40) })["ai-assist"];
   assert.equal(gateway.status, "ready");
-  assert.match(gateway.hint ?? "", /créditos do AI Gateway/);
+  assert.match(gateway.hint ?? "", /gateway OpenAI-compatível/);
+  assert.doesNotMatch(gateway.hint ?? "", /Vercel/);
+  const oidc = byId({ ...base, AGENT_MODEL_AUTH: "oidc" })["ai-assist"];
+  assert.equal(oidc.status, "invalid", "OIDC não funciona na Cloudflare (ADR-005)");
+  assert.deepEqual(oidc.invalid, ["AGENT_MODEL_AUTH"]);
+  assert.deepEqual(oidc.missing, ["GEMINI_API_KEY"]);
   const bad = byId({ ...base, GEMINI_API_KEY: "curta" })["ai-assist"];
   assert.equal(bad.status, "invalid");
   assert.ok(!JSON.stringify(byId({ ...base, GEMINI_API_KEY: "g".repeat(39) })).includes("g".repeat(39)), "nunca expõe a chave");

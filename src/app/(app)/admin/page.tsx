@@ -25,7 +25,10 @@ export default function AdminPage() {
         title="Administração"
         description="Membros, modelo operacional, domínios financeiros e conexões reais do workspace."
         actions={
-          <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
+            <Link className="link" href="/admin/integracoes">
+              Central de Integrações
+            </Link>
             <Link className="link" href="/admin/loja">
               Gestão da Loja Virtual
             </Link>
@@ -37,7 +40,15 @@ export default function AdminPage() {
       />
 
       <section className="panel" id="prontidao" aria-labelledby="prontidao-titulo">
-        <SectionHeading id="prontidao-titulo" title="Prontidão para uso" aside={<span className="muted">configuração deste ambiente</span>} />
+        <SectionHeading
+          id="prontidao-titulo"
+          title="Prontidão para uso"
+          aside={
+            <Link className="link" href="/admin/integracoes">
+              Testar conexões na Central
+            </Link>
+          }
+        />
         <ReadinessPanel />
       </section>
 
