@@ -35,7 +35,8 @@ export type ActionId =
   | "app.palette"
   | "app.shortcuts"
   | "file.saveVersion"
-  | "file.exportPng";
+  | "file.exportPng"
+  | "file.placeImage";
 
 export type ActionGroup = "Ferramentas" | "Editar" | "Camada" | "Exibir" | "Arquivo" | "Aplicativo";
 
@@ -69,6 +70,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: "app.shortcuts", label: "Atalhos de teclado", group: "Aplicativo", defaults: ["Mod+/"] },
   { id: "file.saveVersion", label: "Salvar versão", group: "Arquivo", defaults: ["Mod+S"] },
   { id: "file.exportPng", label: "Exportar PNG", group: "Arquivo", defaults: ["Mod+Shift+E"] },
+  { id: "file.placeImage", label: "Inserir imagem da biblioteca", group: "Arquivo", defaults: ["Mod+Shift+K"] },
 ];
 
 /** Teclas reservadas para ferramentas dos próximos marcos (não podem ser usadas em atalhos). */

@@ -69,6 +69,11 @@ export type PlanOptions = {
    * de documento e uma mesma `measureText`.
    */
   memo?: WeakMap<StudioLayer, { contentKey: string; bounds: Rect }>;
+  /**
+   * Revisão da imagem de cada mídia (M2.3): sobe quando o bitmap chega ou é trocado, e a
+   * chave do desenho das camadas de imagem muda junto. Zero (ou ausente) não altera a chave.
+   */
+  assetRevision?: (assetId: string) => number;
 };
 
 /** Estimativa conservadora (largura média de glifo de uma fonte display pesada). */
@@ -102,11 +107,16 @@ function stableJson(value: unknown): string {
 }
 
 /** Chave do desenho local. Inclui o que vem de fora da camada (largura do fitText, tamanho do documento nas marcas). */
-export function layerContentKey(layer: StudioLayer, context: { page: ScenePage; width: number; height: number }): string {
+export function layerContentKey(
+  layer: StudioLayer,
+  context: { page: ScenePage; width: number; height: number; assetRevision?: (assetId: string) => number },
+): string {
   const own: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(layer)) if (!POSE_KEYS.has(key)) own[key] = value;
   if (layer.type === "rect" && layer.fitText) own.__fitWidth = rectWidth(layer, context.page);
   if (layer.type === "brand") own.__doc = [context.width, context.height];
+  const revision = layer.type === "image" ? (context.assetRevision?.(layer.assetId) ?? 0) : 0;
+  if (revision) own.__asset = revision;
   const json = stableJson(own);
   return `${layer.type}:${fnv1a(json)}:${json.length.toString(36)}`;
 }
@@ -229,7 +239,7 @@ function buildItems(nodes: readonly StudioNode[], ctx: BuildContext): RenderItem
     if (!visibleAt(node, ctx.options.time)) continue;
     if (node.mask && !node.mask.disabled) ctx.warnings.add(`Máscara de "${node.name ?? node.id}" ainda não é aplicada por este motor (Marco 3).`);
     if (node.adjustments?.some((adj) => adj.enabled)) ctx.warnings.add(`Ajustes de "${node.name ?? node.id}" ainda não são aplicados por este motor (Marco 6).`);
-    const context = { page: ctx.page, width: ctx.doc.width, height: ctx.doc.height, measureText: ctx.options.measureText };
+    const context = { page: ctx.page, width: ctx.doc.width, height: ctx.doc.height, measureText: ctx.options.measureText, assetRevision: ctx.options.assetRevision };
     // Retângulo com fitText depende do texto de outra camada: nunca vem do cache.
     const cacheable = !(node.type === "rect" && node.fitText);
     let cached = cacheable ? ctx.options.memo?.get(node) : undefined;

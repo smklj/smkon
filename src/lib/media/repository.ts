@@ -27,17 +27,25 @@ export const MEDIA_KEYSET: KeysetSpec = {
   ],
 };
 
-export type ListMediaOptions = { includeArchived?: boolean; signUrls?: boolean; cursor?: string | null; pageSize?: number };
+export type ListMediaOptions = {
+  includeArchived?: boolean;
+  signUrls?: boolean;
+  cursor?: string | null;
+  pageSize?: number;
+  /** Só deste tipo (opcional; o seletor de imagens do Studio usa "image"). */
+  kind?: MediaRow["kind"];
+};
 
 /** Uma página da biblioteca com as licenças de cada arquivo. Cursor inválido lança InvalidCursorError. */
 export async function listMedia(
   supabase: SupabaseClient,
   organizationId: string,
-  { includeArchived = false, signUrls = false, cursor = null, pageSize = DEFAULT_PAGE_SIZE }: ListMediaOptions = {},
+  { includeArchived = false, signUrls = false, cursor = null, pageSize = DEFAULT_PAGE_SIZE, kind }: ListMediaOptions = {},
 ): Promise<Page<MediaWithLicenses>> {
   const after = decodeCursor(MEDIA_KEYSET, cursor);
   let query = supabase.from("media_assets").select(MEDIA_COLUMNS).eq("organization_id", organizationId);
   if (!includeArchived) query = query.is("archived_at", null);
+  if (kind) query = query.eq("kind", kind);
   const { data, error } = await applyKeyset(query, MEDIA_KEYSET, after, pageSize);
   if (error) throw error;
   const page = toPage(MEDIA_KEYSET, (data ?? []) as MediaRow[], pageSize);
@@ -102,21 +110,29 @@ export async function findActiveMedia(
   supabase: SupabaseClient,
   organizationId: string,
   ids: readonly string[],
+  options: { kind?: MediaRow["kind"] } = {},
 ): Promise<Array<Pick<MediaRow, "id" | "storage_path" | "original_name" | "kind">>> {
   if (ids.length === 0) return [];
-  const { data, error } = await supabase
+  let query = supabase
     .from("media_assets")
     .select("id,storage_path,original_name,kind")
     .eq("organization_id", organizationId)
     .is("archived_at", null)
     .in("id", [...ids]);
+  if (options.kind) query = query.eq("kind", options.kind);
+  const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as Array<Pick<MediaRow, "id" | "storage_path" | "original_name" | "kind">>;
 }
 
 /** URLs assinadas (10 min) das mídias do workspace pedidas; ids desconhecidos não voltam. */
-export async function signMediaUrls(supabase: SupabaseClient, organizationId: string, ids: readonly string[]): Promise<Record<string, string>> {
-  const assets = await findActiveMedia(supabase, organizationId, ids);
+export async function signMediaUrls(
+  supabase: SupabaseClient,
+  organizationId: string,
+  ids: readonly string[],
+  options: { kind?: MediaRow["kind"] } = {},
+): Promise<Record<string, string>> {
+  const assets = await findActiveMedia(supabase, organizationId, ids, options);
   if (assets.length === 0) return {};
   const result = await supabase.storage.from(MEDIA_BUCKET).createSignedUrls(assets.map((asset) => asset.storage_path), 600);
   if (result.error) throw result.error;
