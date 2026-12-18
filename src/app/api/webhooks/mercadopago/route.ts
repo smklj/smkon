@@ -7,6 +7,7 @@ import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrat
 import { createDeliveryToken, finalizeDigitalDeliveries, type DeliveryToken } from "@/lib/store/digital-delivery-service";
 import { isOrderClosed } from "@/lib/commerce/digital-delivery";
 import { recordPurchaseEvent } from "@/lib/analytics/server";
+import { markCartRecoveryConverted } from "@/lib/store/cart-recovery-service";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
   switch (status) {
@@ -175,6 +176,8 @@ export async function POST(request: NextRequest) {
       // Funil (L5): a venda entra no Painel só aprovada, uma vez por pedido (event_id do pedido).
       if (mappedStatus === "approved" && !orderClosed) {
         await recordPurchaseEvent(supabase, order);
+        // L7: lembrete de sacola para só com pagamento aprovado (Pix gerado e não pago segue abandono).
+        await markCartRecoveryConverted(supabase, { organizationId: order.organization_id, email: order.customer_email, orderId: order.id });
       }
       if (mappedStatus === "approved" && order.payment_status !== "approved") {
         await supabase.from("store_shipment_events").insert({
