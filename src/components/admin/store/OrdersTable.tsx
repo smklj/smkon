@@ -207,14 +207,16 @@ export function OrdersTable({ initialState, canSeeCustomers, canUpdate, onManage
         header: "Pagamento",
         width: "130px",
         render: (order) => (
-          <span className={`badge ${order.payment_status ? PAYMENT_BADGE[PAYMENT_STATUS_TONE[order.payment_status]] : ""}`}>
-            {paymentStatusLabel(order.payment_status)}
-          </span>
-          {isRefundDue(order) ? (
-            <span className="dt-sub" style={{ color: "var(--danger)" }} title="O provedor aprovou o pagamento depois que o pedido foi cancelado. Estorne no provedor.">
-              Estornar no provedor
+          <>
+            <span className={`badge ${order.payment_status ? PAYMENT_BADGE[PAYMENT_STATUS_TONE[order.payment_status]] : ""}`}>
+              {paymentStatusLabel(order.payment_status)}
             </span>
-          ) : null}
+            {isRefundDue(order) ? (
+              <span className="dt-sub" style={{ color: "var(--danger)" }} title="O provedor aprovou o pagamento depois que o pedido foi cancelado. Estorne no provedor.">
+                Estornar no provedor
+              </span>
+            ) : null}
+          </>
         ),
       },
       {
