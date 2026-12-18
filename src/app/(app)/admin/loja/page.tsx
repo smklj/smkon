@@ -5,7 +5,9 @@ import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/service";
 import { getStoreSettings } from "@/lib/store/repository";
 import { STATE_LABEL, STATE_TONE, storeProviderStatus } from "@/lib/integrations/center";
-import { can, canAny, STORE_ADMIN_PERMISSIONS } from "@/lib/admin/permissions";
+import { can, canAny, STORE_ADMIN_PERMISSIONS, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
+import { ORDER_TABLE_SPEC } from "@/lib/admin/store-orders";
+import { defaultTableState, parseTableState } from "@/lib/admin/table";
 import { StoreAdminClient } from "./StoreAdminClient";
 
 export const metadata: Metadata = {
@@ -13,7 +15,19 @@ export const metadata: Metadata = {
   description: "Gerenciamento completo de produtos físicos, digitais, achados Shopee, pedidos e aparência da loja.",
 };
 
-export default async function AdminLojaPage() {
+type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
+
+function toParams(raw: Awaited<SearchParams>): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(raw)) {
+    const first = Array.isArray(value) ? value[0] : value;
+    if (typeof first === "string") params.set(key, first);
+  }
+  return params;
+}
+
+export default async function AdminLojaPage({ searchParams }: { searchParams: SearchParams }) {
+  const params = toParams(await searchParams);
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -42,6 +56,12 @@ export default async function AdminLojaPage() {
   }
 
   const initialSettings = await getStoreSettings(workspaceId);
+  // A3: aba e tabela de pedidos vêm da URL; valor inválido volta ao padrão (a API valida de novo).
+  const tabs = visibleStoreTabs(userRole);
+  const requestedTab = params.get("aba");
+  const initialTab = tabs.find((tab) => tab === requestedTab) ?? null;
+  const parsedOrders = parseTableState(ORDER_TABLE_SPEC, params, { strict: false });
+  const initialOrderState = parsedOrders.ok ? parsedOrders.value : defaultTableState(ORDER_TABLE_SPEC);
   // Só quem gerencia integrações recebe o status (nomes de variáveis); nunca valores.
   const providerStatus =
     can(userRole, "integrations.manage")
@@ -77,6 +97,8 @@ export default async function AdminLojaPage() {
         userRole={userRole}
         initialSettings={initialSettings}
         providerStatus={providerStatus}
+        initialTab={initialTab as StoreTab | null}
+        initialOrderState={initialOrderState}
       />
     </div>
   );

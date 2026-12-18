@@ -9,18 +9,25 @@
  */
 
 import {
+  ORDER_STATUSES,
+  PAYMENT_STATUSES,
   normalizeOrderStatus,
   normalizePaymentStatus,
   type OrderStatus,
   type PaymentStatus,
 } from "./order-status.ts";
+import { dayRangeUtc, pageInfo, type TableSpec, type TableState } from "./table.ts";
 
 export const ADMIN_ORDER_COLUMNS =
   "id, order_code, status, payment_status, payment_method, has_physical_items, has_digital_items, " +
   "customer_name, customer_email, total_cents, currency, tracking_code, tracking_url, shipping_carrier, " +
   "shipping_service_name, shipping_status, refund_due_at, created_at, updated_at";
 
-/** Quantos pedidos a lista carrega (paginação/filtros entram no A3). O resumo cobre todos. */
+/**
+ * Quantos pedidos a lista antiga (`store_admin_list_orders`) carrega. Desde o A3 a tela usa a
+ * página do banco (`store_admin_search_orders`); a lista antiga só entra como contingência
+ * enquanto a migration 20261213064700 não estiver aplicada. O resumo cobre todos.
+ */
 export const ADMIN_ORDER_LIST_LIMIT = 100;
 
 export type AdminStoreOrder = {
@@ -41,10 +48,7 @@ export type AdminStoreOrder = {
   shipping_carrier: string | null;
   shipping_service_name: string | null;
   shipping_status: string | null;
-  /**
-   * Quando o provedor aprovou pagamento depois de o pedido ser fechado (cancelado/reembolsado).
-   * O banco não aprova esse pedido (`store_confirm_payment`): o valor tem de ser estornado no provedor.
-   */
+  /** Pagamento aprovado depois do cancelamento: exige estorno no provedor. */
   refund_due_at: string | null;
   created_at: string;
 };
@@ -100,10 +104,7 @@ export function mapAdminOrderRow(row: Record<string, unknown>): AdminStoreOrder 
   };
 }
 
-/**
- * Pagamento recebido em pedido fechado e ainda não estornado: o dinheiro está no provedor,
- * o pedido não vale como venda e alguém precisa estornar. Some quando o provedor confirma o estorno.
- */
+/** Pagamento recebido em pedido fechado e ainda não estornado: exige estorno no provedor. */
 export function isRefundDue(order: Pick<AdminStoreOrder, "refund_due_at" | "payment_status">): boolean {
   return order.refund_due_at !== null && order.payment_status !== "refunded";
 }
@@ -143,4 +144,115 @@ export function mapOrderSummary(row: Record<string, unknown> | null | undefined)
 /** Pedido sem nome e e-mail do cliente, para papel sem `store.customers.read` (Financeiro; A2). */
 export function withoutCustomer(order: AdminStoreOrder): AdminStoreOrder {
   return { ...order, customer_name: "", customer_email: "" };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A3 — página de pedidos (busca, filtros, ordenação, paginação no banco)
+// ---------------------------------------------------------------------------------------------
+
+export const ORDER_FULFILLMENT_FILTERS = ["fisico", "digital"] as const;
+export type OrderFulfillmentFilter = (typeof ORDER_FULFILLMENT_FILTERS)[number];
+
+export const ORDER_FULFILLMENT_LABEL: Record<OrderFulfillmentFilter, string> = {
+  fisico: "Com envio físico",
+  digital: "Só digital",
+};
+
+/** Estado da tabela de pedidos na URL: `q`, `status`, `pagamento`, `tipo`, `de`, `ate`, `ordem`, `dir`, `pagina`, `por`. */
+export type OrderSort = "data" | "total" | "codigo" | "status";
+export type OrderFilter = "status" | "pagamento" | "tipo" | "de" | "ate";
+export type OrderTableState = TableState<OrderSort, OrderFilter>;
+
+export const ORDER_TABLE_SPEC: TableSpec<OrderSort, OrderFilter> = {
+  sorts: { data: "desc", total: "desc", codigo: "asc", status: "asc" },
+  defaultSort: "data",
+  filters: {
+    status: { type: "enum", values: ORDER_STATUSES },
+    pagamento: { type: "enum", values: PAYMENT_STATUSES },
+    tipo: { type: "enum", values: ORDER_FULFILLMENT_FILTERS },
+    de: { type: "date" },
+    ate: { type: "date" },
+  },
+  period: { from: "de", to: "ate" },
+};
+
+const SORT_COLUMN: Record<OrderSort, string> = {
+  data: "created_at",
+  total: "total_cents",
+  codigo: "order_code",
+  status: "status",
+};
+
+export type OrderSearchArgs = {
+  p_organization_id: string;
+  p_query: string | null;
+  p_status: string | null;
+  p_payment_status: string | null;
+  p_fulfillment: "physical" | "digital" | null;
+  p_from: string | null;
+  p_to: string | null;
+  p_sort: string;
+  p_direction: "asc" | "desc";
+  p_limit: number;
+  p_offset: number;
+};
+
+/** Argumentos de `store_admin_search_orders` a partir do estado (já validado) da tabela. */
+export function orderSearchArgs(organizationId: string, state: OrderTableState, page = state.page): OrderSearchArgs {
+  const range = dayRangeUtc(state.filters.de, state.filters.ate);
+  const tipo = state.filters.tipo;
+  return {
+    p_organization_id: organizationId,
+    p_query: state.q.trim() || null,
+    p_status: state.filters.status,
+    p_payment_status: state.filters.pagamento,
+    p_fulfillment: tipo === "fisico" ? "physical" : tipo === "digital" ? "digital" : null,
+    p_from: range.from,
+    p_to: range.to,
+    p_sort: SORT_COLUMN[state.sort],
+    p_direction: state.dir,
+    p_limit: state.pageSize,
+    p_offset: (Math.max(1, page) - 1) * state.pageSize,
+  };
+}
+
+/** Converte o jsonb `{ total, rows }` de `store_admin_search_orders`. */
+export function mapOrderSearch(data: unknown): { orders: AdminStoreOrder[]; total: number } {
+  const record = typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  const rows = Array.isArray(record.rows) ? (record.rows as unknown[]) : [];
+  return {
+    orders: rows
+      .filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
+      .map(mapAdminOrderRow),
+    total: integer(record.total),
+  };
+}
+
+/**
+ * A página pedida passou da última (ex.: filtro mudou em outra aba): devolve a última página
+ * que existe, ou `null` quando a página pedida é válida.
+ */
+export function lastPageIfBeyond(total: number, state: OrderTableState): number | null {
+  if (total === 0 || state.page <= 1) return null;
+  const info = pageInfo(total, state.page, state.pageSize);
+  return info.page < state.page ? info.page : null;
+}
+
+/** A função do banco ainda não existe (migration do A3 não aplicada nesse ambiente). */
+export function isMissingFunction(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message ?? "");
+}
+
+const SEARCH_ERROR_MESSAGE: Record<string, string> = {
+  invalid_query: "A busca aceita até 100 caracteres.",
+  invalid_filter: "Filtro inválido.",
+  invalid_period: "A data final vem antes da inicial.",
+  invalid_sort: "Ordenação inválida.",
+  invalid_page: "Página inválida.",
+};
+
+/** Mensagem para os erros de validação que o banco devolve (segunda porta). */
+export function orderSearchErrorMessage(code: string): string | null {
+  return SEARCH_ERROR_MESSAGE[code] ?? null;
 }

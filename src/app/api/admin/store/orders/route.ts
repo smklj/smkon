@@ -4,10 +4,19 @@ import { requirePanelPermission } from "@/lib/admin/access";
 import { orderUpdateErrorMessage, validateOrderUpdate, type OrderSnapshot } from "@/lib/admin/order-status";
 import {
   ADMIN_ORDER_LIST_LIMIT,
+  ORDER_TABLE_SPEC,
+  isMissingFunction,
+  lastPageIfBeyond,
   mapAdminOrderRow,
+  mapOrderSearch,
   mapOrderSummary,
+  orderSearchArgs,
+  orderSearchErrorMessage,
   withoutCustomer,
+  type AdminStoreOrder,
 } from "@/lib/admin/store-orders";
+import { pageInfo, parseTableState } from "@/lib/admin/table";
+import { log } from "@/lib/observability/log";
 
 /**
  * Pedidos da Loja no Painel. Tudo com a sessão do usuário (RLS + funções do banco que conferem
@@ -24,38 +33,82 @@ function optionalString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-export async function GET() {
+type RpcResult = { data: unknown; error: { message?: string; code?: string } | null };
+
+/**
+ * GET: uma página da tabela de pedidos (A3). Parâmetros da URL validados por
+ * `ORDER_TABLE_SPEC` (`q`, `status`, `pagamento`, `tipo`, `de`, `ate`, `ordem`, `dir`, `pagina`,
+ * `por`); inválido = 400 com o campo. Busca por nome/e-mail só para quem lê clientes (o banco
+ * confere de novo). Sem a migration 20261213064700 no ambiente, devolve os 100 mais recentes
+ * com `degraded: true` e a tela avisa que busca e filtros estão indisponíveis.
+ */
+export async function GET(request: Request) {
   try {
     const ctx = await requirePanelPermission("store.orders.read");
     if ("response" in ctx) return ctx.response;
     const organizationId = ctx.workspace.organizationId;
 
-    // A2: a lista vem de store_admin_list_orders (confere store.orders.read e só devolve nome/e-mail
-    // do cliente com store.customers.read). A leitura direta de store_orders exige customers.read.
+    const parsed = parseTableState(ORDER_TABLE_SPEC, new URL(request.url).searchParams, { strict: true });
+    if (!parsed.ok) return Response.json({ error: parsed.message, code: "invalid_table_query", field: parsed.field }, { status: 400 });
+    const state = parsed.value;
+
     const untyped = ctx.supabase as unknown as {
-      rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>;
+      rpc: (fn: string, args: Record<string, unknown>) => Promise<RpcResult>;
     };
-    const [list, summary] = await Promise.all([
-      untyped.rpc("store_admin_list_orders", { p_organization_id: organizationId, p_limit: ADMIN_ORDER_LIST_LIMIT }),
+    const [search, summary] = await Promise.all([
+      untyped.rpc("store_admin_search_orders", orderSearchArgs(organizationId, state)),
       ctx.supabase.rpc("store_admin_order_summary", { p_organization_id: organizationId }),
     ]);
-
-    if (list.error) throw list.error;
     if (summary.error) throw summary.error;
 
-    const rows = (list.data ?? []) as unknown as Record<string, unknown>[];
-    const summaryRow = Array.isArray(summary.data) ? (summary.data[0] as Record<string, unknown> | undefined) : undefined;
-
     const showCustomer = ctx.can("store.customers.read");
+    const hide = (orders: AdminStoreOrder[]) => (showCustomer ? orders : orders.map(withoutCustomer));
+    const summaryRow = Array.isArray(summary.data) ? (summary.data[0] as Record<string, unknown> | undefined) : undefined;
+    const access = {
+      customers: showCustomer,
+      revenue: ctx.can("store.revenue.read"),
+      update: ctx.can("store.orders.update"),
+    };
+
+    if (search.error && isMissingFunction(search.error)) {
+      // Contingência honesta: a lista antiga (A2) sem busca, filtro nem paginação.
+      log("warn", "api.admin.store.orders.search_unavailable", { organizationId, code: search.error.code ?? null });
+      const list = await untyped.rpc("store_admin_list_orders", { p_organization_id: organizationId, p_limit: ADMIN_ORDER_LIST_LIMIT });
+      if (list.error) throw list.error;
+      const rows = (Array.isArray(list.data) ? list.data : []) as Record<string, unknown>[];
+      const orders = hide(rows.map(mapAdminOrderRow));
+      return NextResponse.json({
+        orders,
+        page: pageInfo(orders.length, 1, Math.max(orders.length, 1)),
+        summary: mapOrderSummary(summaryRow),
+        degraded: true,
+        listLimit: ADMIN_ORDER_LIST_LIMIT,
+        access,
+      });
+    }
+    if (search.error) {
+      const message = orderSearchErrorMessage(search.error.message?.trim() ?? "");
+      if (message) return jsonError(400, "invalid_table_query", message);
+      throw search.error;
+    }
+
+    let result = mapOrderSearch(search.data);
+    let page = state.page;
+    // Página além da última (filtro mudou, pedido cancelado saiu do filtro…): mostra a última.
+    const last = result.orders.length === 0 ? lastPageIfBeyond(result.total, state) : null;
+    if (last !== null) {
+      const retry = await untyped.rpc("store_admin_search_orders", orderSearchArgs(organizationId, state, last));
+      if (retry.error) throw retry.error;
+      result = mapOrderSearch(retry.data);
+      page = last;
+    }
+
     return NextResponse.json({
-      orders: rows.map(mapAdminOrderRow).map((order) => (showCustomer ? order : withoutCustomer(order))),
+      orders: hide(result.orders),
+      page: pageInfo(result.total, page, state.pageSize),
       summary: mapOrderSummary(summaryRow),
-      listLimit: ADMIN_ORDER_LIST_LIMIT,
-      access: {
-        customers: showCustomer,
-        revenue: ctx.can("store.revenue.read"),
-        update: ctx.can("store.orders.update"),
-      },
+      degraded: false,
+      access,
     });
   } catch (err) {
     return toErrorResponse("api.admin.store.orders.get", err, "Falha ao consultar pedidos da loja.");
