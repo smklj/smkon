@@ -41,7 +41,7 @@ function head(body) {
     ogUrl: pick(/<meta property="og:url" content="([^"]*)"/),
     ogSite: pick(/<meta property="og:site_name" content="([^"]*)"/),
     ogImage: pick(/<meta property="og:image" content="([^"]*)"/),
-    jsonLd: [...body.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((m) => JSON.parse(m[1])),
+    jsonLd: [...body.matchAll(/<script\\b(?=[^>]*\\btype="application\\/ld\\+json")[^>]*>([\\s\\S]*?)<\\/script>/g)].map((m) => JSON.parse(m[1])),
   };
 }
 
