@@ -111,7 +111,7 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 **Decisão.**
 - Módulo compartilhado `src/lib/analytics` (dono: Loja; consumidor: Painel). Eventos com nome fixo: `view_item`, `add_to_cart`, `begin_checkout`, `purchase`, cada um com `occurred_at`, `session_id`, `product_id`/`order_id` quando houver, `revenue_channel` ∈ {`own`, `affiliate`, `media`} e as UTMs da visita.
 - UTMs (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`) capturadas na primeira página, guardadas na sessão do visitante e gravadas no pedido. Peças do Studio usam `utm_medium=social` e `utm_content=<id da peça>`.
-- Consentimento LGPD antes de qualquer pixel/analytics de terceiros. Eventos próprios para operação (funil interno, sem terceiros) seguem a base legal registrada pela Loja no L5.
+- Consentimento prévio e explícito antes de qualquer medição (inclusive analytics próprio) ou pixel/analytics de terceiros. A medição própria e o marketing de terceiros são categorias separadas; ambas ficam desligadas até autorização específica.
 - Receita nunca mistura estados (prevista, aprovada, liquidada, cancelada, paga) nem canais (`own`, `affiliate`, `media`).
 - Mudança de nome de evento ou de campo exige ADR novo e migração retrocompatível; o Integrador bloqueia PR que quebre o contrato.
 
@@ -119,7 +119,7 @@ Formato: contexto → decisão → consequências → como verificar. Status: `A
 - `revenue_channel` é a **natureza da receita** (`own` = produto vendido pela loja; `affiliate` = produto externo/comissão; `media` reservado, a loja não produz). A **origem do visitante** é outra coluna, `traffic_type` ∈ {`paid_media`, `social`, `email`, `affiliate`, `organic_search`, `referral`, `direct`, `unknown`}: venda própria vinda de anúncio = `own` + `paid_media`.
 - Atribuição: primeiro toque + último toque não direto, janela de 30 dias; navegação interna não é toque. O pedido grava os dois (`store_order_attributions`, **sem `session_id`**); `purchase` herda o último e também não tem sessão (o pedido identifica a pessoa). O passo "compra" do funil conta pedidos; valor = vendas aprovadas, bruto (estorno fica no financeiro).
 - `view_item`, `add_to_cart`, `begin_checkout` vêm do navegador por `POST /api/store/events`, mas organização, valor e canal são lidos do catálogo no servidor. `purchase` só nasce no webhook, na aprovação, uma vez por pedido (`event_id` derivado do pedido + índice único); `value_cents` = total pago.
-- Base legal: medição própria por legítimo interesse (pseudônima, sem terceiros, 13 meses, oposição pelo link "Cookies" e GPC); terceiros só com consentimento explícito, desligado por padrão. Recusa = nada é guardado nem enviado e o pedido grava `measurement_consent = false` com origem `unknown`.
+- Consentimento: medição própria e UTMs só após consentimento prévio e explícito. Marketing de terceiros exige consentimento separado e permanece desligado por padrão. Sem escolha, recusa ou GPC sem autorização explícita, nenhuma sessão, UTM ou evento de medição é coletado; `purchase` só é registrado se o pedido tiver `measurement_consent = true`. Retenção: 13 meses é apenas proposta pendente de validação; não há prazo aprovado nem rotina de purga ativa.
 - Leitura do Painel: `readFunnelRows` (cliente da sessão, RLS owner/admin/analyst) + `aggregateFunnel`.
 
 ## ADR-009 — Motor de render do Studio: compositor WebGL2 próprio
