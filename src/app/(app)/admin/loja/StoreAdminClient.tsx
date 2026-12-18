@@ -1,46 +1,79 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
 import { OrderManageDialog } from "@/components/admin/store/OrderManageDialog";
+import { OrdersTable } from "@/components/admin/store/OrdersTable";
+import { ProductsTable } from "@/components/admin/store/ProductsTable";
+import { CouponsTable, type StoreCouponRow } from "@/components/admin/store/CouponsTable";
 import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
-import { PAYMENT_STATUS_TONE, orderStatusLabel, paymentStatusLabel } from "@/lib/admin/order-status";
-import { EMPTY_ORDER_SUMMARY, isRefundDue, type AdminOrderSummary, type AdminStoreOrder } from "@/lib/admin/store-orders";
+import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder, type OrderTableState } from "@/lib/admin/store-orders";
+import { formatCents, formatInteger } from "@/lib/admin/table";
 import { can, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
 
-function formatBRL(cents: number | null): string {
-  if (cents === null) return "—";
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
+const formatBRL = (cents: number | null) => formatCents(cents);
 
 type TabType = StoreTab;
 
-interface StoreCouponRow {
-  id: string;
-  code: string;
-  description: string | null;
-  discount_type: "percent" | "fixed" | string;
-  discount_value: number;
-  min_order_cents: number;
-  max_uses: number | null;
-  used_count: number;
-  expires_at: string | null;
-  active: boolean;
-  created_at: string;
+const TAB_LABEL: Record<TabType, string> = {
+  produtos: "Produtos",
+  pedidos: "Pedidos e envios",
+  metricas: "Vendas e métricas",
+  cupons: "Cupons",
+  aparencia: "Aparência e integrações",
+};
+
+const NETWORK_ERROR = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+  return typeof data.error === "string" ? data.error : `${fallback} (erro ${res.status}).`;
+}
+
+type ProductsLoad = { products: StoreProduct[] } | { error: string };
+type CouponsLoad = { coupons: StoreCouponRow[]; checkedAt: number | null } | { error: string };
+
+/** Lê o catálogo; erro de rede ou do servidor vira mensagem (nunca lista vazia falsa). */
+async function loadProducts(): Promise<ProductsLoad> {
+  try {
+    const res = await fetch("/api/admin/store/products", { cache: "no-store" });
+    if (!res.ok) return { error: await readError(res, "Não foi possível carregar o catálogo") };
+    const data = (await res.json()) as { products?: unknown };
+    return { products: Array.isArray(data.products) ? (data.products as StoreProduct[]) : [] };
+  } catch {
+    return { error: NETWORK_ERROR };
+  }
+}
+
+async function loadCoupons(): Promise<CouponsLoad> {
+  try {
+    const res = await fetch("/api/admin/store/coupons", { cache: "no-store" });
+    if (!res.ok) return { error: await readError(res, "Não foi possível carregar os cupons") };
+    const data = (await res.json()) as { coupons?: unknown; checkedAt?: unknown };
+    return {
+      coupons: Array.isArray(data.coupons) ? (data.coupons as StoreCouponRow[]) : [],
+      checkedAt: typeof data.checkedAt === "number" ? data.checkedAt : null,
+    };
+  } catch {
+    return { error: NETWORK_ERROR };
+  }
 }
 
 export function StoreAdminClient({
   initialSettings,
   userRole,
   providerStatus = [],
+  initialTab,
+  initialOrderState,
 }: {
   workspaceId?: string;
   userRole?: string;
   initialSettings: StoreSettings;
   providerStatus?: StoreProviderStatusItem[];
+  /** Aba vinda da URL (`?aba=`), já conferida contra as abas do papel. */
+  initialTab?: TabType | null;
+  /** Busca, filtros, ordem e página dos pedidos vindos da URL (A3). */
+  initialOrderState: OrderTableState;
 }) {
   // Abas por permissão (A2): atendente só vê Pedidos; financeiro, Pedidos e Vendas; editor, Produtos.
   // O servidor recusa de novo cada rota; esconder aqui só evita botão que daria 403.
@@ -48,11 +81,24 @@ export function StoreAdminClient({
   const showTab = (tab: TabType) => tabs.includes(tab);
   const canUpdateOrders = can(userRole, "store.orders.update");
   const canSeeCustomers = can(userRole, "store.customers.read");
-  const [activeTab, setActiveTab] = useState<TabType>(tabs[0] ?? "pedidos");
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab && tabs.includes(initialTab) ? initialTab : (tabs[0] ?? "pedidos"));
+  const [ordersQuery, setOrdersQuery] = useState("");
+
+  // URL = aba + estado da tabela de pedidos (só quando a aba é Pedidos): dá para recarregar e compartilhar.
+  useEffect(() => {
+    const params = new URLSearchParams(activeTab === "pedidos" ? ordersQuery : "");
+    if (activeTab !== tabs[0]) params.set("aba", activeTab);
+    const query = params.toString();
+    const next = `${window.location.pathname}${query ? `?${query}` : ""}`;
+    if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- abas fixas durante a página
+  }, [activeTab, ordersQuery]);
+
+  const selectTab = (tab: TabType) => setActiveTab(tab);
 
   // Products state
   const [products, setProducts] = useState<StoreProduct[]>([]);
-  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsLoading, setProductsLoading] = useState(() => showTab("produtos"));
   const [showNewProductModal, setShowNewProductModal] = useState(false);
 
   // New product form state
@@ -74,16 +120,26 @@ export function StoreAdminClient({
     weight_grams: 300,
   });
 
-  // Orders state
-  const [orders, setOrders] = useState<AdminStoreOrder[]>([]);
-  const [ordersLoading, setOrdersLoading] = useState(true);
-  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [productsError, setProductsError] = useState<string | null>(null);
+  const [pendingProductId, setPendingProductId] = useState<string | null>(null);
+  const [productNotice, setProductNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Pedidos: a tabela (A3) busca a própria página; aqui ficam o resumo e o diálogo.
   const [ordersNotice, setOrdersNotice] = useState<string | null>(null);
   const [summary, setSummary] = useState<AdminOrderSummary>(EMPTY_ORDER_SUMMARY);
-  const [ordersListLimit, setOrdersListLimit] = useState(100);
+  const [summaryLoaded, setSummaryLoaded] = useState(false);
+  const [ordersReloadKey, setOrdersReloadKey] = useState(0);
+  const handleSummary = useCallback((next: AdminOrderSummary) => {
+    setSummary(next);
+    setSummaryLoaded(true);
+  }, []);
 
   // Gestão de pedido (A0.1: transições pela máquina de estados, no servidor e no banco)
   const [selectedOrder, setSelectedOrder] = useState<AdminStoreOrder | null>(null);
+  const openOrder = useCallback((order: AdminStoreOrder) => {
+    setOrdersNotice(null);
+    setSelectedOrder(order);
+  }, []);
 
   // Settings state
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
@@ -94,6 +150,8 @@ export function StoreAdminClient({
   const [coupons, setCoupons] = useState<StoreCouponRow[]>([]);
   const [couponsLoading, setCouponsLoading] = useState(() => showTab("cupons"));
   const [couponsCheckedAt, setCouponsCheckedAt] = useState(0);
+  const [couponsError, setCouponsError] = useState<string | null>(null);
+  const [pendingCouponId, setPendingCouponId] = useState<string | null>(null);
   const [savingCoupon, setSavingCoupon] = useState(false);
   const [couponFeedback, setCouponFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [newCoupon, setNewCoupon] = useState({
@@ -106,36 +164,23 @@ export function StoreAdminClient({
     expires_at: "",
   });
 
-  const reloadCoupons = async () => {
-    try {
-      const res = await fetch("/api/admin/store/coupons");
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.coupons)) {
-        setCoupons(data.coupons);
-        if (typeof data.checkedAt === "number") setCouponsCheckedAt(data.checkedAt);
-      }
-    } catch {
-      // Ignora erro de rede
-    } finally {
-      setCouponsLoading(false);
+  const applyCoupons = (result: CouponsLoad) => {
+    if ("error" in result) setCouponsError(result.error);
+    else {
+      setCouponsError(null);
+      setCoupons(result.coupons);
+      if (result.checkedAt !== null) setCouponsCheckedAt(result.checkedAt);
     }
+    setCouponsLoading(false);
   };
+  const reloadCoupons = () => loadCoupons().then(applyCoupons);
 
   useEffect(() => {
-    let active = true;
     if (!showTab("cupons")) return;
-    fetch("/api/admin/store/coupons")
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
-      .then(({ ok, data }) => {
-        if (active && ok && Array.isArray(data.coupons)) {
-          setCoupons(data.coupons);
-          if (typeof data.checkedAt === "number") setCouponsCheckedAt(data.checkedAt);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setCouponsLoading(false);
-      });
+    let active = true;
+    void loadCoupons().then((result) => {
+      if (active) applyCoupons(result);
+    });
     return () => {
       active = false;
     };
@@ -197,6 +242,8 @@ export function StoreAdminClient({
   };
 
   const handleToggleCoupon = async (coupon: StoreCouponRow) => {
+    if (pendingCouponId) return;
+    setPendingCouponId(coupon.id);
     setCouponFeedback(null);
     try {
       const res = await fetch("/api/admin/store/coupons", {
@@ -212,10 +259,14 @@ export function StoreAdminClient({
       }
     } catch {
       setCouponFeedback({ type: "err", text: "Erro de comunicação ao atualizar cupom." });
+    } finally {
+      setPendingCouponId(null);
     }
   };
 
   const handleDeleteCoupon = async (coupon: StoreCouponRow) => {
+    if (pendingCouponId) return;
+    setPendingCouponId(coupon.id);
     setCouponFeedback(null);
     try {
       const res = await fetch(`/api/admin/store/coupons?id=${encodeURIComponent(coupon.id)}`, {
@@ -230,106 +281,59 @@ export function StoreAdminClient({
       }
     } catch {
       setCouponFeedback({ type: "err", text: "Erro de comunicação ao remover cupom." });
+    } finally {
+      setPendingCouponId(null);
     }
   };
 
-  // Load products
-  const fetchProducts = async () => {
+  // Catálogo (lista inteira do workspace; busca, filtro e paginação na tabela).
+  const applyProducts = (result: ProductsLoad) => {
+    if ("error" in result) setProductsError(result.error);
+    else {
+      setProductsError(null);
+      setProducts(result.products);
+    }
+    setProductsLoading(false);
+  };
+  const fetchProducts = () => {
     setProductsLoading(true);
-    try {
-      const res = await fetch("/api/admin/store/products");
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.products)) {
-        setProducts(data.products);
-      }
-    } catch {
-      // Ignora erro de rede
-    } finally {
-      setProductsLoading(false);
-    }
-  };
-
-  // Load orders
-  const applyOrdersResponse = (ok: boolean, status: number, data: Record<string, unknown>) => {
-    if (!ok) {
-      setOrdersError(typeof data.error === "string" ? data.error : `Não foi possível carregar os pedidos (erro ${status}).`);
-      return;
-    }
-    setOrdersError(null);
-    setOrders(Array.isArray(data.orders) ? (data.orders as AdminStoreOrder[]) : []);
-    setSummary((data.summary as AdminOrderSummary | undefined) ?? EMPTY_ORDER_SUMMARY);
-    if (typeof data.listLimit === "number") setOrdersListLimit(data.listLimit);
-  };
-
-  const fetchOrders = async () => {
-    setOrdersLoading(true);
-    try {
-      const res = await fetch("/api/admin/store/orders");
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      applyOrdersResponse(res.ok, res.status, data);
-    } catch {
-      setOrdersError("Sem conexão com o servidor. Confira a internet e tente de novo.");
-    } finally {
-      setOrdersLoading(false);
-    }
+    return loadProducts().then(applyProducts);
   };
 
   useEffect(() => {
-    let mounted = true;
-    const loadInitial = async () => {
-      try {
-        // Só busca o que o papel pode ver (A2).
-        const [prodRes, ordRes] = await Promise.all([
-          showTab("produtos") ? fetch("/api/admin/store/products") : Promise.resolve(null),
-          showTab("pedidos") ? fetch("/api/admin/store/orders") : Promise.resolve(null),
-        ]);
-        if (!mounted) return;
-        if (prodRes) {
-          const prodData = await prodRes.json();
-          if (prodRes.ok && Array.isArray(prodData.products)) {
-            setProducts(prodData.products);
-          }
-        }
-        if (ordRes) {
-          const ordData = (await ordRes.json().catch(() => ({}))) as Record<string, unknown>;
-          applyOrdersResponse(ordRes.ok, ordRes.status, ordData);
-        }
-      } catch {
-        if (mounted) setOrdersError("Sem conexão com o servidor. Confira a internet e tente de novo.");
-      } finally {
-        if (mounted) {
-          setProductsLoading(false);
-          setOrdersLoading(false);
-        }
-      }
-    };
-    void loadInitial();
+    // Só busca o que o papel pode ver (A2). Pedidos: a própria tabela busca.
+    if (!showTab("produtos")) return;
+    let active = true;
+    void loadProducts().then((result) => {
+      if (active) applyProducts(result);
+    });
     return () => {
-      mounted = false;
+      active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- papel fixo durante a página
   }, []);
 
   const handleTogglePublish = async (product: StoreProduct) => {
+    if (pendingProductId) return;
     const updatedStatus = !product.is_published_in_store;
+    setPendingProductId(product.id);
+    setProductNotice(null);
     try {
       const res = await fetch("/api/admin/store/products", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: product.id,
-          is_published_in_store: updatedStatus,
-        }),
+        body: JSON.stringify({ id: product.id, is_published_in_store: updatedStatus }),
       });
-      if (res.ok) {
-        setProducts((prev) =>
-          prev.map((p) =>
-            p.id === product.id ? { ...p, is_published_in_store: updatedStatus } : p
-          )
-        );
+      if (!res.ok) {
+        setProductNotice({ type: "err", text: await readError(res, "Não foi possível alterar a publicação") });
+        return;
       }
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, is_published_in_store: updatedStatus } : p)));
+      setProductNotice({ type: "ok", text: `${product.name}: ${updatedStatus ? "publicado na loja" : "oculto da loja"}.` });
     } catch {
-      alert("Erro ao alterar publicação.");
+      setProductNotice({ type: "err", text: NETWORK_ERROR });
+    } finally {
+      setPendingProductId(null);
     }
   };
 
@@ -406,340 +410,107 @@ export function StoreAdminClient({
     }
   };
 
+  const tabCount = (tab: TabType): number | null => {
+    if (tab === "produtos") return productsLoading || productsError ? null : products.length;
+    if (tab === "pedidos") return summaryLoaded ? summary.totalOrders : null;
+    if (tab === "cupons") return couponsLoading || couponsError ? null : coupons.length;
+    return null;
+  };
+
   return (
-    <div style={{ display: "grid", gap: "24px" }}>
-      {/* Abas */}
-      <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid var(--line)", paddingBottom: "12px" }}>
-        {showTab("produtos") && (
+    <div className="store-admin" style={{ display: "grid", gap: "24px" }}>
+      {/* Abas (na URL: ?aba=...) */}
+      <div className="store-tabs" role="tablist" aria-label="Áreas da gestão da loja">
+        {tabs.map((tab) => (
           <button
+            key={tab}
             type="button"
-            onClick={() => setActiveTab("produtos")}
-            className={`app-nav-item ${activeTab === "produtos" ? "active" : ""}`}
-            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
+            role="tab"
+            id={`store-tab-${tab}`}
+            aria-selected={activeTab === tab}
+            onClick={() => selectTab(tab)}
+            className={`app-nav-item ${activeTab === tab ? "active" : ""}`}
           >
-            🛍️ Produtos & Shopee ({products.length})
+            {TAB_LABEL[tab]}
+            {tabCount(tab) !== null ? <span className="tab-count">{formatInteger(tabCount(tab))}</span> : null}
           </button>
-        )}
-        {showTab("pedidos") && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("pedidos")}
-            className={`app-nav-item ${activeTab === "pedidos" ? "active" : ""}`}
-            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-          >
-            📦 Pedidos & Envios ({orders.length})
-          </button>
-        )}
-        {showTab("metricas") && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("metricas")}
-            className={`app-nav-item ${activeTab === "metricas" ? "active" : ""}`}
-            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-          >
-            📈 Vendas & Métricas
-          </button>
-        )}
-        {showTab("cupons") && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("cupons")}
-            className={`app-nav-item ${activeTab === "cupons" ? "active" : ""}`}
-            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-          >
-            🎟️ Cupons ({coupons.length})
-          </button>
-        )}
-        {showTab("aparencia") && (
-          <button
-            type="button"
-            onClick={() => setActiveTab("aparencia")}
-            className={`app-nav-item ${activeTab === "aparencia" ? "active" : ""}`}
-            style={{ width: "auto", padding: "8px 18px", borderRadius: "8px" }}
-          >
-            ⚙️ Aparência & Integrações
-          </button>
-        )}
+        ))}
       </div>
 
-      {/* ABA 1: PRODUTOS */}
       {tabs.length === 0 && (
         <p className="feedback-error" role="alert">
           Seu papel não tem acesso à Gestão da Loja. Peça ao dono do workspace para ajustar seu papel.
         </p>
       )}
 
+      {/* ABA 1: PRODUTOS */}
       {activeTab === "produtos" && showTab("produtos") && (
-        <section className="panel">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-            <div>
-              <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
-                Produtos Cadastrados na Loja
-              </h2>
-              <p className="muted">
-                Gerencie produtos físicos próprios, infoprodutos digitais e links oficiais de achados da Shopee.
-              </p>
+        <section className="panel" role="tabpanel" aria-labelledby="store-tab-produtos">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap", marginBottom: "16px" }}>
+            <div style={{ minWidth: 0, flex: "1 1 320px" }}>
+              <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--text)" }}>Produtos cadastrados na loja</h2>
+              <p className="muted">Produtos físicos próprios, infoprodutos digitais e links oficiais de afiliado.</p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowNewProductModal(true)}
-              className="store-btn store-btn-primary"
-              style={{ padding: "10px 18px", fontSize: "13px" }}
-            >
-              + Novo Produto / Achado
+            <button type="button" onClick={() => setShowNewProductModal(true)} className="button button-primary">
+              Novo produto
             </button>
           </div>
 
-          {productsLoading ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "var(--muted)" }}>
-              Carregando catálogo...
-            </div>
-          ) : products.length === 0 ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "var(--muted)" }}>
-              Nenhum produto cadastrado no catálogo ainda.
-            </div>
-          ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid var(--line)", textAlign: "left", color: "var(--muted)" }}>
-                    <th style={{ padding: "12px 8px" }}>Produto</th>
-                    <th style={{ padding: "12px 8px" }}>Tipo</th>
-                    <th style={{ padding: "12px 8px" }}>Categoria</th>
-                    <th style={{ padding: "12px 8px" }}>Preço</th>
-                    <th style={{ padding: "12px 8px" }}>Estoque</th>
-                    <th style={{ padding: "12px 8px" }}>Na Loja?</th>
-                    <th style={{ padding: "12px 8px" }}>Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {products.map((p) => (
-                    <tr key={p.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                      <td style={{ padding: "12px 8px" }}>
-                        <div style={{ fontWeight: "600", color: "#fff" }}>{p.name}</div>
-                        {p.sku && <div style={{ fontSize: "11px", color: "var(--muted)" }}>SKU: {p.sku}</div>}
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        <span
-                          style={{
-                            fontSize: "11px",
-                            padding: "3px 8px",
-                            borderRadius: "4px",
-                            background:
-                              p.fulfillment_mode === "external_affiliate"
-                                ? "rgba(238, 77, 45, 0.2)"
-                                : p.fulfillment_mode === "internal_digital"
-                                ? "rgba(124, 58, 237, 0.2)"
-                                : "rgba(37, 99, 255, 0.2)",
-                            color:
-                              p.fulfillment_mode === "external_affiliate"
-                                ? "var(--store-shopee)"
-                                : p.fulfillment_mode === "internal_digital"
-                                ? "#c084fc"
-                                : "#6ea8fe",
-                          }}
-                        >
-                          {p.fulfillment_mode === "external_affiliate"
-                            ? "Shopee Afiliado"
-                            : p.fulfillment_mode === "internal_digital"
-                            ? "Infoproduto"
-                            : "Físico Próprio"}
-                        </span>
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>{p.category}</td>
-                      <td style={{ padding: "12px 8px", fontWeight: "600", color: "#fff" }}>
-                        {formatBRL(p.price_cents)}
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        {p.fulfillment_mode === "external_affiliate" ? (
-                          <span style={{ color: "var(--muted)" }}>Externo</span>
-                        ) : p.track_inventory ? (
-                          `${p.stock_quantity} un.`
-                        ) : (
-                          "Infinito"
-                        )}
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePublish(p)}
-                          style={{
-                            padding: "4px 10px",
-                            fontSize: "11px",
-                            borderRadius: "999px",
-                            border: "1px solid",
-                            background: p.is_published_in_store ? "rgba(34, 197, 94, 0.15)" : "rgba(255, 255, 255, 0.05)",
-                            borderColor: p.is_published_in_store ? "var(--ok)" : "var(--line)",
-                            color: p.is_published_in_store ? "var(--ok)" : "var(--muted)",
-                            cursor: "pointer",
-                          }}
-                        >
-                          {p.is_published_in_store ? "✓ Publicado" : "Oculto"}
-                        </button>
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        <a
-                          href={`/loja/produtos/${p.slug || p.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="link"
-                          style={{ fontSize: "12px" }}
-                        >
-                          Ver na Loja ↗
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {productNotice ? (
+            <p className={`feedback ${productNotice.type === "ok" ? "feedback-ok" : "feedback-error"} dt-notice`} role={productNotice.type === "ok" ? "status" : "alert"}>
+              {productNotice.text}
+            </p>
+          ) : null}
+
+          <ProductsTable
+            products={products}
+            status={productsLoading ? "loading" : productsError ? "error" : "ready"}
+            errorMessage={productsError}
+            onRetry={() => void fetchProducts()}
+            onCreate={() => setShowNewProductModal(true)}
+            onTogglePublish={(product) => void handleTogglePublish(product)}
+            pendingId={pendingProductId}
+          />
         </section>
       )}
 
-      {/* ABA 2: PEDIDOS */}
-      {activeTab === "pedidos" && showTab("pedidos") && (
-        <section className="panel">
-          <div style={{ marginBottom: "20px" }}>
-            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
-              Pedidos da Loja Virtual
-            </h2>
-            <p className="muted">
-              Consulte pedidos, pagamentos processados via PIX/Cartão e envie códigos de rastreamento.
-            </p>
+      {/* ABA 2: PEDIDOS — sempre montada para manter filtros e página ao trocar de aba (A3) */}
+      {showTab("pedidos") && (
+        <section className="panel" role="tabpanel" aria-labelledby="store-tab-pedidos" hidden={activeTab !== "pedidos"}>
+          <div style={{ marginBottom: "16px" }}>
+            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--text)" }}>Pedidos da loja virtual</h2>
+            <p className="muted">Busque, filtre e acompanhe pagamentos, envio e rastreio. Status muda só pelas regras do pedido.</p>
           </div>
 
           {ordersNotice ? (
-            <p className="feedback feedback-ok" role="status" style={{ marginBottom: 12 }}>
+            <p className="feedback feedback-ok dt-notice" role="status">
               {ordersNotice}
             </p>
           ) : null}
 
-          {!ordersLoading && !ordersError && summary.refundDueOrders > 0 ? (
-            <p className="feedback feedback-error" role="alert" style={{ marginBottom: 12 }}>
+          {summaryLoaded && summary.refundDueOrders > 0 ? (
+            <p className="feedback feedback-error dt-notice" role="alert">
               {summary.refundDueOrders === 1
                 ? "1 pedido fechado recebeu pagamento depois do cancelamento."
                 : `${summary.refundDueOrders.toLocaleString("pt-BR")} pedidos fechados receberam pagamento depois do cancelamento.`}{" "}
-              O SMKON não aprovou, não entregou e não lançou receita: estorne o valor no provedor de pagamento. O aviso
-              some quando o provedor confirmar o estorno.
+              O SMKON não aprovou, não entregou e não lançou receita: estorne o valor no provedor. O aviso some quando o provedor confirmar o estorno.
             </p>
           ) : null}
-
-          {ordersLoading ? (
-            <div className="skeleton-list" aria-busy="true" aria-label="Carregando pedidos">
-              <span />
-              <span />
-              <span />
-            </div>
-          ) : ordersError ? (
-            <div className="feedback feedback-error" role="alert" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ flex: 1, minWidth: 200 }}>{ordersError}</span>
-              <button type="button" className="button button-secondary button-small" onClick={() => void fetchOrders()}>
-                Tentar de novo
-              </button>
-            </div>
-          ) : orders.length === 0 ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "var(--muted)" }}>
-              Nenhum pedido registrado até o momento.
-            </div>
-          ) : (
-            <div style={{ overflowX: "auto" }}>
-              {summary.totalOrders > orders.length ? (
-                <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-                  Mostrando os {Math.min(orders.length, ordersListLimit).toLocaleString("pt-BR")} pedidos mais recentes de{" "}
-                  {summary.totalOrders.toLocaleString("pt-BR")}. Busca e paginação chegam no padrão de tabela (A3).
-                </p>
-              ) : null}
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid var(--line)", textAlign: "left", color: "var(--muted)" }}>
-                    <th style={{ padding: "12px 8px" }}>Código</th>
-                    {canSeeCustomers && <th style={{ padding: "12px 8px" }}>Cliente</th>}
-                    <th style={{ padding: "12px 8px" }}>Total</th>
-                    <th style={{ padding: "12px 8px" }}>Pagamento</th>
-                    <th style={{ padding: "12px 8px" }}>Status</th>
-                    <th style={{ padding: "12px 8px" }}>Rastreio</th>
-                    {canUpdateOrders && <th style={{ padding: "12px 8px" }}>Ações</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((o) => (
-                    <tr key={o.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                      <td style={{ padding: "12px 8px", fontWeight: "700", color: "var(--store-accent)" }}>
-                        {o.order_code}
-                      </td>
-                      {canSeeCustomers && (
-                        <td style={{ padding: "12px 8px" }}>
-                          <div style={{ color: "#fff" }}>{o.customer_name}</div>
-                          <div style={{ fontSize: "11px", color: "var(--muted)" }}>{o.customer_email}</div>
-                        </td>
-                      )}
-                      <td style={{ padding: "12px 8px", fontWeight: "700", color: "#fff" }}>
-                        {formatBRL(o.total_cents)}
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>
-                        <span
-                          style={{
-                            fontSize: "11px",
-                            padding: "3px 8px",
-                            borderRadius: "4px",
-                            background: "var(--surface-2)",
-                            color: `var(--${o.payment_status ? PAYMENT_STATUS_TONE[o.payment_status] : "muted"})`,
-                          }}
-                        >
-                          {paymentStatusLabel(o.payment_status)}
-                        </span>
-                        {isRefundDue(o) ? (
-                          <span
-                            style={{
-                              display: "inline-block",
-                              marginTop: 4,
-                              fontSize: "11px",
-                              padding: "3px 8px",
-                              borderRadius: "4px",
-                              background: "var(--surface-2)",
-                              color: "var(--danger)",
-                            }}
-                            title="O provedor aprovou o pagamento depois que o pedido foi cancelado. Estorne no provedor."
-                          >
-                            Estornar no provedor
-                          </span>
-                        ) : null}
-                      </td>
-                      <td style={{ padding: "12px 8px" }}>{orderStatusLabel(o.raw_status)}</td>
-                      <td style={{ padding: "12px 8px" }}>
-                        {o.tracking_code ? (
-                          <code style={{ color: "var(--store-accent)" }}>{o.tracking_code}</code>
-                        ) : (
-                          <span style={{ color: "var(--muted)" }}>Sem rastreio</span>
-                        )}
-                      </td>
-                      {canUpdateOrders && (
-                        <td style={{ padding: "12px 8px" }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOrdersNotice(null);
-                              setSelectedOrder(o);
-                            }}
-                            className="button button-secondary button-small"
-                          >
-                            Gerenciar
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <OrdersTable
+            initialState={initialOrderState}
+            canSeeCustomers={canSeeCustomers}
+            canUpdate={canUpdateOrders}
+            onManage={openOrder}
+            reloadKey={ordersReloadKey}
+            onQueryChange={setOrdersQuery}
+            onSummary={handleSummary}
+          />
         </section>
       )}
 
       {/* ABA 3: VENDAS & MÉTRICAS */}
       {activeTab === "metricas" && showTab("metricas") && (
-        <section className="panel">
+        <section className="panel" role="tabpanel" aria-labelledby="store-tab-metricas">
           <div style={{ marginBottom: "24px" }}>
             <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
               Desempenho Comercial da Loja
@@ -791,7 +562,7 @@ export function StoreAdminClient({
 
       {/* ABA 4: APARÊNCIA & INTEGRAÇÕES */}
       {activeTab === "aparencia" && showTab("aparencia") && (
-        <section className="panel">
+        <section className="panel" role="tabpanel" aria-labelledby="store-tab-aparencia">
           <div style={{ marginBottom: "24px" }}>
             <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
               Aparência da Loja & Integrações
@@ -876,7 +647,7 @@ export function StoreAdminClient({
 
       {/* ABA 5: CUPONS */}
       {activeTab === "cupons" && showTab("cupons") && (
-        <section style={{ display: "grid", gap: "18px" }}>
+        <section role="tabpanel" aria-labelledby="store-tab-cupons" style={{ display: "grid", gap: "18px" }}>
           <div className="panel" style={{ padding: "22px" }}>
             <h2 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "6px" }}>
               Criar Cupom Promocional
@@ -899,6 +670,7 @@ export function StoreAdminClient({
                   Código *
                 </label>
                 <input
+                  id="coupon-code"
                   type="text"
                   required
                   value={newCoupon.code}
@@ -1030,107 +802,19 @@ export function StoreAdminClient({
             )}
           </div>
 
-          <div className="panel" style={{ padding: "22px" }}>
-            <h3 style={{ fontSize: "15px", fontWeight: "700", color: "#fff", marginBottom: "14px" }}>
-              Cupons Cadastrados ({coupons.length})
-            </h3>
-
-            {couponsLoading ? (
-              <p style={{ fontSize: "13px", color: "var(--muted)" }}>Carregando cupons...</p>
-            ) : coupons.length === 0 ? (
-              <p style={{ fontSize: "13px", color: "var(--muted)" }}>
-                Nenhum cupom cadastrado ainda neste workspace.
-              </p>
-            ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-                  <thead>
-                    <tr style={{ borderBottom: "1px solid var(--line)", color: "var(--muted)", textAlign: "left" }}>
-                      <th style={{ padding: "10px 8px" }}>Código</th>
-                      <th style={{ padding: "10px 8px" }}>Desconto</th>
-                      <th style={{ padding: "10px 8px" }}>Mínimo</th>
-                      <th style={{ padding: "10px 8px" }}>Usos</th>
-                      <th style={{ padding: "10px 8px" }}>Validade</th>
-                      <th style={{ padding: "10px 8px" }}>Status</th>
-                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {coupons.map((coupon) => {
-                      const isExpired =
-                        couponsCheckedAt > 0 &&
-                        Boolean(coupon.expires_at) &&
-                        new Date(String(coupon.expires_at)).getTime() < couponsCheckedAt;
-                      return (
-                        <tr key={coupon.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                          <td style={{ padding: "10px 8px" }}>
-                            <strong style={{ color: "#fff", letterSpacing: "0.04em" }}>{coupon.code}</strong>
-                            {coupon.description && (
-                              <div style={{ fontSize: "11px", color: "var(--muted)" }}>{coupon.description}</div>
-                            )}
-                          </td>
-                          <td style={{ padding: "10px 8px", color: "#fff" }}>
-                            {coupon.discount_type === "percent"
-                              ? `${coupon.discount_value}%`
-                              : (coupon.discount_value / 100).toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })}
-                          </td>
-                          <td style={{ padding: "10px 8px", color: "var(--muted)" }}>
-                            {coupon.min_order_cents > 0
-                              ? (coupon.min_order_cents / 100).toLocaleString("pt-BR", {
-                                  style: "currency",
-                                  currency: "BRL",
-                                })
-                              : "Sem mínimo"}
-                          </td>
-                          <td style={{ padding: "10px 8px", color: "var(--muted)" }}>
-                            {coupon.used_count} / {coupon.max_uses ?? "∞"}
-                          </td>
-                          <td style={{ padding: "10px 8px", color: "var(--muted)" }}>
-                            {coupon.expires_at
-                              ? new Date(coupon.expires_at).toLocaleDateString("pt-BR")
-                              : "Sem prazo"}
-                          </td>
-                          <td style={{ padding: "10px 8px" }}>
-                            <span
-                              style={{
-                                fontSize: "11px",
-                                padding: "3px 8px",
-                                borderRadius: "999px",
-                                border: "1px solid var(--line)",
-                                color: isExpired ? "#ff8a8a" : coupon.active ? "var(--ok)" : "var(--muted)",
-                              }}
-                            >
-                              {isExpired ? "Expirado" : coupon.active ? "Ativo" : "Pausado"}
-                            </span>
-                          </td>
-                          <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleCoupon(coupon)}
-                              className="store-btn store-btn-secondary"
-                              style={{ padding: "5px 10px", fontSize: "12px", marginRight: "6px" }}
-                            >
-                              {coupon.active ? "Pausar" : "Ativar"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCoupon(coupon)}
-                              className="store-btn store-btn-secondary"
-                              style={{ padding: "5px 10px", fontSize: "12px", color: "#ff8a8a" }}
-                            >
-                              Excluir
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+          <div className="panel" id="cupons-cadastrados">
+            <h3 style={{ fontSize: "15px", fontWeight: "700", color: "var(--text)", marginBottom: "14px" }}>Cupons cadastrados</h3>
+            <CouponsTable
+              coupons={coupons}
+              checkedAt={couponsCheckedAt}
+              status={couponsLoading ? "loading" : couponsError ? "error" : "ready"}
+              errorMessage={couponsError}
+              onRetry={() => void reloadCoupons()}
+              onToggle={(coupon) => void handleToggleCoupon(coupon)}
+              onDelete={(coupon) => void handleDeleteCoupon(coupon)}
+              pendingId={pendingCouponId}
+              onCreate={() => document.getElementById("coupon-code")?.focus()}
+            />
           </div>
         </section>
       )}
@@ -1352,7 +1036,7 @@ export function StoreAdminClient({
           onSaved={(message) => {
             setSelectedOrder(null);
             setOrdersNotice(message);
-            void fetchOrders();
+            setOrdersReloadKey((key) => key + 1);
           }}
         />
       )}

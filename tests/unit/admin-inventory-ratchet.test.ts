@@ -54,13 +54,13 @@ function count(pattern: RegExp): { total: number; where: string[] } {
   return { total, where };
 }
 
-/** Linha de base medida em 05/12/2026 (Marco A0); baixada no A0.1 (06/12/2026) e no A1 (12/12/2026). Só pode diminuir. */
+/** Linha de base medida em 05/12/2026 (Marco A0); baixada no A0.1 (06/12/2026), no A1 (12/12/2026) e no A3 (13/12/2026). Só pode diminuir. */
 const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
   {
     id: "alert-nativo",
     why: "feedback por window.alert em vez de toast/feedback padronizado (A3)",
     pattern: /\balert\(/,
-    max: 5,
+    max: 4,
   },
   {
     id: "classe-btn-inexistente",
@@ -72,7 +72,7 @@ const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
     id: "catch-silencioso",
     why: "catch vazio/ignorado: erro de rede vira estado vazio falso, sem retry",
     pattern: /catch \{\s*\n\s*\/\/ (Ignora|Fallback)|\.catch\(\(\) => \{\}\)/,
-    max: 3,
+    max: 0,
   },
   {
     id: "status-de-provedor-fixo",
@@ -96,6 +96,18 @@ const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
     id: "foto-de-marca-como-produto",
     why: "imagem da marca usada como foto de produto (a vitrine tem /brand/sem-foto.svg)",
     pattern: /brand-identity-board\.jpg/,
+    max: 0,
+  },
+  {
+    id: "tabela-fora-do-padrao",
+    why: "tabela montada à mão com style inline, sem busca/ordenação/paginação nem números à direita (use DataTable, A3)",
+    pattern: /<table style=\{\{/,
+    max: 0,
+  },
+  {
+    id: "promessa-de-marco-futuro",
+    why: 'texto na tela prometendo recurso de marco futuro ("chegam no padrão de tabela (A3)", "em breve")',
+    pattern: /chegam no padrão de tabela|[Ee]m breve/,
     max: 0,
   },
   {
