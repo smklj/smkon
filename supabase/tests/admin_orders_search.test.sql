@@ -61,8 +61,9 @@ select tests.ok(
   (public.store_admin_search_orders(:'org_a') -> 'rows' -> 0 ->> 'customer_email') = 'daniel@smkon.test'
   and (public.store_admin_search_orders(:'org_a') -> 'rows' -> 0) ? 'total_cents'
   and not ((public.store_admin_search_orders(:'org_a') -> 'rows' -> 0) ? 'access_token_hash')
-  and not ((public.store_admin_search_orders(:'org_a') -> 'rows' -> 0) ? 'customer_phone'),
-  '1d dono recebe nome/e-mail; hash de acesso e telefone nunca saem na lista');
+  and not ((public.store_admin_search_orders(:'org_a') -> 'rows' -> 0) ? 'customer_phone')
+  and ((public.store_admin_search_orders(:'org_a') -> 'rows' -> 0) ? 'refund_due_at'),
+  '1d dono recebe nome/e-mail e marcador refund_due_at; hash de acesso e telefone nunca saem na lista');
 
 -- 2. Ordenação
 select tests.ok(
