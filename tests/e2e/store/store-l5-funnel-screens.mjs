@@ -187,7 +187,8 @@ async function runViewport(browser, width, height, tag) {
     const events = await captureEvents(ctx);
     const page = await ctx.newPage();
     await page.goto(`${READY}/loja?${UTM_QUERY}`, { waitUntil: "networkidle" });
-    check((await attribution(page))?.last?.utm_content === "peca-123", `${tag} antes da escolha a origem própria é guardada`);
+    check((await attribution(page)) === null, `${tag} antes da escolha nenhuma UTM é armazenada`);
+    check((await page.evaluate(() => localStorage.getItem("smkon_sid_v1"))) === null, `${tag} antes da escolha nenhuma sessão de medição é criada`);
     await page.getByRole("button", { name: "Recusar", exact: true }).click();
     check(/^1\.m0\.k0\.\d+\.r$/.test(decodeURIComponent((await consentCookie(ctx)) ?? "")), `${tag} "Recusar" grava medição e marketing não`);
     check((await attribution(page)) === null && (await page.evaluate(() => localStorage.getItem("smkon_sid_v1"))) === null, `${tag} recusar apaga origem e sessão do aparelho`);
@@ -243,11 +244,13 @@ async function apiChecks() {
   r = await post(valid, { "user-agent": "Googlebot/2.1" });
   check(r.status() === 204 && r.headers()["x-funnel-result"] === "bot", "API: robô → descartado (204)");
   r = await post(valid);
-  check(r.status() === 503 && (await r.json()).code === "analytics_unavailable", "API: sem banco → 503 honesto (nada fingido)");
+  check(r.status() === 204 && r.headers()["x-funnel-result"] === "consent_refused", "API: sem escolha → descartado antes de acessar o banco");
+  r = await post(valid, { cookie: `smkon_consent=1.m1.k0.${Math.floor(Date.now() / 1000)}.p` });
+  check(r.status() === 503 && (await r.json()).code === "analytics_unavailable", "API: com consentimento e sem banco → 503 honesto (nada fingido)");
   r = await ctx.request.post(`${DEMO}/api/store/events`, { data: "x".repeat(9000), headers: { "content-type": "application/json" } });
   check(r.status() === 413, "API: corpo grande → 413");
   r = await post(valid, { cookie: "smkon_consent=%E0" });
-  check(r.status() === 503, "API: cookie de consentimento malformado não derruba a rota (segue como sem escolha)");
+  check(r.status() === 204 && r.headers()["x-funnel-result"] === "consent_refused", "API: cookie malformado equivale a sem escolha e não coleta");
   await ctx.close();
 }
 
