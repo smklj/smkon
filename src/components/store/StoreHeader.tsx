@@ -307,7 +307,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
           <Link href="/" className="store-logo" aria-label={settings.store_name}>
             {isDefaultLogo || !settings.logo_url ? (
               <Logo
-                variant="horizontal-ink"
+                variant="horizontal-gold"
                 className="store-header-official-svg"
                 title={settings.store_name}
               />
@@ -609,7 +609,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
             <nav className="store-mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
               <div className="store-mobile-nav-head">
                 <Logo
-                  variant="horizontal-ink"
+                  variant="horizontal-gold"
                   className="store-header-official-svg"
                   title={settings.store_name}
                 />
