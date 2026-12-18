@@ -71,8 +71,9 @@ export async function recordOrderAttribution(
   client: unknown,
   input: { orderId: string; organizationId: string; attribution: OrderAttributionInput },
 ): Promise<RecordResult> {
-  const db = client as Db;
   const { attribution } = input;
+  if (!attribution.measurement) return { stored: false, reason: "no_measurement_consent" };
+  const db = client as Db;
   const last = attribution.last ?? attribution.first;
   const first = attribution.first ?? attribution.last;
   const lastCols = attributionColumns(last);
