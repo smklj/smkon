@@ -150,6 +150,8 @@ export type StoreCouponInfo = {
   discountValue: number;
   discountAmountCents: number;
   description?: string;
+  /** Mínimo do pedido para o cupom valer (L3: a sacola avisa quanto falta). */
+  minOrderCents?: number;
 };
 
 export type StoreOrderAddress = {
@@ -225,17 +227,18 @@ export type StoreOrderItemView = {
   reviewed: boolean;
 };
 
+/** Entrega digital vista pelo comprador (L4). O token nunca sai do servidor: o botão usa a rota do pedido. */
 export type StoreDigitalDeliveryView = {
   id: string;
   product_id: string;
   product_name: string;
-  delivery_type: StoreDigitalDeliveryType;
-  access_token: string;
+  /** /api/store/orders/<código>/downloads/<id> (vale com o cookie de acesso do pedido). */
+  download_url: string;
   download_count: number;
   max_downloads: number;
+  /** Validade efetiva (gravada, ou criação + prazo padrão). */
   expires_at: string;
-  external_url: string | null;
-  instructions: string | null;
+  state: "available" | "expired" | "limit_reached" | "revoked";
 };
 
 export type StoreShipmentEventView = {

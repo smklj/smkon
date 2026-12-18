@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { StoreLegalPage } from "@/components/store/StoreLegalPage";
 
 export const metadata: Metadata = {
-  title: "Termos de Uso | SMKON Loja Oficial",
+  title: "Termos de Uso",
+  alternates: { canonical: "/loja/termos" },
   description: "Condições gerais de compra, pagamento e entrega da SMKON.",
 };
 

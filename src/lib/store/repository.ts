@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
 import { getDefaultStoreSettings } from "./defaults";
@@ -15,11 +16,14 @@ import type {
   StoreSocialLinks,
   StoreDigitalDeliveryType,
   StoreProductReviews,
+  StoreDigitalDeliveryView,
 } from "./types";
 import { hasVariants, type ProductVariant } from "@/lib/commerce/variants";
 import { summarizeReviews } from "@/lib/commerce/reviews";
 import { sanitizeSearchTerm } from "@/lib/commerce/catalog-filters";
 import { summarizeVariants, type VariantSummary } from "@/lib/commerce/product-card";
+import { couponDiscountCents, rankCrossSell } from "@/lib/commerce/cart";
+import { DIGITAL_DELIVERY_MAX_DOWNLOADS, effectiveExpiry, evaluateDownloadAccess } from "@/lib/commerce/digital-delivery";
 
 export type ListStoreProductsOptions = {
   organizationId?: string;
@@ -38,7 +42,12 @@ export type ListStoreProductsOptions = {
   offset?: number;
 };
 
-export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
+/**
+ * Uma leitura por request (L6): layout, `generateMetadata` e página pediam as configurações
+ * separadamente (3 idas ao banco por página). `cache` do React deduplica dentro da renderização;
+ * fora dela (rotas de API) só repassa a chamada.
+ */
+export const getStoreSettings = cache(async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
   const supabase = createServiceClient();
   if (!supabase) return getDefaultStoreSettings(orgId);
 
@@ -92,7 +101,7 @@ export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
     log("error", "store.getStoreSettings", { error: err instanceof Error ? err.message : String(err) });
     return getDefaultStoreSettings(orgId);
   }
-}
+});
 
 export async function saveStoreSettings(
   orgId: string,
@@ -649,13 +658,8 @@ export async function validateCoupon(
       ? "percentage"
       : "fixed";
   const discountValue = Number(row.discount_value || 0);
-  let discountAmountCents = 0;
-
-  if (discountType === "percentage") {
-    discountAmountCents = Math.round((subtotalCents * discountValue) / 100);
-  } else {
-    discountAmountCents = Math.min(discountValue, subtotalCents);
-  }
+  // Mesma conta da sacola (src/lib/commerce/cart.ts): o desconto mostrado é o cobrado.
+  const discountAmountCents = couponDiscountCents({ discountType, discountValue, minOrderCents }, subtotalCents);
 
   return {
     valid: true,
@@ -664,9 +668,123 @@ export async function validateCoupon(
       discountType,
       discountValue,
       discountAmountCents,
+      minOrderCents,
       description: row.description ? String(row.description) : undefined,
     },
   };
+}
+
+export type CartCatalog = {
+  /** Produtos da sacola como estão agora (com variações ativas). Ausente = saiu da loja. */
+  products: StoreProduct[];
+  /** Sugestões para completar a compra, já filtradas e ordenadas (no máximo 3). */
+  crossSell: StoreProduct[];
+  source: CatalogSource;
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-9a-f][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function demoCartCatalog(productIds: string[]): CartCatalog {
+  const products = DEMO_STORE_PRODUCTS.filter((p) => productIds.includes(p.id));
+  const candidates = DEMO_STORE_PRODUCTS.map((p) =>
+    hasVariants(p.variant_option_names) && p.variants
+      ? { ...p, variant_summary: summarizeVariants(p.price_cents, p.track_inventory, p.variants) }
+      : p,
+  );
+  return { products, crossSell: rankCrossSell(candidates, products), source: "demo" };
+}
+
+/**
+ * Conferência da sacola (L3): lê do banco os produtos e variações das linhas — preço, estoque e
+ * publicação de agora — e as sugestões da mesma categoria. "unavailable" quando o banco não
+ * responde: a sacola mantém o que tem e avisa que não conseguiu conferir.
+ */
+export async function getCartCatalog(productIds: string[]): Promise<CartCatalog> {
+  const ids = Array.from(new Set(productIds));
+  const demoIds = ids.filter(isDemoProductId);
+  const realIds = ids.filter((id) => UUID_RE.test(id));
+  const supabase = createServiceClient();
+
+  if (realIds.length === 0) {
+    // Só itens de demonstração (ou ids inválidos): sem banco não há o que conferir.
+    if (demoIds.length > 0 && isDemoCatalogEnabled()) return demoCartCatalog(demoIds);
+    return { products: [], crossSell: [], source: supabase ? "live" : "unavailable" };
+  }
+  if (!supabase) return { products: [], crossSell: [], source: "unavailable" };
+
+  try {
+    const { data, error } = await supabase
+      .from("products")
+      .select("*")
+      .in("id", realIds)
+      .eq("is_published_in_store", true)
+      .neq("status", "archived");
+    if (error) {
+      log("error", "store.getCartCatalog", { error: error.message });
+      return { products: [], crossSell: [], source: "unavailable" };
+    }
+
+    const products = ((data ?? []) as unknown as Record<string, unknown>[]).map(mapProductRow);
+
+    // Variações de todos os produtos numa consulta só. Se a leitura falhar, a resposta é
+    // "unavailable" (a sacola fica como está) — lista vazia removeria linhas por engano.
+    const withVariants = products.filter((p) => hasVariants(p.variant_option_names));
+    if (withVariants.length > 0) {
+      const { data: variantRows, error: variantError } = await supabase
+        .from("product_variants" as never)
+        .select("id, product_id, option_values, sku, price_cents, compare_at_price_cents, stock_quantity, image_url, position, is_active")
+        .in("product_id", withVariants.map((p) => p.id))
+        .eq("is_active", true)
+        .order("position", { ascending: true });
+      if (variantError) {
+        log("error", "store.getCartCatalog.variants", { error: variantError.message });
+        return { products: [], crossSell: [], source: "unavailable" };
+      }
+      const byProduct = new Map<string, ProductVariant[]>();
+      for (const row of (variantRows ?? []) as unknown as Record<string, unknown>[]) {
+        const id = String(row.product_id);
+        const list = byProduct.get(id) ?? [];
+        list.push(mapVariantRow(row));
+        byProduct.set(id, list);
+      }
+      for (const product of withVariants) {
+        product.variants = (byProduct.get(product.id) ?? []).filter(
+          (v) => v.option_values.length === product.variant_option_names.length,
+        );
+      }
+    }
+
+    let crossSell: StoreProduct[] = [];
+    // `.in()` do supabase-js põe aspas em valor com vírgula/parêntese: a categoria vai crua.
+    const categories = Array.from(new Set(products.map((p) => p.category).filter((c) => c.trim().length > 0)));
+    if (categories.length > 0) {
+      let related = supabase
+        .from("products")
+        .select("*")
+        .eq("is_published_in_store", true)
+        .neq("status", "archived")
+        .neq("fulfillment_mode", "external_affiliate")
+        .or("track_inventory.eq.false,stock_quantity.gt.0")
+        .order("updated_at", { ascending: false })
+        .limit(12);
+      related = related.in("category", categories);
+      if (products[0]) related = related.eq("organization_id", products[0].organization_id);
+      const { data: relatedRows, error: relatedError } = await related;
+      if (relatedError) {
+        // Sugestão é acessória: sem ela a sacola segue normal.
+        log("warn", "store.getCartCatalog.crossSell", { error: relatedError.message });
+      } else {
+        const candidates = ((relatedRows ?? []) as unknown as Record<string, unknown>[]).map(mapProductRow);
+        await attachVariantSummaries(supabase, candidates);
+        crossSell = rankCrossSell(candidates, products);
+      }
+    }
+
+    return { products, crossSell, source: "live" };
+  } catch (err) {
+    log("error", "store.getCartCatalog.unhandled", { error: String(err) });
+    return { products: [], crossSell: [], source: "unavailable" };
+  }
 }
 
 export async function getStoreOrderByCode(
@@ -828,21 +946,35 @@ export async function getStoreOrderByCode(
       }),
       digital_deliveries: deliveries.map((d) => {
         const matchedItem = itemsRows.find((i) => String(i.id) === String(d.order_item_id));
+        const record = {
+          created_at: String(d.created_at || orderRow.created_at),
+          expires_at: d.expires_at ? String(d.expires_at) : null,
+          revoked_at: d.revoked_at ? String(d.revoked_at) : null,
+          download_count: Number(d.download_count ?? 0),
+          max_downloads: Number(d.max_downloads ?? DIGITAL_DELIVERY_MAX_DOWNLOADS),
+        };
+        const decision = evaluateDownloadAccess(record, { status: orderStatus, payment_status: paymentStatus });
+        const state: StoreDigitalDeliveryView["state"] = decision.ok
+          ? "available"
+          : decision.code === "expired"
+            ? "expired"
+            : decision.code === "limit_reached"
+              ? "limit_reached"
+              : "revoked";
+        const name = matchedItem
+          ? matchedItem.variant_label
+            ? `${String(matchedItem.product_name)} (${String(matchedItem.variant_label)})`
+            : String(matchedItem.product_name)
+          : "Produto digital";
         return {
           id: String(d.id),
           product_id: String(d.product_id),
-          product_name: d.product_name
-            ? String(d.product_name)
-            : matchedItem
-              ? String(matchedItem.product_name)
-              : "Produto Digital",
-          delivery_type: (d.delivery_type || "file_download") as NonNullable<StoreOrderView["digital_deliveries"]>[number]["delivery_type"],
-          access_token: String(d.access_token || d.delivery_token_hash || d.id),
-          download_count: Number(d.download_count ?? 0),
-          max_downloads: Number(d.max_downloads ?? 10),
-          expires_at: String(d.expires_at || ""),
-          external_url: d.external_url ? String(d.external_url) : null,
-          instructions: d.instructions ? String(d.instructions) : null,
+          product_name: name,
+          download_url: `/api/store/orders/${encodeURIComponent(String(orderRow.order_code))}/downloads/${String(d.id)}`,
+          download_count: record.download_count,
+          max_downloads: record.max_downloads,
+          expires_at: effectiveExpiry(record),
+          state,
         };
       }),
       shipment_events: eventsRows.map((e) => ({

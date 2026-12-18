@@ -1,36 +1,31 @@
 import type { MetadataRoute } from "next";
-import { listStoreProducts } from "@/lib/store/repository";
+import { getStoreSettings, listStoreProducts } from "@/lib/store/repository";
+import { buildStoreSitemap, isStoreIndexable, storeSiteUrl } from "@/lib/store/seo";
 
 export const dynamic = "force-dynamic";
 
-function siteBaseUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev";
-  return raw.replace(/\/+$/, "");
-}
+const PAGE = 100;
+/** 50 páginas × 100 = 5.000 produtos; o limite de um sitemap é 50.000 URLs. */
+const MAX_PAGES = 50;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = siteBaseUrl();
-  const now = new Date();
+  // Loja fora do índice (STORE_NOINDEX=1): sitemap vazio, coerente com o robots.
+  if (!isStoreIndexable()) return [];
 
-  const staticRoutes: MetadataRoute.Sitemap = [
-    { url: `${baseUrl}/`, lastModified: now, changeFrequency: "daily", priority: 1 },
-    { url: `${baseUrl}/loja/produtos`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
-    { url: `${baseUrl}/loja/orcamentos`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
-    { url: `${baseUrl}/loja/rastrear`, lastModified: now, changeFrequency: "monthly", priority: 0.4 },
-    { url: `${baseUrl}/loja/termos`, lastModified: now, changeFrequency: "monthly", priority: 0.3 },
-    { url: `${baseUrl}/loja/privacidade`, lastModified: now, changeFrequency: "monthly", priority: 0.3 },
-    { url: `${baseUrl}/loja/trocas`, lastModified: now, changeFrequency: "monthly", priority: 0.3 },
-  ];
+  const base = storeSiteUrl();
+  const settings = await getStoreSettings();
 
-  const { products } = await listStoreProducts({ limit: 100 });
-  const productRoutes: MetadataRoute.Sitemap = products
-    .filter((p) => p.slug && !p.id.startsWith("demo-"))
-    .map((p) => ({
-      url: `${baseUrl}/loja/produtos/${p.slug}`,
-      lastModified: p.updated_at ? new Date(p.updated_at) : now,
-      changeFrequency: "weekly",
-      priority: 0.75,
-    }));
+  // Só catálogo real: demo ou banco fora do ar não geram URL de produto.
+  const products: Array<{ id: string; slug: string; updated_at: string | null }> = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { products: batch, total, source } = await listStoreProducts({ limit: PAGE, offset: page * PAGE });
+    if (source !== "live") break;
+    products.push(...batch.map((p) => ({ id: p.id, slug: p.slug, updated_at: p.updated_at })));
+    if (batch.length < PAGE || products.length >= total) break;
+  }
 
-  return [...staticRoutes, ...productRoutes];
+  return buildStoreSitemap(base, {
+    products,
+    categorySlugs: settings.categories_nav.map((c) => c.slug),
+  });
 }

@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import { headers } from "next/headers";
+import { consentSnapshot, requestConsent } from "@/lib/analytics/consent";
 import { getStoreSettings } from "@/lib/store/repository";
+import { storeBaseMetadata } from "@/lib/store/seo-metadata";
 import { CartProvider } from "@/lib/store/cart-context";
 import { WishlistProvider } from "@/lib/store/wishlist-context";
 import { PaymentTermsProvider } from "@/lib/store/pricing-context";
@@ -11,6 +14,8 @@ import { CartToast } from "@/components/store/CartToast";
 import { WishlistDrawer } from "@/components/store/WishlistDrawer";
 import { StoreSupportBot } from "@/components/store/StoreSupportBot";
 import { StoreShell } from "@/components/store/StoreShell";
+import { CookieConsent } from "@/components/store/CookieConsent";
+import { AttributionCapture } from "@/components/store/FunnelTracking";
 import "./store.css";
 
 export const viewport: Viewport = {
@@ -21,22 +26,29 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
-export const metadata: Metadata = {
-  title: "SMKON — Loja Oficial | Tecnologia, Infoprodutos & Engenharia",
-  description:
-    "Tecnologia, periféricos testados, achados da Shopee, infoprodutos digitais e soluções sob medida pela SMKON.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getStoreSettings();
+  return storeBaseMetadata(settings.store_name);
+}
 
 export default async function LojaLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const settings = await getStoreSettings();
+  const [settings, requestHeaders] = await Promise.all([getStoreSettings(), headers()]);
+  // Banner de cookies já no HTML para quem não escolheu (L6: deixava de ser o LCP tardio da home).
+  const consent = consentSnapshot(
+    requestConsent({
+      cookieHeader: requestHeaders.get("cookie"),
+      secGpc: requestHeaders.get("sec-gpc"),
+      now: new Date(),
+    }),
+  );
 
   return (
     <PaymentTermsProvider terms={settings.payment_terms}>
-      <CartProvider>
+      <CartProvider freeShippingMinCents={settings.free_shipping_min_cents}>
         <WishlistProvider>
           <Suspense fallback={<div style={{ minHeight: "100vh", background: "#f5f5f7" }} />}>
             <StoreShell
@@ -48,6 +60,8 @@ export default async function LojaLayout({
                   <CartToast />
                   <WishlistDrawer />
                   <StoreSupportBot storeName={settings.store_name} />
+                  <AttributionCapture />
+                  <CookieConsent serverSnapshot={consent} />
                 </>
               }
               footer={<StoreFooter settings={settings} />}
