@@ -12,6 +12,7 @@ import {
   type FreeShippingProgress,
 } from "@/lib/commerce/cart";
 import type { ProductVariant } from "@/lib/commerce/variants";
+import { trackFunnelEvent } from "@/lib/analytics/browser";
 import type { CartItem, ShippingOption, StoreCouponInfo, StoreProduct } from "./types";
 
 export { cartLineKey };
@@ -312,6 +313,9 @@ export function CartProvider({
       if (!line.ok) return false;
 
       setItems((prev) => mergeCartLine(prev, line.item));
+      trackFunnelEvent("add_to_cart", [
+        { product_id: line.item.productId, variant_id: line.item.variantId ?? null, quantity: line.item.quantity },
+      ]);
 
       if (options?.openDrawer) {
         setIsCartOpen(true);

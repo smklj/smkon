@@ -1,6 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { CookiePreferencesLink } from "./CookieConsent";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
 import { IconArrowUpRight, IconLock, IconPackage, IconShield, IconZap } from "./StoreIcons";
@@ -116,6 +117,7 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
         <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
           <Link href="/loja/termos">Termos de Uso</Link>
           <Link href="/loja/privacidade">Privacidade (LGPD)</Link>
+          <CookiePreferencesLink />
           <Link href="/loja/trocas">Trocas e Devoluções</Link>
           <Link
             href="/painel"

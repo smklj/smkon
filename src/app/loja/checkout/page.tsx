@@ -28,6 +28,7 @@ import { CheckoutStepper } from "@/components/store/CheckoutStepper";
 import { CheckoutField } from "@/components/store/CheckoutField";
 import { CouponBox } from "@/components/store/CouponBox";
 import { CartTotalsList } from "@/components/store/CartParts";
+import { orderAttributionPayload, trackFunnelEvent } from "@/lib/analytics/browser";
 
 const LAST_CEP_STORAGE_KEY = "smkon_last_cep";
 
@@ -126,6 +127,17 @@ export default function LojaCheckoutPage() {
   useEffect(() => {
     if (cartReady) refreshCart();
   }, [cartReady, refreshCart]);
+
+  // begin_checkout uma vez por abertura da página, com a sacola que chegou (L5).
+  const beganCheckoutRef = useRef(false);
+  useEffect(() => {
+    if (!cartReady || beganCheckoutRef.current || itemsRef.current.length === 0) return;
+    beganCheckoutRef.current = true;
+    trackFunnelEvent(
+      "begin_checkout",
+      itemsRef.current.map((i) => ({ product_id: i.productId, variant_id: i.variantId ?? null, quantity: i.quantity })),
+    );
+  }, [cartReady]);
 
   // O que este ambiente consegue cobrar de verdade.
   useEffect(() => {
@@ -321,6 +333,8 @@ export default function LojaCheckoutPage() {
           // Cupom abaixo do mínimo fica guardado na sacola, mas não vai ao pedido (L3).
           couponCode: couponMissingCents === 0 ? coupon?.code : undefined,
           paymentMethod,
+          // UTMs da visita até o pedido (sem medição permitida, vai só o "não").
+          attribution: orderAttributionPayload(),
         }),
       });
       const data = await res.json().catch(() => ({}));

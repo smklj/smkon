@@ -11,6 +11,8 @@ import { CartToast } from "@/components/store/CartToast";
 import { WishlistDrawer } from "@/components/store/WishlistDrawer";
 import { StoreSupportBot } from "@/components/store/StoreSupportBot";
 import { StoreShell } from "@/components/store/StoreShell";
+import { CookieConsent } from "@/components/store/CookieConsent";
+import { AttributionCapture } from "@/components/store/FunnelTracking";
 import "./store.css";
 
 export const viewport: Viewport = {
@@ -48,6 +50,8 @@ export default async function LojaLayout({
                   <CartToast />
                   <WishlistDrawer />
                   <StoreSupportBot storeName={settings.store_name} />
+                  <AttributionCapture />
+                  <CookieConsent />
                 </>
               }
               footer={<StoreFooter settings={settings} />}

@@ -45,8 +45,13 @@ export function effectiveExpiry(delivery: Pick<DeliveryRecord, "created_at" | "e
   return deliveryExpiresAt(base);
 }
 
-/** Pedido cancelado/reembolsado no painel (muda só `status`) também encerra a entrega. */
+/**
+ * Pedido cancelado/reembolsado no painel (muda só `status`) também encerra a entrega.
+ * Exceção: a RPC grava `status = 'cancelled'` quando o pagamento é recusado; o cliente ainda pode
+ * pagar o mesmo pedido (outro cartão no Checkout Pro), então recusa não é encerramento (revisão L5).
+ */
 export function isOrderClosed(order: DeliveryOrderState): boolean {
+  if (order.status === "cancelled" && order.payment_status === "rejected") return false;
   return (
     order.status === "cancelled" ||
     order.status === "refunded" ||
