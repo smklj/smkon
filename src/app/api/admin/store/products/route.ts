@@ -4,6 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { findWorkspace } from "@/lib/tenancy/service";
+import {
+  derivedProductFields,
+  firstError,
+  parseProductCreate,
+  parseProductPatch,
+  productSlug,
+} from "@/lib/admin/product-input";
 
 async function authContext() {
   const supabase = await createClient();
@@ -14,7 +21,7 @@ async function authContext() {
   const isAdmin = workspace.role === "owner" || workspace.role === "admin";
   if (!isAdmin) return { response: jsonError(403, "forbidden", "Acesso restrito a administradores.") } as const;
 
-  return { supabase, workspace } as const;
+  return { supabase, workspace, userId: user.id } as const;
 }
 
 export async function GET() {
@@ -38,86 +45,51 @@ export async function GET() {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function revalidateStore() {
+  revalidatePath("/", "page");
+  revalidatePath("/loja", "layout");
+  revalidatePath("/loja/produtos", "page");
+}
+
+/**
+ * Cadastro. Escreve com service role porque as colunas da loja não têm grant para a sessão;
+ * por isso cada campo passa pela allowlist de src/lib/admin/product-input.ts. Score e
+ * "motivos" não são escritos aqui: só o banco calcula a partir de evidência verificada (S9).
+ */
 export async function POST(request: Request) {
   try {
     const ctx = await authContext();
     if ("response" in ctx) return ctx.response;
 
-    const body = await request.json();
-    const {
-      name,
-      price_cents,
-      compare_at_price_cents,
-      category,
-      subcategory,
-      fulfillment_mode,
-      sku,
-      stock_quantity,
-      track_inventory,
-      is_published_in_store,
-      is_featured,
-      is_bestseller,
-      image_urls,
-      affiliate_url,
-      description,
-      short_description,
-      digital_delivery_type,
-      digital_benefits,
-      digital_instructions,
-      weight_grams,
-      height_cm,
-      width_cm,
-      length_cm,
-    } = body;
+    const body: unknown = await request.json().catch(() => null);
+    const parsed = parseProductCreate(body);
+    if (!parsed.ok) {
+      return Response.json({ error: firstError(parsed.errors), code: "invalid_input", fieldErrors: parsed.errors }, { status: 400 });
+    }
+    const { fulfillment_mode, ...fields } = parsed.value;
 
-    if (!name || typeof price_cents !== "number") {
-      return jsonError(400, "invalid_input", "Nome e preço em centavos são obrigatórios.");
+    const serviceClient = createServiceClient();
+    if (!serviceClient) {
+      return jsonError(503, "service_unavailable", "Servidor sem SUPABASE_SERVICE_ROLE_KEY: cadastro de produto indisponível.");
     }
 
-    const cleanSlug = name
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 80) + `-${Math.floor(100 + Math.random() * 900)}`;
-
-    const serviceClient = createServiceClient() || ctx.supabase;
-
     const newProduct = {
+      ...fields,
+      ...derivedProductFields(fulfillment_mode),
+      fulfillment_mode,
       organization_id: ctx.workspace.organizationId,
-      name: String(name).trim(),
-      slug: cleanSlug,
-      sku: sku ? String(sku).trim() : null,
-      source: fulfillment_mode === "external_affiliate" ? "shopee" : "smkon_store",
-      type: fulfillment_mode === "internal_digital" ? "digital" : "physical",
-      revenue_domain: "ecommerce",
-      price_cents,
-      compare_at_price_cents: compare_at_price_cents || null,
+      // Com service role, auth.uid() é nulo e o gatilho products_guard não preenche a autoria.
+      created_by: ctx.userId,
+      slug: productSlug(parsed.value.name, crypto.randomUUID()),
       currency: "BRL",
-      category: category || "Geral",
-      subcategory: subcategory || null,
-      description: description || null,
-      short_description: short_description || null,
-      fulfillment_mode: fulfillment_mode || "internal_physical",
-      is_published_in_store: Boolean(is_published_in_store ?? true),
-      is_featured: Boolean(is_featured),
-      is_bestseller: Boolean(is_bestseller),
-      stock_quantity: Number(stock_quantity ?? 0),
-      track_inventory: Boolean(track_inventory ?? true),
-      image_urls: Array.isArray(image_urls) ? image_urls : [],
-      affiliate_url: affiliate_url || null,
-      digital_delivery_type: digital_delivery_type || null,
-      digital_benefits: Array.isArray(digital_benefits) ? digital_benefits : [],
-      digital_instructions: digital_instructions || null,
-      weight_grams: weight_grams ? Number(weight_grams) : null,
-      height_cm: height_cm ? Number(height_cm) : null,
-      width_cm: width_cm ? Number(width_cm) : null,
-      length_cm: length_cm ? Number(length_cm) : null,
+      category: fields.category ?? "Geral",
+      image_urls: fields.image_urls ?? [],
+      is_published_in_store: fields.is_published_in_store ?? false,
+      track_inventory: fulfillment_mode === "internal_physical" ? (fields.track_inventory ?? true) : false,
+      stock_quantity: fulfillment_mode === "internal_physical" ? (fields.stock_quantity ?? 0) : 0,
       status: "active",
-      score: 9.0, // Score base de aprovação do painel
-      score_reasons: ["Verificado pela curadoria oficial SMKON"],
-      updated_at: new Date().toISOString(),
     };
 
     const { data, error } = await serviceClient
@@ -129,35 +101,54 @@ export async function POST(request: Request) {
 
     if (error) throw error;
 
-    revalidatePath("/", "page");
-    revalidatePath("/loja", "layout");
-    revalidatePath("/loja/produtos", "page");
-
+    revalidateStore();
     return NextResponse.json({ product: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.post", err, "Falha ao cadastrar produto na loja.");
   }
 }
 
+/** Edição parcial: só campos da allowlist; organização, slug, domínio e score nunca mudam aqui. */
 export async function PATCH(request: Request) {
   try {
     const ctx = await authContext();
     if ("response" in ctx) return ctx.response;
 
-    const body = await request.json();
-    const { id, ...updates } = body;
+    const body: unknown = await request.json().catch(() => null);
+    const id = typeof body === "object" && body !== null ? (body as Record<string, unknown>).id : null;
+    if (typeof id !== "string" || !UUID_RE.test(id)) return jsonError(400, "missing_id", "ID do produto é obrigatório.");
 
-    if (!id) return jsonError(400, "missing_id", "ID do produto é obrigatório.");
+    const serviceClient = createServiceClient();
+    if (!serviceClient) {
+      return jsonError(503, "service_unavailable", "Servidor sem SUPABASE_SERVICE_ROLE_KEY: edição de produto indisponível.");
+    }
 
-    const serviceClient = createServiceClient() || ctx.supabase;
+    const current = await serviceClient
+      .from("products")
+      .select("id, price_cents, compare_at_price_cents, variant_option_names" as string)
+      .eq("id", id)
+      .eq("organization_id", ctx.workspace.organizationId)
+      .maybeSingle();
+    if (current.error) throw current.error;
+    if (!current.data) return jsonError(404, "product_not_found", "Produto não encontrado.");
+    const row = current.data as unknown as {
+      price_cents: number | null;
+      compare_at_price_cents: number | null;
+      variant_option_names: string[] | null;
+    };
+
+    const parsed = parseProductPatch(body, row);
+    if (!parsed.ok) {
+      return Response.json({ error: firstError(parsed.errors), code: "invalid_input", fieldErrors: parsed.errors }, { status: 400 });
+    }
+    if ("stock_quantity" in parsed.value && (row.variant_option_names?.length ?? 0) > 0) {
+      return jsonError(422, "stock_by_variant", "Este produto tem variações: o estoque é ajustado em cada variação.");
+    }
 
     const { data, error } = await serviceClient
       .from("products")
-      .update({
-        ...updates,
-        updated_at: new Date().toISOString(),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .update(parsed.value as any)
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .select()
@@ -165,10 +156,7 @@ export async function PATCH(request: Request) {
 
     if (error) throw error;
 
-    revalidatePath("/", "page");
-    revalidatePath("/loja", "layout");
-    revalidatePath("/loja/produtos", "page");
-
+    revalidateStore();
     return NextResponse.json({ product: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.patch", err, "Falha ao atualizar produto.");
