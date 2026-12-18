@@ -7,7 +7,7 @@ export function getDefaultStoreSettings(organizationId: string = "default"): Sto
     organization_id: organizationId,
     store_name: "SMKON Loja Oficial",
     store_tagline: "Achados inteligentes. Escolhas melhores.",
-    logo_url: "/brand/smkon-logo-horizontal-white.svg",
+    logo_url: "/brand/smkon-logo-horizontal-gold.svg",
     hero_banners: [
       {
         id: "banner-hero-1",
@@ -52,8 +52,8 @@ export function getDefaultStoreSettings(organizationId: string = "default"): Sto
       { id: "cat-4", name: "Infoprodutos & E-books", slug: "infoprodutos", icon: "digital", badge: "Imediato", description: "Sistemas, planilhas e guias" },
       { id: "cat-5", name: "Utilidades & Casa", slug: "utilidades", icon: "gadgets", description: "Praticidade para o dia a dia" },
     ],
-    primary_color: "#2563FF",
-    accent_color: "#00F0FF",
+    primary_color: "#D4AF37",
+    accent_color: "#F3D37A",
     support_email: "suporte@smkon.com.br",
     // Sem número real configurado, o link de WhatsApp não aparece (L0 P0-8).
     support_whatsapp: null,
