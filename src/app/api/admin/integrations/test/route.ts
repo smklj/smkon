@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
-import { findWorkspace } from "@/lib/tenancy/service";
+import { requirePanelPermission } from "@/lib/admin/access";
 import { log } from "@/lib/observability/log";
 import { checkStoreRateLimit } from "@/lib/security/store-security";
 import { integrationCenter } from "@/lib/integrations/center";
@@ -16,20 +15,16 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/admin/integrations/test  { id: ConnectionTestId }
  *
- * "Testar conexão" da Central de Integrações. Só owner/admin, no máximo 10 testes por minuto por
+ * "Testar conexão" da Central de Integrações. Só com a permissão integrations.manage (dono, administrador), no máximo 10 testes por minuto por
  * pessoa. O teste só roda se o catálogo disser que a integração tem credencial para testar.
  * Nada do provedor (corpo, cabeçalho) nem da credencial volta na resposta ou vai para o log.
  */
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user }, error } = await supabase.auth.getUser();
-    if (error || !user) return jsonError(401, "not_authenticated", "Não autenticado.");
-    const workspace = await findWorkspace(supabase, user.id);
-    if (!workspace) return jsonError(409, "no_workspace", "Workspace ainda não criado.");
-    if (workspace.role !== "owner" && workspace.role !== "admin") {
-      return jsonError(403, "forbidden", "Só owner ou admin testa integrações.");
-    }
+    // A2: permissão integrations.manage (dono, administrador).
+    const ctx = await requirePanelPermission("integrations.manage");
+    if ("response" in ctx) return ctx.response;
+    const { supabase, user, workspace } = ctx;
 
     const limit = checkStoreRateLimit(`admin-integration-test:${user.id}`, 10, 60_000);
     if (!limit.allowed) {

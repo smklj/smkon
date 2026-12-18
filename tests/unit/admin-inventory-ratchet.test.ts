@@ -116,16 +116,20 @@ for (const item of RATCHET) {
   });
 }
 
-test("toda rota de src/app/api/admin exige sessão e papel owner/admin", () => {
+test("toda rota de src/app/api/admin exige sessão e permissão por ação (A2)", () => {
   const routes = sources.filter(({ file }) => file.startsWith("src/app/api/admin/") && file.endsWith("/route.ts"));
   assert.ok(routes.length > 0, "nenhuma rota de admin encontrada");
   for (const { file, text } of routes) {
-    assert.match(text, /auth\.getUser\(\)/, `${file}: não lê o usuário da sessão`);
-    assert.match(text, /role (===|!==) "owner"/, `${file}: não confere o papel owner`);
-    assert.match(text, /role (===|!==) "admin"/, `${file}: não confere o papel admin`);
-    assert.match(text, /jsonError\(401/, `${file}: não responde 401 sem sessão`);
-    assert.match(text, /jsonError\(403/, `${file}: não responde 403 sem papel`);
+    assert.match(text, /requirePanelPermission\(/, `${file}: não passa pela porta de permissão`);
+    // Papel direto na rota é o padrão antigo: a decisão fica na matriz (src/lib/admin/permissions.ts).
+    assert.doesNotMatch(text, /role (===|!==) "/, `${file}: confere papel direto em vez de permissão`);
   }
+  const gate = sources.find(({ file }) => file === "src/lib/admin/access.ts");
+  assert.ok(gate, "src/lib/admin/access.ts não encontrado");
+  assert.match(gate.text, /auth\.getUser\(\)/, "porta não lê o usuário da sessão");
+  assert.match(gate.text, /jsonError\(401/, "porta não responde 401 sem sessão");
+  assert.match(gate.text, /jsonError\(403/, "porta não responde 403 sem permissão");
+  assert.match(gate.text, /canAny\(workspace\.role/, "porta não consulta a matriz de permissões");
 });
 
 test("toda escrita com service role em src/app/api/admin filtra pelo workspace da sessão", () => {

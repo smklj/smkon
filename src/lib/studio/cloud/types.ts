@@ -30,7 +30,8 @@ export type CloudResult<T extends object = object> = ({ ok: true } & T) | CloudF
 export type CloudSession = {
   organizationId: string;
   userId: string;
-  role: "owner" | "admin" | "analyst" | "viewer";
+  /** Papéis do workspace (Painel A2 acrescentou support/finance, que não editam na nuvem). */
+  role: "owner" | "admin" | "analyst" | "support" | "finance" | "viewer";
 };
 
 export type CloudProjectMeta = {

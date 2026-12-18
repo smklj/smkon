@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 /** Papéis que podem ser convidados. "owner" nunca é convidável (transferência é outro fluxo). */
-export const INVITABLE_ROLES = ["admin", "analyst", "viewer"] as const;
+export const INVITABLE_ROLES = ["admin", "analyst", "support", "finance", "viewer"] as const;
 export type InvitableRole = (typeof INVITABLE_ROLES)[number];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

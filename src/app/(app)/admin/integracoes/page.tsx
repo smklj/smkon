@@ -7,6 +7,7 @@ import { loadWorkspaceIntegrations } from "@/lib/admin/integrations-workspace";
 import { integrationCenter } from "@/lib/integrations/center";
 import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/service";
+import { can } from "@/lib/admin/permissions";
 
 export const metadata: Metadata = {
   title: "Central de Integrações",
@@ -20,7 +21,8 @@ export default async function IntegrationCenterPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/admin/integracoes");
   const workspace = await findWorkspace(supabase, user.id);
-  const isAdmin = workspace?.role === "owner" || workspace?.role === "admin";
+  // A2: permissão integrations.manage (dono, administrador).
+  const isAdmin = workspace ? can(workspace.role, "integrations.manage") : false;
 
   const header = (
     <PageHeader
@@ -42,7 +44,7 @@ export default async function IntegrationCenterPage() {
         <section className="panel">
           <div className="empty">
             <p className="empty-title">Acesso restrito</p>
-            <p>Só owner ou admin do workspace vê e testa integrações. Peça acesso a quem administra o workspace.</p>
+            <p>Só o dono ou um administrador do workspace vê e testa integrações. Peça acesso a quem administra o workspace.</p>
             <Link className="button button-secondary empty-action" href="/painel">
               Ir para o Painel
             </Link>

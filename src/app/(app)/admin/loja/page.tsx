@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/service";
 import { getStoreSettings } from "@/lib/store/repository";
 import { STATE_LABEL, STATE_TONE, storeProviderStatus } from "@/lib/integrations/center";
+import { can, canAny, STORE_ADMIN_PERMISSIONS } from "@/lib/admin/permissions";
 import { StoreAdminClient } from "./StoreAdminClient";
 
 export const metadata: Metadata = {
@@ -27,10 +28,23 @@ export default async function AdminLojaPage() {
     }
   }
 
+  // A2: a página só abre para quem tem alguma permissão da loja; cada aba e cada rota conferem a sua.
+  if (!canAny(userRole, STORE_ADMIN_PERMISSIONS)) {
+    return (
+      <div className="page">
+        <PageHeader eyebrow="09 · Loja Virtual & Comercial" title="Gestão da Loja Virtual" />
+        <p className="feedback-error" role="alert">
+          Seu papel não tem acesso à Gestão da Loja. Peça ao dono do workspace para ajustar seu papel em Administração.
+        </p>
+        <Link className="link" href="/painel">Voltar ao painel</Link>
+      </div>
+    );
+  }
+
   const initialSettings = await getStoreSettings(workspaceId);
-  // Só owner/admin recebe o status (nomes de variáveis); nunca valores.
+  // Só quem gerencia integrações recebe o status (nomes de variáveis); nunca valores.
   const providerStatus =
-    userRole === "owner" || userRole === "admin"
+    can(userRole, "integrations.manage")
       ? storeProviderStatus(process.env).map((item) => ({
           id: item.id,
           title: item.title,

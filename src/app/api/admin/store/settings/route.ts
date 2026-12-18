@@ -1,20 +1,13 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { jsonError, toErrorResponse } from "@/lib/http/errors";
-import { findWorkspace } from "@/lib/tenancy/service";
+import { toErrorResponse } from "@/lib/http/errors";
+import { requirePanelPermission } from "@/lib/admin/access";
+import { createServiceClientAs } from "@/lib/admin/service-actor";
 import { getStoreSettings, saveStoreSettings } from "@/lib/store/repository";
 
+/** Configurações da loja: permissão `store.settings.write` (dono, administrador). */
 async function authContext() {
-  const supabase = await createClient();
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) return { response: jsonError(401, "not_authenticated", "Não autenticado.") } as const;
-  const workspace = await findWorkspace(supabase, user.id);
-  if (!workspace) return { response: jsonError(409, "no_workspace", "Workspace ainda não criado.") } as const;
-  const isAdmin = workspace.role === "owner" || workspace.role === "admin";
-  if (!isAdmin) return { response: jsonError(403, "forbidden", "Acesso restrito a administradores.") } as const;
-
-  return { supabase, workspace } as const;
+  return requirePanelPermission("store.settings.write");
 }
 
 export async function GET() {
@@ -35,7 +28,8 @@ export async function PUT(request: Request) {
     if ("response" in ctx) return ctx.response;
 
     const body = await request.json();
-    const updated = await saveStoreSettings(ctx.workspace.organizationId, body);
+    // Autor na trilha (A2): a escrita com service role leva o id da sessão.
+    const updated = await saveStoreSettings(ctx.workspace.organizationId, body, createServiceClientAs(ctx.user.id));
     revalidatePath("/", "page");
     revalidatePath("/loja", "layout");
     revalidatePath("/loja", "page");

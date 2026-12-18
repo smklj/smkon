@@ -53,15 +53,18 @@ export type AdminOrderSummary = {
   totalOrders: number;
   pendingPaymentOrders: number;
   approvedOrders: number;
-  /** Soma de `total_cents` só dos pedidos com pagamento aprovado pelo provedor. */
-  approvedRevenueCents: number;
+  /**
+   * Soma de `total_cents` só dos pedidos com pagamento aprovado pelo provedor.
+   * `null` quando o papel não tem `store.revenue.read` (o banco devolve nula; A2).
+   */
+  approvedRevenueCents: number | null;
   cancelledOrders: number;
   refundedOrders: number;
   awaitingDispatchOrders: number;
   /** Pedidos fechados que receberam pagamento depois e ainda precisam de estorno no provedor. */
   refundDueOrders: number;
-  /** Ticket médio dos pedidos aprovados (0 quando não há aprovado). */
-  approvedAverageTicketCents: number;
+  /** Ticket médio dos pedidos aprovados (0 quando não há aprovado; `null` sem permissão de receita). */
+  approvedAverageTicketCents: number | null;
 };
 
 function text(value: unknown): string | null {
@@ -121,7 +124,8 @@ export const EMPTY_ORDER_SUMMARY: AdminOrderSummary = {
 export function mapOrderSummary(row: Record<string, unknown> | null | undefined): AdminOrderSummary {
   if (!row) return { ...EMPTY_ORDER_SUMMARY };
   const approvedOrders = integer(row.approved_orders);
-  const approvedRevenueCents = integer(row.approved_revenue_cents);
+  const approvedRevenueCents =
+    row.approved_revenue_cents === null || row.approved_revenue_cents === undefined ? null : integer(row.approved_revenue_cents);
   return {
     totalOrders: integer(row.total_orders),
     pendingPaymentOrders: integer(row.pending_payment_orders),
@@ -131,6 +135,12 @@ export function mapOrderSummary(row: Record<string, unknown> | null | undefined)
     refundedOrders: integer(row.refunded_orders),
     awaitingDispatchOrders: integer(row.awaiting_dispatch_orders),
     refundDueOrders: integer(row.refund_due_orders),
-    approvedAverageTicketCents: approvedOrders > 0 ? Math.round(approvedRevenueCents / approvedOrders) : 0,
+    approvedAverageTicketCents:
+      approvedRevenueCents === null ? null : approvedOrders > 0 ? Math.round(approvedRevenueCents / approvedOrders) : 0,
   };
+}
+
+/** Pedido sem nome e e-mail do cliente, para papel sem `store.customers.read` (Financeiro; A2). */
+export function withoutCustomer(order: AdminStoreOrder): AdminStoreOrder {
+  return { ...order, customer_name: "", customer_email: "" };
 }
