@@ -70,7 +70,7 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         run: |
           npm ci
-          npm install --no-save --no-package-lock @playwright/test@1.56.1
+          npm install --no-save --no-package-lock @playwright/test@1.56.1 ws@8.23.1
           npx playwright install --with-deps chromium
 
       - name: Build
@@ -163,7 +163,7 @@ jobs:
 
       - name: Install pinned Playwright runner
         if: steps.config.outputs.ready == 'true'
-        run: npm install --no-save --no-package-lock @playwright/test@1.56.1 2>&1 | tee e2e-logs/2-playwright-install.log; exit ${PIPESTATUS[0]}
+        run: npm install --no-save --no-package-lock @playwright/test@1.56.1 ws@8.23.1 2>&1 | tee e2e-logs/2-playwright-install.log; exit ${PIPESTATUS[0]}
 
       - name: Install Chromium
         if: steps.config.outputs.ready == 'true'
