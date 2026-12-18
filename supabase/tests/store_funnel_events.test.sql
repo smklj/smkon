@@ -54,9 +54,8 @@ select tests.ok(
   '1b anon/authenticated não gravam; anon não lê'
 );
 select tests.ok(
-  not has_function_privilege('authenticated', 'public.store_funnel_events_purge(timestamptz)', 'execute')
-  and has_function_privilege('service_role', 'public.store_funnel_events_purge(timestamptz)', 'execute'),
-  '1c purga só pelo service_role'
+  to_regprocedure('public.store_funnel_events_purge(timestamptz)') is null,
+  '1c nenhuma rotina de purga é criada antes da validação da retenção'
 );
 select tests.ok(
   has_table_privilege('service_role', 'public.store_funnel_events', 'insert')
@@ -173,8 +172,7 @@ select tests.ok(
   '7c apagar pedido pago mantém a venda no funil (order_id nulo) e leva a atribuição junto'
 );
 
--- 8. Purga respeita a retenção mínima
-select tests.throws($$select public.store_funnel_events_purge(now() - interval '1 day')$$, 'store_funnel_purge_too_recent', '8a purga recente é recusada');
-select tests.ok(public.store_funnel_events_purge() = 0, '8b purga de 13 meses roda (nada tão antigo)');
+-- 8. Retenção permanece pendente de validação: a migration não agenda nem oferece purga automática.
+select tests.ok(to_regprocedure('public.store_funnel_events_purge(timestamptz)') is null, '8a sem rotina de purga automática');
 
 rollback;
