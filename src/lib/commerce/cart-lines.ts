@@ -105,6 +105,19 @@ export function mergeCartLine(items: CartItem[], line: CartItem): CartItem[] {
   });
 }
 
+/** Insere ou atualiza uma linha sem somar quantidades; usado na restauração idempotente da sacola. */
+export function upsertCartLine(items: CartItem[], line: CartItem): CartItem[] {
+  const key = cartLineKey(line);
+  const existing = items.find((item) => cartLineKey(item) === key);
+  if (!existing) return [...items, line];
+  const quantity = Math.max(existing.quantity, line.quantity);
+  return items.map((item) =>
+    cartLineKey(item) === key
+      ? { ...line, quantity: Math.max(1, Math.min(quantity, lineMaxQuantity(line))) }
+      : item,
+  );
+}
+
 /** Ajusta a quantidade de uma linha; zero ou menos remove a linha. */
 export function setCartLineQuantity(items: CartItem[], key: string, quantity: number): CartItem[] {
   if (quantity <= 0) return items.filter((i) => cartLineKey(i) !== key);

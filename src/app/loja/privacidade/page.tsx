@@ -32,7 +32,12 @@ export default function PrivacidadePage() {
           ].join("\n\n"),
         },
         {
-          heading: "4. Direitos do titular",
+          id: "lembrete-sacola",
+          heading: "4. Lembrete de sacola por e-mail",
+          body: "Este recurso permanece desativado até a conclusão da configuração técnica e da validação da base legal. Se e quando for habilitado, o lembrete dependerá de autorização explícita no checkout, com caixa desmarcada por padrão. O plano técnico prevê até dois e-mails, sem envio entre 22 h e 8 h, e link de saída em cada mensagem. O prazo de retenção dos dados da sacola e a base legal final serão publicados após validação pelo responsável pela loja.",
+        },
+        {
+          heading: "5. Direitos do titular",
           body: "Você pode pedir confirmação, acesso, correção, anonimização, portabilidade ou eliminação dos seus dados, e se opor à medição, pelos canais de atendimento informados no rodapé da loja.",
         },
       ]}
