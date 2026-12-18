@@ -20,7 +20,7 @@ import {
 } from "./StoreIcons";
 
 type VitrineTab = "todos" | "fisico" | "digital" | "shopee" | "ofertas" | "trilha";
-type SortMode = "relevance" | "price_asc" | "score";
+type SortMode = "relevance" | "price_asc" | "price_desc";
 
 function formatBRL(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", {
@@ -114,8 +114,8 @@ export function SmartDiscoveryShelf({
 
     if (sortMode === "price_asc") {
       list.sort((a, b) => a.price_cents - b.price_cents);
-    } else if (sortMode === "score") {
-      list.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    } else if (sortMode === "price_desc") {
+      list.sort((a, b) => b.price_cents - a.price_cents);
     }
     return list;
   }, [products, activeTab, sortMode, favorites, recentIds]);
@@ -123,7 +123,7 @@ export function SmartDiscoveryShelf({
   return (
     <>
       {/* Barra Horizontal Deslizante Inteligente */}
-      <section className="store-pill-toolbar" aria-label="Navegação inteligente da vitrine">
+      <section className="store-pill-toolbar" aria-label="Filtrar a vitrine">
         <div ref={containerRef} className="store-pill-tabs-wrap">
           <div ref={pillRef} className="store-pill-indicator" aria-hidden="true">
             <div ref={sheenRef} className="store-pill-indicator-sheen" />
@@ -139,7 +139,7 @@ export function SmartDiscoveryShelf({
               className={activeTab === "todos" ? "store-pill-tab active" : "store-pill-tab"}
             >
               <IconStar size={13} />
-              <span>Vitrine Completa</span>
+              <span>Tudo</span>
             </button>
             <button
               type="button"
@@ -150,7 +150,7 @@ export function SmartDiscoveryShelf({
               className={activeTab === "fisico" ? "store-pill-tab active" : "store-pill-tab"}
             >
               <IconBag size={13} />
-              <span>Hardware</span>
+              <span>Físicos</span>
             </button>
             <button
               type="button"
@@ -161,7 +161,7 @@ export function SmartDiscoveryShelf({
               className={activeTab === "digital" ? "store-pill-tab active" : "store-pill-tab"}
             >
               <IconCpu size={13} />
-              <span>Infoprodutos</span>
+              <span>Digitais</span>
             </button>
             <button
               type="button"
@@ -183,7 +183,7 @@ export function SmartDiscoveryShelf({
               className={activeTab === "ofertas" ? "store-pill-tab active" : "store-pill-tab"}
             >
               <IconZap size={13} />
-              <span>Maiores Descontos</span>
+              <span>Com desconto</span>
             </button>
             <button
               type="button"
@@ -194,7 +194,7 @@ export function SmartDiscoveryShelf({
               className={activeTab === "trilha" ? "store-pill-tab active" : "store-pill-tab"}
             >
               <IconHeart size={13} filled={favorites.length > 0} />
-              <span>Sua Trilha{trilhaCount > 0 ? ` (${trilhaCount})` : ""}</span>
+              <span>Favoritos e vistos{trilhaCount > 0 ? ` (${trilhaCount})` : ""}</span>
             </button>
           </div>
         </div>
@@ -216,9 +216,9 @@ export function SmartDiscoveryShelf({
               cursor: "pointer",
             }}
           >
-            <option value="relevance">Relevância SMKON</option>
-            <option value="price_asc">Menor preço primeiro</option>
-            <option value="score">Maior avaliação</option>
+            <option value="relevance">Ordem da loja</option>
+            <option value="price_asc">Menor preço</option>
+            <option value="price_desc">Maior preço</option>
           </select>
         </div>
       </section>
@@ -267,19 +267,19 @@ export function SmartDiscoveryShelf({
         <section ref={gridRef} className="store-section">
           <div className="store-section-header">
             <div>
-              <span className="store-section-kicker">Filtro instantâneo · {filteredProducts.length} itens</span>
+              <span className="store-section-kicker">{filteredProducts.length} {filteredProducts.length === 1 ? "produto" : "produtos"}</span>
               <h2 className="store-section-title">
                 {activeTab === "fisico"
-                  ? "Hardware, Setup & Periféricos"
+                  ? "Produtos físicos"
                   : activeTab === "digital"
-                  ? "Infoprodutos & Sistemas PDV"
+                  ? "Produtos digitais"
                   : activeTab === "shopee"
-                  ? "Achados Verificados Shopee"
+                  ? "Achados da Shopee"
                   : activeTab === "ofertas"
-                  ? "Maiores Descontos Agora"
+                  ? "Com desconto"
                   : activeTab === "trilha"
-                  ? "Seus Favoritos e Vistos Recentemente"
-                  : "Vitrine Ordenada"}
+                  ? "Favoritos e vistos recentemente"
+                  : "Todos os produtos"}
               </h2>
             </div>
             <button
@@ -291,7 +291,7 @@ export function SmartDiscoveryShelf({
               className="store-btn store-btn-secondary"
               style={{ padding: "6px 12px", fontSize: "12px" }}
             >
-              Voltar para Vitrine Completa
+              Mostrar tudo
             </button>
           </div>
 
