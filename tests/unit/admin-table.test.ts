@@ -35,6 +35,7 @@ import {
   isMissingFunction,
   lastPageIfBeyond,
   mapOrderSearch,
+  isRefundDue,
   orderSearchArgs,
   orderSearchErrorMessage,
 } from "../../src/lib/admin/store-orders.ts";
@@ -246,12 +247,16 @@ test("pedidos: estado da URL vira argumentos exatos de store_admin_search_orders
 test("pedidos: mapeia o jsonb do banco e sobrevive a resposta torta", () => {
   const mapped = mapOrderSearch({
     total: "163",
-    rows: [{ id: "o1", order_code: "SMK-A3PED001", status: "paid", payment_status: "approved", total_cents: 5000, currency: "BRL", customer_name: null, customer_email: null, created_at: "2026-12-01T12:00:00Z" }, null, 7],
+    rows: [{ id: "o1", order_code: "SMK-A3PED001", status: "cancelled", payment_status: "approved", refund_due_at: "2026-12-01T12:00:00Z", total_cents: 5000, currency: "BRL", customer_name: null, customer_email: null, created_at: "2026-12-01T12:00:00Z" }, null, 7],
   });
   assert.equal(mapped.total, 163);
   assert.equal(mapped.orders.length, 1);
   assert.equal(mapped.orders[0].customer_name, "", "Financeiro: nome nulo vira vazio, não 'null'");
-  assert.equal(mapped.orders[0].status, "paid");
+  assert.equal(mapped.orders[0].status, "cancelled");
+  assert.equal(mapped.orders[0].refund_due_at, "2026-12-01T12:00:00Z");
+  assert.ok(isRefundDue(mapped.orders[0]), "pagamento aprovado depois do fechamento exige estorno");
+  assert.ok(!isRefundDue({ refund_due_at: null, payment_status: "approved" }), "sem marcador de estorno não gera alerta");
+  assert.ok(!isRefundDue({ refund_due_at: "2026-12-01T12:00:00Z", payment_status: "refunded" }), "estorno confirmado encerra alerta");
   assert.deepEqual(mapOrderSearch(null), { orders: [], total: 0 });
   assert.deepEqual(mapOrderSearch([1, 2]), { orders: [], total: 0 });
 });
