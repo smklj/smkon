@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { buildCartLine, cartLineKey, mergeCartLine, parseStoredCart, setCartLineQuantity } from "@/lib/commerce/cart-lines";
+import { buildCartLine, cartLineKey, mergeCartLine, parseStoredCart, setCartLineQuantity, upsertCartLine } from "@/lib/commerce/cart-lines";
 import {
   cartTotals,
   freeShippingProgress,
@@ -44,6 +44,8 @@ type CartContextType = {
   removeItem: (lineKey: string) => void;
   updateQuantity: (lineKey: string, quantity: number) => void;
   clearCart: () => void;
+  /** Mescla linhas restauradas sem somar novamente quando o link é aberto mais de uma vez. */
+  mergeLines: (lines: CartItem[]) => void;
   coupon: StoreCouponInfo | null;
   setCoupon: (coupon: StoreCouponInfo | null) => void;
   /** Motivo do último cupom retirado automaticamente (expirou, limite de uso...). */
@@ -348,6 +350,10 @@ export function CartProvider({
     setCheck({ status: "idle", changes: [] });
   }, []);
 
+  const mergeLines = useCallback((lines: CartItem[]) => {
+    setItems((prev) => lines.reduce((current, line) => upsertCartLine(current, line), prev));
+  }, []);
+
   const openCart = useCallback(() => {
     setLastAdded(null);
     setIsCartOpen(true);
@@ -370,6 +376,7 @@ export function CartProvider({
         removeItem,
         updateQuantity,
         clearCart,
+        mergeLines,
         coupon,
         setCoupon,
         couponNotice,
