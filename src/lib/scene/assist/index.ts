@@ -9,9 +9,13 @@
  * O resultado é uma proposta com o diff (diff.ts). Só a pessoa aplica, e aplicar só
  * muda o rascunho: publicar continua exigindo aprovação da versão exata (content_hash).
  *
+ * Ações: adaptar formato, atualizar dados do produto, área segura (F5) e cortes
+ * automáticos do vídeo (Fábrica R4: silêncios, respiros, retakes e mudança de cena).
+ *
  * O Planner é uma interface: um modelo de IA pode ser ligado depois como mais uma
  * ação, passando pelo mesmo Executor e Verifier. Hoje não há nenhum ligado.
  */
+import { planAutoCuts, type AutoCutsAnalysis, type CutRange, type SceneSplit } from "../../factory/cuts.ts";
 import { refreshBindings, type BindingData, type LatestEvidence } from "../bindings.ts";
 import { BRAND_ELEMENTS } from "../elements.ts";
 import { round1, sceneFormatOf, SCENE_FORMATS, type Box, type SceneFormat } from "../geometry.ts";
@@ -25,14 +29,19 @@ import { hasErrors, verifyScene, type SceneCheck } from "./verify.ts";
 export { diffScenes, type SceneChange } from "./diff.ts";
 export { hasErrors, PRICE_EVIDENCE_MAX_AGE_DAYS, verifyScene, type SceneCheck } from "./verify.ts";
 
-export type AssistActionId = "reformat" | "refresh-product" | "safe-area";
+export type AssistActionId = "reformat" | "refresh-product" | "safe-area" | "auto-cuts";
 
 /** Entrada de cada ação (o que o editor já sabe ou mede). */
 export type AssistInput =
   | { action: "reformat"; format: SceneFormat }
   | { action: "refresh-product"; data: BindingData; latest: LatestEvidence }
   /** Caixas medidas no SVG desenhado, por `${pageId}/${layerId}` (texto e marca não têm largura no documento). */
-  | { action: "safe-area"; boxes: Record<string, Box> };
+  | { action: "safe-area"; boxes: Record<string, Box> }
+  /** Fábrica R4: medições do vídeo montado (energia do áudio e quadros amostrados), feitas no navegador. */
+  | { action: "auto-cuts"; analysis: AutoCutsAnalysis };
+
+/** Trechos da proposta de cortes (R4), para a lista de revisão e para ouvir cada um. */
+export type AssistSegments = { cuts: CutRange[]; splits: SceneSplit[]; removedSeconds: number };
 
 export type AssistContext = {
   allowBrand: boolean;
@@ -46,6 +55,7 @@ export type AssistPlan = {
   doc?: SceneDocument;
   /** Observações do plano (o que ficou de fora e por quê). */
   notes: string[];
+  segments?: AssistSegments;
 };
 
 export type AssistProposal = {
@@ -59,6 +69,8 @@ export type AssistProposal = {
   notes: string[];
   /** true = há mudança e nenhuma checagem com erro: o botão Aplicar fica liberado. */
   applicable: boolean;
+  /** Só na proposta de cortes (R4). */
+  segments?: AssistSegments;
 };
 
 export const ASSIST_ACTIONS: Record<AssistActionId, { title: string; description: string }> = {
@@ -73,6 +85,10 @@ export const ASSIST_ACTIONS: Record<AssistActionId, { title: string; description
   "safe-area": {
     title: "Trazer para a área segura",
     description: "Move textos e selos que encostam na borda ou ficam sob a interface do app para dentro da área segura.",
+  },
+  "auto-cuts": {
+    title: "Cortes automáticos",
+    description: "Tira silêncios, respiros longos e retakes e divide os clipes nas mudanças de cena; legenda e textos acompanham o tempo novo.",
   },
 };
 
@@ -179,6 +195,11 @@ export function planAdjustment(doc: SceneDocument, input: AssistInput): AssistPl
     }
     case "safe-area":
       return planSafeArea(doc, input.boxes);
+    case "auto-cuts": {
+      const plan = planAutoCuts(doc, input.analysis);
+      if (!plan.doc) return { operations: [], notes: plan.notes };
+      return { doc: plan.doc, notes: plan.notes, segments: { cuts: plan.cuts, splits: plan.splits, removedSeconds: plan.removedSeconds } };
+    }
   }
 }
 
@@ -226,5 +247,6 @@ export function proposeAdjustment(doc: SceneDocument, input: AssistInput, contex
     checks,
     notes: changes.length === 0 && plan.notes.length === 0 ? ["Nada a ajustar nesta peça."] : plan.notes,
     applicable: changes.length > 0 && !hasErrors(checks),
+    ...(plan.segments && changes.length > 0 ? { segments: plan.segments } : {}),
   };
 }
