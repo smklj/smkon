@@ -4,10 +4,9 @@
  * Categorias:
  * - Necessários: sacola, favoritos, acesso ao pedido e a própria escolha. Sempre ativos (execução do
  *   contrato, art. 7º, V).
- * - Medição da loja: funil próprio (`view_item` → `purchase`) e UTMs da visita, pseudônimos, sem
- *   terceiros, guardados 13 meses. Base: legítimo interesse (art. 7º, IX e art. 10), com oposição
- *   a qualquer momento (art. 18, §2º). Fica ativa até o visitante recusar; o sinal Global Privacy
- *   Control (GPC) conta como recusa enquanto não houver escolha explícita.
+ * - Medição da loja: funil próprio (`view_item` → `purchase`) e UTMs da visita, somente após
+ *   consentimento prévio e explícito. Sem escolha, não há coleta, armazenamento de sessão/UTM nem envio.
+ *   O prazo de retenção está pendente de validação; 13 meses é apenas uma proposta, não uma regra aprovada.
  * - Marketing de terceiros (pixels de anúncio, analytics de terceiros): só com consentimento
  *   explícito (art. 7º, I). Desligado por padrão; nada de terceiros carrega antes do "sim".
  *
@@ -86,10 +85,10 @@ export function consentFromChoice(
   };
 }
 
-/** O que vale agora. Sem escolha: medição própria ativa (salvo GPC), terceiros desligados. */
+/** O que vale agora. Sem escolha: medição e marketing desligados (opt-in obrigatório). */
 export function effectiveConsent(state: ConsentState | null, signals: { gpc: boolean }): EffectiveConsent {
   if (state) return { decided: true, measurement: state.measurement, marketing: state.marketing };
-  return { decided: false, measurement: !signals.gpc, marketing: false };
+  return { decided: false, measurement: false, marketing: false };
 }
 
 /** Lê um cookie pelo nome de um cabeçalho `Cookie` (navegador: `document.cookie`). */
