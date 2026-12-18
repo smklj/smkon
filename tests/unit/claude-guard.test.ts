@@ -19,9 +19,9 @@ test("guard: push de branch de trabalho segue liberado", () => {
   assert.equal(bash("git push --force-with-lease origin feature/x"), null);
 });
 
-test("guard: merge de PR é negado", () => {
-  assert.equal(bash("gh pr merge 128 --squash")?.decision, "deny");
-  assert.equal(bash("gh api -X PUT repos/smklj/smkon/pulls/128/merge")?.decision, "deny");
+test("guard: merge de PR pede autorização do owner", () => {
+  assert.equal(bash("gh pr merge 128 --squash")?.decision, "ask");
+  assert.equal(bash("gh api -X PUT repos/smklj/smkon/pulls/128/merge")?.decision, "ask");
   assert.equal(bash("gh api repos/smklj/smkon/pulls/128"), null);
 });
 
@@ -59,7 +59,7 @@ test("guard: outras ferramentas não são afetadas", () => {
 
 test("guard: executado como hook devolve a decisão no formato do Claude Code", () => {
   const run = spawnSync(process.execPath, [".claude/hooks/guard.mjs"], {
-    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "gh pr merge 1" } }),
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "git push origin main" } }),
     encoding: "utf8",
   });
   assert.equal(run.status, 0);
