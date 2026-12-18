@@ -8,6 +8,7 @@ import { clientIp, consumeLoginRateLimit, rateLimitSubject } from "@/lib/http/ra
 import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
 import { ensureWorkspace } from "@/lib/tenancy/service";
+import { classifySignInError } from "@/lib/auth/sign-in-error";
 
 // Acesso somente por convite (decisão do Owner): não existe cadastro público.
 
@@ -39,7 +40,13 @@ export async function signIn(formData: FormData) {
 
   const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
 
-  if (signInError) redirect(`/login?error=invalid-credentials${back}`);
+  if (signInError) {
+    const reason = classifySignInError(signInError);
+    if (reason === "auth-unavailable") {
+      log("error", "auth.signIn.unavailable", { status: signInError.status ?? 0, errorName: signInError.name });
+    }
+    redirect(`/login?error=${reason}${back}`);
+  }
 
   // Bootstrap idempotente: o primeiro usuário sem membership vira owner;
   // usuários que já pertencem a um workspace mantêm o papel existente.
