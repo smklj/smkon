@@ -9,6 +9,8 @@ import { OrderAccessGate } from "./OrderAccessGate";
 import { OrderPixBox } from "./OrderPixBox";
 import { OrderStatusPoller } from "./OrderStatusPoller";
 import { OrderItemReview } from "./OrderItemReview";
+import { OrderDigitalDeliveries } from "./OrderDigitalDeliveries";
+import { getStoreEmailStatus } from "@/lib/store/email";
 import { canReviewOrderItem, suggestedDisplayName } from "@/lib/commerce/reviews";
 import {
   IconArrowUpRight,
@@ -21,7 +23,6 @@ import {
   IconQrCode,
   IconShield,
   IconTruck,
-  IconZap,
 } from "@/components/store/StoreIcons";
 
 export const dynamic = "force-dynamic";
@@ -123,16 +124,10 @@ export default async function OrderPage({ params }: Props) {
     safeCheckoutUrl && !safeCheckoutUrl.includes(`/loja/pedido/${order.order_code}`),
   );
 
-  const pixCopyCode =
-    order.pix_payment?.qr_code ||
-    `00020126580014br.gov.bcb.pix0136smkon-${order.order_code}520400005303986540${(
-      order.total_amount_cents / 100
-    ).toFixed(2)}5802BR5916SMKON LOJA OFICIAL6009SAO PAULO62070503***6304ABCD`;
-
-  const isSimulationPix =
-    !order.pix_payment?.qr_code ||
-    pixCopyCode.includes(".sim.") ||
-    order.payment_provider === "none";
+  // Sem QR real do Mercado Pago não existe "copia e cola": nada de código ilustrativo (L4).
+  const isUnpayableOrder = order.payment_provider === "none";
+  const pixCopyCode = isUnpayableOrder ? null : order.pix_payment?.qr_code || null;
+  const emailReady = getStoreEmailStatus().configured;
 
   return (
     <div className="store-container" style={{ paddingTop: "2rem", paddingBottom: "4.5rem" }}>
@@ -254,20 +249,30 @@ export default async function OrderPage({ params }: Props) {
         />
       )}
 
+      {/* Pedido criado antes do L4 sem meio de pagamento configurado: não há cobrança real. */}
+      {!isPaid && !isCancelled && isUnpayableOrder && (
+        <div className="store-flow-card order-unpayable" role="note">
+          <h2>Este pedido não tem cobrança ativa</h2>
+          <p>
+            Ele foi registrado enquanto o pagamento da loja ainda não estava configurado, então nenhum Pix ou boleto
+            foi gerado. Nada foi cobrado. Fale com o atendimento informando o número {order.order_code}.
+          </p>
+        </div>
+      )}
+
       {/* PIX pendente */}
-      {!isPaid && !isCancelled && isPix && (
+      {!isPaid && !isCancelled && isPix && pixCopyCode && (
         <OrderPixBox
           orderCode={order.order_code}
           totalAmountCents={order.total_amount_cents}
           qrCodeCopy={pixCopyCode}
           qrCodeBase64={order.pix_payment?.qr_code_base64}
           ticketUrl={safePixTicketUrl || undefined}
-          isSimulation={isSimulationPix}
         />
       )}
 
       {/* Cartão / Boleto pendente com URL de checkout */}
-      {!isPaid && !isCancelled && !isPix && (
+      {!isPaid && !isCancelled && !isPix && !isUnpayableOrder && (
         <div
           className="store-flow-card"
           style={{
@@ -322,60 +327,13 @@ export default async function OrderPage({ params }: Props) {
         </div>
       )}
 
-      {/* Entregas Digitais Liberadas */}
-      {isPaid && order.digital_deliveries && order.digital_deliveries.length > 0 && (
-        <div
-          className="store-flow-card"
-          style={{
-            marginBottom: "1.5rem",
-            background: "linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%)",
-            borderColor: "rgba(22, 163, 74, 0.3)",
-          }}
-        >
-          <div className="store-flow-card-head">
-            <h2 className="store-flow-card-title">
-              <IconZap size={18} />
-              Entregas Digitais Liberadas
-            </h2>
-            <span className="store-mode-pill is-digital">Disponível para download</span>
-          </div>
-
-          <div style={{ display: "grid", gap: "0.75rem" }}>
-            {order.digital_deliveries.map((deliv) => (
-              <div
-                key={deliv.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "1rem",
-                  flexWrap: "wrap",
-                  padding: "0.95rem 1.1rem",
-                  borderRadius: "12px",
-                  background: "#ffffff",
-                  border: "1px solid rgba(22, 163, 74, 0.2)",
-                }}
-              >
-                <div>
-                  <strong style={{ display: "block", fontSize: "0.95rem", color: "#09090b" }}>
-                    {deliv.product_name}
-                  </strong>
-                  <span style={{ fontSize: "0.78rem", color: "#52525b" }}>
-                    Downloads: {deliv.download_count} / {deliv.max_downloads}
-                  </span>
-                </div>
-                <a
-                  href={`/api/store/download/${deliv.access_token}`}
-                  className="store-btn store-btn-primary"
-                  style={{ textDecoration: "none", fontSize: "0.84rem" }}
-                >
-                  Baixar Arquivo
-                  <IconArrowUpRight size={14} />
-                </a>
-              </div>
-            ))}
-          </div>
-        </div>
+      {/* Entregas digitais (L4) */}
+      {isPaid && (
+        <OrderDigitalDeliveries
+          deliveries={order.digital_deliveries ?? []}
+          hasDigitalItems={Boolean(order.has_digital_items)}
+          emailReady={emailReady}
+        />
       )}
 
       {/* Grid Principal: Itens + Logística & Pagamento */}

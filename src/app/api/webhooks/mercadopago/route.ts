@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { log } from "@/lib/observability/log";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/validator";
 import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
+import { createDeliveryToken, finalizeDigitalDeliveries, type DeliveryToken } from "@/lib/store/digital-delivery-service";
+import { isOrderClosed } from "@/lib/commerce/digital-delivery";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
   switch (status) {
@@ -101,6 +103,8 @@ export async function POST(request: NextRequest) {
       payment_status: string;
       payment_provider: string;
       total_cents: number;
+      customer_name: string;
+      customer_email: string;
       has_physical_items?: boolean;
       has_digital_items?: boolean;
     } | null;
@@ -134,23 +138,21 @@ export async function POST(request: NextRequest) {
           : "credit_card";
 
     // Prepara tokens de entrega digital caso seja aprovado e haja produtos digitais
-    const deliveryTokens: Array<{ order_item_id: string; token_hash: string; token_hint: string }> = [];
-    if (mappedStatus === "approved" && order.has_digital_items) {
+    // O token cru fica só em memória até o e-mail (L4); o banco recebe o hash.
+    const deliveryTokens: DeliveryToken[] = [];
+    // Pedido cancelado no painel e pago depois (Pix ainda válido): não gera entrega nem e-mail.
+    const orderClosed = isOrderClosed({ status: order.status, payment_status: order.payment_status });
+    if (orderClosed && mappedStatus === "approved") {
+      log("warn", "mp.webhook.approved_on_closed_order", { orderCode: externalReference, status: order.status });
+    }
+    if (mappedStatus === "approved" && order.has_digital_items && !orderClosed) {
       const { data: items } = await supabase
         .from("store_order_items")
         .select("id, fulfillment_mode")
         .eq("order_id", order.id)
         .eq("fulfillment_mode", "internal_digital");
 
-      for (const item of items ?? []) {
-        const rawTok = randomBytes(24).toString("hex");
-        const tokenHash = createHash("sha256").update(rawTok).digest("hex");
-        deliveryTokens.push({
-          order_item_id: String(item.id),
-          token_hash: tokenHash,
-          token_hint: rawTok.slice(-6),
-        });
-      }
+      for (const item of items ?? []) deliveryTokens.push(createDeliveryToken(String(item.id)));
     }
 
     // Tenta confirmar via RPC atômica idempotente com assinatura oficial do banco
@@ -165,7 +167,7 @@ export async function POST(request: NextRequest) {
       p_amount_cents: amountCents,
       p_fee_cents: 0,
       p_payload_hash: payloadHash,
-      p_delivery_tokens: deliveryTokens,
+      p_delivery_tokens: deliveryTokens.map(({ order_item_id, token_hash, token_hint }) => ({ order_item_id, token_hash, token_hint })),
     });
 
     if (!rpcError && rpcResult) {
@@ -180,10 +182,24 @@ export async function POST(request: NextRequest) {
         } as any);
       }
 
+      // Entrega digital (L4): validade + e-mail, só na primeira confirmação (a repetida é idempotente).
+      const idempotent = Boolean((rpcResult as { idempotent?: boolean } | null)?.idempotent);
+      if (mappedStatus === "approved" && order.has_digital_items && !idempotent && !orderClosed) {
+        const delivery = await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
+        log("info", "mp.webhook.digital_delivery", { orderCode: externalReference, emailStatus: delivery.emailStatus });
+      }
+
       log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult });
       return NextResponse.json({ ok: true, source: "rpc" });
     }
 
+    // Erro passageiro da RPC: responde 503 para o Mercado Pago reenviar, em vez de marcar pago por
+    // fora (sem ledger e sem entrega digital, que a confirmação repetida depois não criaria mais).
+    const rpcMissing = rpcError?.code === "PGRST202" || rpcError?.code === "42883";
+    if (!rpcMissing) {
+      log("error", "mp.webhook.rpc_failed", { error: rpcError?.message, code: rpcError?.code, orderCode: externalReference });
+      return NextResponse.json({ error: "Confirmação indisponível; tente de novo." }, { status: 503 });
+    }
     log("warn", "mp.webhook.rpc_fallback", { error: rpcError?.message, orderCode: externalReference });
 
     // Fallback de confirmação direta usando colunas canônicas de store_orders
@@ -212,6 +228,31 @@ export async function POST(request: NextRequest) {
         location: "Sistema Central SMKON",
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any);
+
+      // Sem a RPC, as entregas digitais são gravadas aqui mesmo (mesmos hashes, mesmo limite).
+      if (order.has_digital_items && deliveryTokens.length > 0 && !orderClosed) {
+        const { data: digitalItems } = await supabase
+          .from("store_order_items")
+          .select("id, product_id")
+          .eq("order_id", order.id)
+          .eq("fulfillment_mode", "internal_digital");
+        const productByItem = new Map((digitalItems ?? []).map((i) => [String(i.id), String(i.product_id)]));
+        const rows = deliveryTokens
+          .filter((t) => productByItem.has(t.order_item_id))
+          .map((t) => ({
+            organization_id: order.organization_id,
+            order_id: order.id,
+            order_item_id: t.order_item_id,
+            product_id: productByItem.get(t.order_item_id),
+            delivery_token_hash: t.token_hash,
+            delivery_token_hint: t.token_hint,
+          }));
+        if (rows.length > 0) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          await (supabase.from("store_digital_deliveries") as any).upsert(rows, { onConflict: "order_item_id", ignoreDuplicates: true });
+          await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
+        }
+      }
 
       log("info", "mp.webhook.payment_confirmed", { orderCode: externalReference, amountCents });
     }
