@@ -3,7 +3,7 @@
 --
 -- store_funnel_events: view_item, add_to_cart, begin_checkout (navegador, via API com service_role)
 --   e purchase (webhook, na aprovação do pagamento). Pseudônimo: sessão gerada no navegador, sem IP,
---   nome, e-mail ou documento. Retenção de 13 meses (store_funnel_events_purge).
+--   nome, e-mail ou documento. Prazo de retenção pendente de validação; 13 meses é apenas proposta.
 -- store_order_attributions: UTMs da visita (primeiro e último toque) gravadas no pedido, sem a
 --   sessão (o pedido identifica a pessoa; a sessão ligaria a navegação a ela). Vive com o pedido.
 --
@@ -189,7 +189,6 @@ revoke all on public.store_order_attributions from public, anon, authenticated;
 grant select on public.store_funnel_events to authenticated;
 grant select on public.store_order_attributions to authenticated;
 -- O Supabase costuma dar ALL ao service_role em tabelas novas: aqui só leitura e acréscimo.
--- A purga (security definer, dona = quem roda a migration) continua apagando o que venceu.
 revoke all on public.store_funnel_events from service_role;
 revoke all on public.store_order_attributions from service_role;
 grant select, insert on public.store_funnel_events to service_role;
@@ -215,30 +214,8 @@ create policy "members read store order attributions"
       and m.role in ('owner', 'admin', 'analyst')
   ));
 
--- Retenção de 13 meses (base legal do L5). Chamada só pelo service_role (worker agendado).
-create or replace function public.store_funnel_events_purge(p_before timestamptz default now() - interval '13 months')
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_deleted integer;
-begin
-  if p_before > now() - interval '30 days' then
-    raise exception 'store_funnel_purge_too_recent' using errcode = '22023';
-  end if;
-  delete from public.store_funnel_events where occurred_at < p_before;
-  get diagnostics v_deleted = row_count;
-  return v_deleted;
-end;
-$$;
-
-revoke all on function public.store_funnel_events_purge(timestamptz) from public, anon, authenticated;
-grant execute on function public.store_funnel_events_purge(timestamptz) to service_role;
-
 comment on table public.store_funnel_events is
-  'Funil da loja (ADR-008): view_item, add_to_cart, begin_checkout, purchase. Pseudônimo, só acréscimo, 13 meses.';
+  'Funil da loja (ADR-008): view_item, add_to_cart, begin_checkout, purchase. Pseudônimo, só acréscimo; prazo de retenção pendente de validação.';
 comment on table public.store_order_attributions is
   'UTMs da visita gravadas no pedido (primeiro e último toque não direto, 30 dias), sem sessão. Sem medição: unknown.';
 
