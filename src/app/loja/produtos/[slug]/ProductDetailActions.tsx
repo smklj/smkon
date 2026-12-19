@@ -64,26 +64,24 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
   }, [product.id]);
 
   useEffect(() => {
-    // Scroll + rAF em vez de IntersectionObserver: um arremesso rápido pode pular o CTA inteiro
-    // sem nenhum quadro de interseção, e o observer não dispararia.
     const el = actionsRef.current;
     if (!el) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      setStickyVisible(el.getBoundingClientRect().bottom < 0);
-    };
-    const onScroll = () => {
-      if (!frame) frame = window.requestAnimationFrame(update);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
-    onScroll();
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
+    if (typeof IntersectionObserver !== "function") {
+      const check = () => setStickyVisible(el.getBoundingClientRect().bottom < 0);
+      window.addEventListener("scroll", check, { passive: true });
+      check();
+      return () => window.removeEventListener("scroll", check);
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setStickyVisible(!entry.isIntersecting && entry.boundingClientRect.bottom < 0);
+      },
+      { threshold: 0 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   const safeQty = Math.min(Math.max(1, quantity), Math.max(1, stock.maxQuantity));
@@ -201,57 +199,18 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
   // Falta escolher: o botão fica ativo para explicar o que falta (não é compra).
   const buyEnabled = canBuy || (needsChoice && !isDemo && !noVariantForSale);
 
+  const showSticky = stickyVisible && stock.purchasable && !noVariantForSale;
+  const stickyMetaLabel = variant
+    ? variant.option_values.join(" / ")
+    : needsChoice
+      ? "Selecione a opção"
+      : safeQty > 1
+        ? `${safeQty} unidades`
+        : "Total";
+
   return (
     <>
       <div ref={actionsRef} className="pdp-actions">
-        {canBuy && stock.maxQuantity > 1 && (
-          <div className="pdp-qty">
-            <span id={`${cepId}-qty`}>Quantidade</span>
-            <div className="pdp-qty-stepper" role="group" aria-labelledby={`${cepId}-qty`}>
-              <button
-                type="button"
-                disabled={safeQty <= 1}
-                onClick={() => changeQuantity(-1)}
-                aria-label="Diminuir quantidade"
-              >
-                −
-              </button>
-              <output aria-live="polite">{safeQty}</output>
-              <button
-                type="button"
-                disabled={safeQty >= stock.maxQuantity}
-                onClick={() => changeQuantity(1)}
-                aria-label="Aumentar quantidade"
-              >
-                +
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="pdp-cta-row">
-          <button type="button" disabled={!buyEnabled} onClick={handleBuyNow} className="pdp-btn pdp-btn-buy">
-            {buyLabel}
-          </button>
-          <button
-            type="button"
-            disabled={!buyEnabled}
-            onClick={handleAddToCart}
-            className={`pdp-btn pdp-btn-cart${justAdded ? " is-added" : ""}`}
-          >
-            {justAdded ? <IconCheck size={16} /> : <IconCart size={16} />}
-            <span>{justAdded ? "Adicionado ao carrinho" : "Adicionar ao carrinho"}</span>
-          </button>
-        </div>
-        {choiceHint && needsChoice && (
-          <p className="pdp-choice-hint" role="alert">
-            Escolha {missing.join(" e ").toLowerCase()} para continuar.
-          </p>
-        )}
-        <p className="pdp-sr-status" role="status" aria-live="polite">
-          {justAdded ? `${product.name} adicionado ao carrinho.` : ""}
-        </p>
-
         {isPhysical && (
           <div className="pdp-shipping">
             <form onSubmit={handleQuote} className="pdp-shipping-form" noValidate>
@@ -311,11 +270,59 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
             )}
           </div>
         )}
+
+        {canBuy && stock.maxQuantity > 1 && (
+          <div className="pdp-qty">
+            <span id={`${cepId}-qty`}>Quantidade</span>
+            <div className="pdp-qty-stepper" role="group" aria-labelledby={`${cepId}-qty`}>
+              <button
+                type="button"
+                disabled={safeQty <= 1}
+                onClick={() => changeQuantity(-1)}
+                aria-label="Diminuir quantidade"
+              >
+                −
+              </button>
+              <output aria-live="polite">{safeQty}</output>
+              <button
+                type="button"
+                disabled={safeQty >= stock.maxQuantity}
+                onClick={() => changeQuantity(1)}
+                aria-label="Aumentar quantidade"
+              >
+                +
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="pdp-cta-row">
+          <button type="button" disabled={!buyEnabled} onClick={handleBuyNow} className="pdp-btn pdp-btn-buy">
+            {buyLabel}
+          </button>
+          <button
+            type="button"
+            disabled={!buyEnabled}
+            onClick={handleAddToCart}
+            className={`pdp-btn pdp-btn-cart${justAdded ? " is-added" : ""}`}
+          >
+            {justAdded ? <IconCheck size={16} /> : <IconCart size={16} />}
+            <span>{justAdded ? "Adicionado ao carrinho" : "Adicionar ao carrinho"}</span>
+          </button>
+        </div>
+        {choiceHint && needsChoice && (
+          <p className="pdp-choice-hint" role="alert">
+            Escolha {missing.join(" e ").toLowerCase()} para continuar.
+          </p>
+        )}
+        <p className="pdp-sr-status" role="status" aria-live="polite">
+          {justAdded ? `${product.name} adicionado ao carrinho.` : ""}
+        </p>
       </div>
 
-      <div className={`pdp-sticky${stickyVisible ? " is-visible" : ""}`} aria-hidden={!stickyVisible}>
+      <div className={`pdp-sticky${showSticky ? " is-visible" : ""}`} aria-hidden={!showSticky}>
         <div className="pdp-sticky-price">
-          <span>{safeQty > 1 ? `${safeQty} unidades` : "Total"}</span>
+          <span>{stickyMetaLabel}</span>
           <strong>{formatBRL(totalCents)}</strong>
         </div>
         <button
@@ -323,7 +330,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
           disabled={!buyEnabled}
           onClick={handleBuyNow}
           className="pdp-btn pdp-btn-buy"
-          tabIndex={stickyVisible ? 0 : -1}
+          tabIndex={showSticky ? 0 : -1}
         >
           {buyLabel === "Comprar agora" ? "Comprar" : buyLabel}
         </button>

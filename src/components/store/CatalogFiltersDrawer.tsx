@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   EMPTY_FILTERS,
@@ -17,6 +17,7 @@ import {
   type CategoryRef,
 } from "@/lib/commerce/catalog-filters";
 import { IconClose, IconSliders } from "./StoreIcons";
+import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
 
 type Props = {
   filters: CatalogFilters;
@@ -39,6 +40,7 @@ export function CatalogFiltersDrawer({ filters, categories, total }: Props) {
   const router = useRouter();
   const titleId = useId();
   const [open, setOpen] = useState(false);
+  const [isMobileSheet, setIsMobileSheet] = useState(false);
   const [draft, setDraft] = useState<CatalogFilters>(filters);
   const [minText, setMinText] = useState(centsToInput(filters.minPriceCents));
   const [maxText, setMaxText] = useState(centsToInput(filters.maxPriceCents));
@@ -47,6 +49,14 @@ export function CatalogFiltersDrawer({ filters, categories, total }: Props) {
   const openerRef = useRef<HTMLButtonElement>(null);
   const activeCount = countActiveFilters(filters);
 
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 780px)");
+    const sync = () => setIsMobileSheet(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
   const openDrawer = () => {
     setDraft(filters);
     setMinText(centsToInput(filters.minPriceCents));
@@ -54,44 +64,24 @@ export function CatalogFiltersDrawer({ filters, categories, total }: Props) {
     setOpen(true);
   };
 
-  const close = useCallback(() => {
+  const close = () => {
     setOpen(false);
-    openerRef.current?.focus();
-  }, []);
+  };
 
-  // Esc fecha, Tab circula dentro do painel e o fundo não rola.
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-        return;
-      }
-      if (e.key !== "Tab" || !panelRef.current) return;
-      const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, close]);
+  useOverlayDialog({
+    id: "catalog-filters",
+    open,
+    panelRef,
+    onClose: close,
+    returnFocusRef: openerRef,
+  });
+
+  useSheetDrag({
+    sheetRef: panelRef,
+    enabled: open && isMobileSheet,
+    direction: "down",
+    onClose: close,
+  });
 
   // Contagem ao vivo, com espera curta e cancelamento da consulta anterior. O estado guarda o
   // resultado por combinação de filtros; "carregando" é só a falta dele para a combinação atual.
@@ -190,10 +180,13 @@ export function CatalogFiltersDrawer({ filters, categories, total }: Props) {
       </button>
 
       {open && (
-        <div className="cdrawer-root">
+        <div className="cdrawer-root" data-store-portal="true">
           <div className="cdrawer-scrim" onClick={close} aria-hidden="true" />
           <div ref={panelRef} className="cdrawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-            <header className="cdrawer-head">
+            <div className="sheet-handle-bar" data-sheet-drag-handle="true" aria-hidden="true">
+              <span className="sheet-handle-pill" />
+            </div>
+            <header className="cdrawer-head" data-sheet-drag-handle="true">
               <h2 id={titleId}>Filtros</h2>
               <button type="button" className="cdrawer-close" onClick={close} aria-label="Fechar filtros" data-autofocus>
                 <IconClose size={18} />

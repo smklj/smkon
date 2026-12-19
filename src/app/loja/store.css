@@ -2799,7 +2799,8 @@ html:has(.store-body) body {
   font-size: 14px;
 }
 
-.pdp-gallery-open {
+.pdp-gallery-open,
+.pdp-gallery-snap-btn {
   display: block;
   width: 100%;
   height: 100%;
@@ -2809,7 +2810,8 @@ html:has(.store-body) body {
   cursor: zoom-in;
 }
 
-.pdp-gallery-image {
+.pdp-gallery-image,
+.pdp-gallery-slide-image {
   display: block;
   width: 100%;
   height: 100%;
@@ -2822,7 +2824,17 @@ html:has(.store-body) body {
 }
 
 .pdp-gallery-snap-track {
-  display: none;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  scrollbar-width: none;
+}
+
+.pdp-gallery-snap-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
 }
 
 .pdp-gallery-arrow {
@@ -3610,7 +3622,6 @@ html:has(.store-body) body {
 
 /* Native Scroll-Snap Gallery no mobile */
 @media (max-width: 780px) {
-  .pdp-gallery-stage.has-snap > .pdp-gallery-open,
   .pdp-gallery-arrow {
     display: none;
   }

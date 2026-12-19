@@ -1,7 +1,7 @@
 "use client";
 
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
@@ -10,6 +10,7 @@ import { hasVariants } from "@/lib/commerce/variants";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import type { StoreProduct } from "@/lib/store/types";
 import { IconArrowUpRight, IconCart, IconClose, IconHeart, IconHistory } from "./StoreIcons";
+import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
 
 function formatBRL(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", {
@@ -31,9 +32,34 @@ export function WishlistDrawer() {
   } = useWishlist();
   const { addItem } = useCart();
 
+  const titleId = useId();
+  const panelRef = useRef<HTMLElement>(null);
+  const [isMobileSheet, setIsMobileSheet] = useState(false);
   const [tab, setTab] = useState<DrawerTab>("salvos");
   const [catalog, setCatalog] = useState<StoreProduct[]>([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 780px)");
+    const sync = () => setIsMobileSheet(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useOverlayDialog({
+    id: "wishlist-drawer",
+    open: isWishlistOpen,
+    panelRef,
+    onClose: closeWishlist,
+  });
+
+  useSheetDrag({
+    sheetRef: panelRef,
+    enabled: isWishlistOpen && isMobileSheet,
+    direction: "down",
+    onClose: closeWishlist,
+  });
 
   const { containerRef, pillRef, sheenRef } = useSlidingPill({
     activeKey: isWishlistOpen ? tab : null,
@@ -79,14 +105,20 @@ export function WishlistDrawer() {
     .filter((p): p is StoreProduct => Boolean(p));
 
   return (
-    <div className="store-drawer-overlay" onClick={closeWishlist}>
+    <div className="store-drawer-overlay" data-store-portal="true" onClick={closeWishlist}>
       <aside
+        ref={panelRef}
         className="store-drawer"
-        aria-label="Favoritos e histórico recente"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="store-drawer-header">
-          <h2 className="store-drawer-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+        <div className="sheet-handle-bar" data-sheet-drag-handle="true" aria-hidden="true">
+          <span className="sheet-handle-pill" />
+        </div>
+        <div className="store-drawer-header" data-sheet-drag-handle="true">
+          <h2 id={titleId} className="store-drawer-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
             <IconHeart size={16} filled />
             <span>Sua Seleção</span>
           </h2>
@@ -94,6 +126,7 @@ export function WishlistDrawer() {
             type="button"
             onClick={closeWishlist}
             aria-label="Fechar janela"
+            data-autofocus
             style={{
               background: "none",
               border: "none",
@@ -101,6 +134,8 @@ export function WishlistDrawer() {
               cursor: "pointer",
               display: "grid",
               placeItems: "center",
+              width: "44px",
+              height: "44px",
             }}
           >
             <IconClose size={18} />

@@ -1,17 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { safeHttpUrl } from "@/lib/security/url-safety";
-import { IconArrowUpRight, IconCheck, IconZap } from "./StoreIcons";
+import { IconArrowUpRight, IconCheck, IconClose, IconZap } from "./StoreIcons";
 import { formatBRL, interestFreeOffer } from "@/lib/commerce/pricing";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { isDemoProductId } from "@/lib/store/catalog-source";
 import { describeStock } from "@/lib/commerce/stock";
 import { hasVariants } from "@/lib/commerce/variants";
+import { useOverlayDialog } from "./useOverlayManager";
 
 export function QuickViewModal({
   product,
@@ -22,6 +23,13 @@ export function QuickViewModal({
 }) {
   const { addItem } = useCart();
   const [qty, setQty] = useState(1);
+  const modalRef = useRef<HTMLDivElement>(null);
+  useOverlayDialog({
+    id: "quick-view",
+    open: true,
+    panelRef: modalRef,
+    onClose,
+  });
   const isShopee = product.fulfillment_mode === "external_affiliate";
   const isDigital = product.fulfillment_mode === "internal_digital";
   const imageUrl = product.image_urls[0] || null;
@@ -34,14 +42,19 @@ export function QuickViewModal({
   return (
     <div
       className="store-quickview-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Visualização rápida de ${product.name}`}
+      data-store-portal="true"
       onClick={onClose}
     >
-      <div className="store-quickview-modal" onClick={(e) => e.stopPropagation()}>
-        <button type="button" onClick={onClose} className="store-quickview-close" aria-label="Fechar">
-          ✕
+      <div
+        ref={modalRef}
+        className="store-quickview-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Visualização rápida de ${product.name}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button type="button" onClick={onClose} className="store-quickview-close" aria-label="Fechar" data-autofocus>
+          <IconClose size={18} />
         </button>
 
         <div className="store-quickview-grid">

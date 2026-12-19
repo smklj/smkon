@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import {
   DEFAULT_SUPPORT_CATEGORIES,
   TICKET_STATUS_LABEL,
@@ -280,29 +281,32 @@ export default function LojaSuportePage() {
   const categories = meta?.categories ?? DEFAULT_SUPPORT_CATEGORIES;
 
   return (
-    <div style={{ maxWidth: "780px", margin: "36px auto", padding: "0 12px" }}>
-      <div
-        style={{
-          background: "var(--store-surface)",
-          border: "1px solid var(--store-border-strong)",
-          borderRadius: "20px",
-          padding: "32px 26px",
-          boxShadow: "0 16px 40px rgba(9, 9, 11, 0.08)",
-        }}
-      >
-        <span className="store-hero-badge" style={{ marginBottom: "12px", display: "inline-block" }}>
-          Central de Suporte SMKON
-        </span>
+    <div className="store-ticket-shell">
+      <div className="store-ticket-card">
+        <header className="store-ticket-head">
+          <Image
+            src="/brand/mascote-ticket.webp"
+            alt="Mascote de Tickets SMKON"
+            width={72}
+            height={72}
+            className="store-ticket-mascot"
+          />
+          <div>
+            <span className="store-hero-badge">
+              Central de Suporte SMKON
+            </span>
 
-        <h1 style={{ fontSize: "28px", fontWeight: 800, color: "var(--store-text)", marginBottom: "8px" }}>
-          Atendimento ao Cliente
-        </h1>
+            <h1 className="store-ticket-title">
+              Atendimento e Tickets
+            </h1>
 
-        <p style={{ fontSize: "14px", color: "var(--store-muted)", lineHeight: "1.6", marginBottom: "16px" }}>
-          {meta && !meta.inBusinessHours
-            ? meta.outOfHoursMessage
-            : `Abra um chamado com protocolo único ou acompanhe uma solicitação em andamento. Meta de primeira resposta humana: até ${meta?.firstResponseTargetBusinessDays ?? 1} dia útil (prazo estimado padrão: até ${meta?.standardResponseEstimateBusinessDays ?? 3} dias úteis).`}
-        </p>
+            <p className="store-ticket-sub">
+              {meta && !meta.inBusinessHours
+                ? meta.outOfHoursMessage
+                : `Abra um chamado com protocolo único ou acompanhe uma solicitação em andamento. Meta de primeira resposta humana: até ${meta?.firstResponseTargetBusinessDays ?? 1} dia útil (prazo estimado padrão: até ${meta?.standardResponseEstimateBusinessDays ?? 3} dias úteis).`}
+            </p>
+          </div>
+        </header>
 
         {/* Seletor de modo */}
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "22px" }}>
@@ -481,8 +485,8 @@ export default function LojaSuportePage() {
                       style={{
                         padding: "12px 14px",
                         borderRadius: "12px",
-                        background: m.sender_type === "agent" ? "rgba(212, 175, 55, 0.1)" : "#f4f4f5",
-                        border: "1px solid var(--store-border)",
+                        background: m.sender_type === "agent" ? "var(--gold-soft)" : "var(--surface-secondary)",
+                        border: m.sender_type === "agent" ? "1px solid var(--gold-border)" : "1px solid var(--border-default)",
                       }}
                     >
                       <div style={{ fontSize: "11px", color: "var(--store-muted)", marginBottom: "4px" }}>
