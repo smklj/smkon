@@ -1496,6 +1496,7 @@ export type Database = {
           track_inventory: boolean | null
           type: string
           updated_at: string
+          variant_option_names: string[]
           weight_grams: number | null
           width_cm: number | null
         }
@@ -1541,6 +1542,7 @@ export type Database = {
           track_inventory?: boolean | null
           type?: string
           updated_at?: string
+          variant_option_names?: string[]
           weight_grams?: number | null
           width_cm?: number | null
         }
@@ -1586,6 +1588,7 @@ export type Database = {
           track_inventory?: boolean | null
           type?: string
           updated_at?: string
+          variant_option_names?: string[]
           weight_grams?: number | null
           width_cm?: number | null
         }
@@ -1595,6 +1598,142 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      product_reviews: {
+        Row: {
+          author_display_name: string
+          body: string
+          created_at: string
+          id: string
+          moderated_at: string | null
+          moderated_by: string | null
+          moderation_note: string | null
+          order_item_id: string
+          organization_id: string
+          product_id: string
+          rating: number
+          status: string
+          title: string | null
+          updated_at: string
+        }
+        Insert: {
+          author_display_name: string
+          body: string
+          created_at?: string
+          id?: string
+          moderated_at?: string | null
+          moderated_by?: string | null
+          moderation_note?: string | null
+          order_item_id: string
+          organization_id: string
+          product_id: string
+          rating: number
+          status?: string
+          title?: string | null
+          updated_at?: string
+        }
+        Update: {
+          author_display_name?: string
+          body?: string
+          created_at?: string
+          id?: string
+          moderated_at?: string | null
+          moderated_by?: string | null
+          moderation_note?: string | null
+          order_item_id?: string
+          organization_id?: string
+          product_id?: string
+          rating?: number
+          status?: string
+          title?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_reviews_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "product_reviews_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "product_reviews_order_item_id_fkey"
+            columns: ["order_item_id"]
+            isOneToOne: true
+            referencedRelation: "store_order_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      product_variants: {
+        Row: {
+          compare_at_price_cents: number | null
+          created_at: string
+          id: string
+          image_url: string | null
+          is_active: boolean
+          option_values: string[]
+          organization_id: string
+          position: number
+          price_cents: number | null
+          product_id: string
+          sku: string | null
+          stock_quantity: number
+          updated_at: string
+        }
+        Insert: {
+          compare_at_price_cents?: number | null
+          created_at?: string
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          option_values: string[]
+          organization_id: string
+          position?: number
+          price_cents?: number | null
+          product_id: string
+          sku?: string | null
+          stock_quantity?: number
+          updated_at?: string
+        }
+        Update: {
+          compare_at_price_cents?: number | null
+          created_at?: string
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          option_values?: string[]
+          organization_id?: string
+          position?: number
+          price_cents?: number | null
+          product_id?: string
+          sku?: string | null
+          stock_quantity?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_variants_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "product_variants_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
             referencedColumns: ["id"]
           },
         ]
@@ -1976,6 +2115,8 @@ export type Database = {
           id: string
           is_store_active: boolean
           logo_url: string | null
+          max_interest_free_installments: number | null
+          min_installment_cents: number
           organization_id: string
           primary_color: string
           shipping_origin_cep: string
@@ -1985,6 +2126,7 @@ export type Database = {
           support_email: string | null
           support_whatsapp: string | null
           updated_at: string
+          updated_by: string | null
         }
         Insert: {
           accent_color?: string
@@ -1997,6 +2139,8 @@ export type Database = {
           id?: string
           is_store_active?: boolean
           logo_url?: string | null
+          max_interest_free_installments?: number | null
+          min_installment_cents?: number
           organization_id: string
           primary_color?: string
           shipping_origin_cep?: string
@@ -2006,6 +2150,7 @@ export type Database = {
           support_email?: string | null
           support_whatsapp?: string | null
           updated_at?: string
+          updated_by?: string | null
         }
         Update: {
           accent_color?: string
@@ -2018,6 +2163,8 @@ export type Database = {
           id?: string
           is_store_active?: boolean
           logo_url?: string | null
+          max_interest_free_installments?: number | null
+          min_installment_cents?: number
           organization_id?: string
           primary_color?: string
           shipping_origin_cep?: string
@@ -2027,12 +2174,54 @@ export type Database = {
           support_email?: string | null
           support_whatsapp?: string | null
           updated_at?: string
+          updated_by?: string | null
         }
         Relationships: [
           {
             foreignKeyName: "store_settings_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_integration_secrets: {
+        Row: {
+          created_at: string
+          encrypted_config: Json
+          id: string
+          organization_id: string
+          provider: string
+          sandbox: boolean
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          encrypted_config: Json
+          id?: string
+          organization_id: string
+          provider: string
+          sandbox?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          encrypted_config?: Json
+          id?: string
+          organization_id?: string
+          provider?: string
+          sandbox?: boolean
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_integration_secrets_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
             referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
@@ -2099,88 +2288,118 @@ export type Database = {
       }
       store_orders: {
         Row: {
+          access_token_hash: string
+          boleto_url: string | null
           coupon_code: string | null
           created_at: string
-          customer_document: string
+          currency: string
           customer_email: string
           customer_name: string
-          customer_notes: string | null
           customer_phone: string
-          discount_amount_cents: number
+          discount_cents: number
+          external_payment_id: string | null
+          has_digital_items: boolean
+          has_physical_items: boolean
           id: string
-          items_subtotal_cents: number
-          metadata: Json
+          notes: string | null
           order_code: string
           organization_id: string
-          paid_at: string | null
-          payment_method: string
+          payment_checkout_url: string | null
+          payment_method: string | null
+          payment_provider: string
           payment_status: string
+          pix_qr_code: string | null
+          pix_qr_code_base64: string | null
           sales_order_id: string | null
           shipping_address: Json | null
-          shipping_amount_cents: number
-          shipping_carrier_name: string | null
-          shipping_estimated_days: number | null
+          shipping_carrier: string | null
+          shipping_cents: number
+          shipping_delivery_days: number | null
+          shipping_provider: string | null
+          shipping_service_id: string | null
           shipping_service_name: string | null
+          shipping_status: string
           status: string
-          total_amount_cents: number
+          subtotal_cents: number
+          total_cents: number
           tracking_code: string | null
           tracking_url: string | null
           updated_at: string
         }
         Insert: {
+          access_token_hash: string
+          boleto_url?: string | null
           coupon_code?: string | null
           created_at?: string
-          customer_document: string
+          currency?: string
           customer_email: string
           customer_name: string
-          customer_notes?: string | null
           customer_phone: string
-          discount_amount_cents?: number
+          discount_cents?: number
+          external_payment_id?: string | null
+          has_digital_items?: boolean
+          has_physical_items?: boolean
           id?: string
-          items_subtotal_cents?: number
-          metadata?: Json
+          notes?: string | null
           order_code: string
           organization_id: string
-          paid_at?: string | null
-          payment_method?: string
+          payment_checkout_url?: string | null
+          payment_method?: string | null
+          payment_provider?: string
           payment_status?: string
+          pix_qr_code?: string | null
+          pix_qr_code_base64?: string | null
           sales_order_id?: string | null
           shipping_address?: Json | null
-          shipping_amount_cents?: number
-          shipping_carrier_name?: string | null
-          shipping_estimated_days?: number | null
+          shipping_carrier?: string | null
+          shipping_cents?: number
+          shipping_delivery_days?: number | null
+          shipping_provider?: string | null
+          shipping_service_id?: string | null
           shipping_service_name?: string | null
+          shipping_status?: string
           status?: string
-          total_amount_cents?: number
+          subtotal_cents: number
+          total_cents: number
           tracking_code?: string | null
           tracking_url?: string | null
           updated_at?: string
         }
         Update: {
+          access_token_hash?: string
+          boleto_url?: string | null
           coupon_code?: string | null
           created_at?: string
-          customer_document?: string
+          currency?: string
           customer_email?: string
           customer_name?: string
-          customer_notes?: string | null
           customer_phone?: string
-          discount_amount_cents?: number
+          discount_cents?: number
+          external_payment_id?: string | null
+          has_digital_items?: boolean
+          has_physical_items?: boolean
           id?: string
-          items_subtotal_cents?: number
-          metadata?: Json
+          notes?: string | null
           order_code?: string
           organization_id?: string
-          paid_at?: string | null
-          payment_method?: string
+          payment_checkout_url?: string | null
+          payment_method?: string | null
+          payment_provider?: string
           payment_status?: string
+          pix_qr_code?: string | null
+          pix_qr_code_base64?: string | null
           sales_order_id?: string | null
           shipping_address?: Json | null
-          shipping_amount_cents?: number
-          shipping_carrier_name?: string | null
-          shipping_estimated_days?: number | null
+          shipping_carrier?: string | null
+          shipping_cents?: number
+          shipping_delivery_days?: number | null
+          shipping_provider?: string | null
+          shipping_service_id?: string | null
           shipping_service_name?: string | null
+          shipping_status?: string
           status?: string
-          total_amount_cents?: number
+          subtotal_cents?: number
+          total_cents?: number
           tracking_code?: string | null
           tracking_url?: string | null
           updated_at?: string
@@ -2193,6 +2412,13 @@ export type Database = {
             referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "store_orders_sales_order_id_fkey"
+            columns: ["sales_order_id"]
+            isOneToOne: false
+            referencedRelation: "sales_orders"
+            referencedColumns: ["id"]
+          },
         ]
       }
       store_order_items: {
@@ -2200,43 +2426,46 @@ export type Database = {
           created_at: string
           fulfillment_mode: string
           id: string
-          image_url: string | null
           order_id: string
+          organization_id: string
           product_id: string
           product_name: string
-          product_slug: string
           quantity: number
           sku: string | null
-          subtotal_cents: number
+          total_cents: number
           unit_price_cents: number
+          variant_id: string | null
+          variant_label: string | null
         }
         Insert: {
           created_at?: string
-          fulfillment_mode?: string
+          fulfillment_mode: string
           id?: string
-          image_url?: string | null
           order_id: string
+          organization_id: string
           product_id: string
           product_name: string
-          product_slug: string
           quantity: number
           sku?: string | null
-          subtotal_cents: number
+          total_cents: number
           unit_price_cents: number
+          variant_id?: string | null
+          variant_label?: string | null
         }
         Update: {
           created_at?: string
           fulfillment_mode?: string
           id?: string
-          image_url?: string | null
           order_id?: string
+          organization_id?: string
           product_id?: string
           product_name?: string
-          product_slug?: string
           quantity?: number
           sku?: string | null
-          subtotal_cents?: number
+          total_cents?: number
           unit_price_cents?: number
+          variant_id?: string | null
+          variant_label?: string | null
         }
         Relationships: [
           {
@@ -2246,35 +2475,65 @@ export type Database = {
             referencedRelation: "store_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "store_order_items_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "store_order_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "store_order_items_variant_id_fkey"
+            columns: ["variant_id"]
+            isOneToOne: false
+            referencedRelation: "product_variants"
+            referencedColumns: ["id"]
+          },
         ]
       }
       store_shipment_events: {
         Row: {
           created_at: string
+          created_by: string | null
           description: string
           id: string
           location: string | null
           occurred_at: string
           order_id: string
+          organization_id: string
           status: string
+          tracking_code: string | null
         }
         Insert: {
           created_at?: string
+          created_by?: string | null
           description: string
           id?: string
           location?: string | null
           occurred_at?: string
           order_id: string
+          organization_id: string
           status: string
+          tracking_code?: string | null
         }
         Update: {
           created_at?: string
+          created_by?: string | null
           description?: string
           id?: string
           location?: string | null
           occurred_at?: string
           order_id?: string
+          organization_id?: string
           status?: string
+          tracking_code?: string | null
         }
         Relationships: [
           {
@@ -2284,59 +2543,60 @@ export type Database = {
             referencedRelation: "store_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "store_shipment_events_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
         ]
       }
       store_digital_deliveries: {
         Row: {
-          access_token: string
-          asset_path: string | null
           created_at: string
-          delivery_type: string
+          delivery_token_hash: string
+          delivery_token_hint: string | null
           download_count: number
-          expires_at: string
-          external_url: string | null
+          expires_at: string | null
           id: string
-          instructions: string | null
-          license_key: string | null
+          last_accessed_at: string | null
           max_downloads: number
           order_id: string
+          order_item_id: string
+          organization_id: string
           product_id: string
-          product_name: string
-          updated_at: string
+          revoked_at: string | null
         }
         Insert: {
-          access_token: string
-          asset_path?: string | null
           created_at?: string
-          delivery_type?: string
+          delivery_token_hash: string
+          delivery_token_hint?: string | null
           download_count?: number
-          expires_at: string
-          external_url?: string | null
+          expires_at?: string | null
           id?: string
-          instructions?: string | null
-          license_key?: string | null
+          last_accessed_at?: string | null
           max_downloads?: number
           order_id: string
+          order_item_id: string
+          organization_id: string
           product_id: string
-          product_name: string
-          updated_at?: string
+          revoked_at?: string | null
         }
         Update: {
-          access_token?: string
-          asset_path?: string | null
           created_at?: string
-          delivery_type?: string
+          delivery_token_hash?: string
+          delivery_token_hint?: string | null
           download_count?: number
-          expires_at?: string
-          external_url?: string | null
+          expires_at?: string | null
           id?: string
-          instructions?: string | null
-          license_key?: string | null
+          last_accessed_at?: string | null
           max_downloads?: number
           order_id?: string
+          order_item_id?: string
+          organization_id?: string
           product_id?: string
-          product_name?: string
-          updated_at?: string
+          revoked_at?: string | null
         }
         Relationships: [
           {
@@ -2346,6 +2606,27 @@ export type Database = {
             referencedRelation: "store_orders"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "store_digital_deliveries_order_item_id_fkey"
+            columns: ["order_item_id"]
+            isOneToOne: true
+            referencedRelation: "store_order_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "store_digital_deliveries_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "store_digital_deliveries_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
         ]
       }
       store_payments: {
@@ -2353,40 +2634,49 @@ export type Database = {
           amount_cents: number
           created_at: string
           currency: string
+          external_payment_id: string
+          fee_cents: number
           id: string
+          idempotency_key: string | null
+          occurred_at: string
           order_id: string
-          payload: Json
+          organization_id: string
           payload_hash: string
+          payment_method: string | null
           provider: string
-          provider_payment_id: string
           status: string
-          updated_at: string
         }
         Insert: {
           amount_cents: number
           created_at?: string
           currency?: string
+          external_payment_id: string
+          fee_cents?: number
           id?: string
+          idempotency_key?: string | null
+          occurred_at?: string
           order_id: string
-          payload?: Json
+          organization_id: string
           payload_hash: string
+          payment_method?: string | null
           provider: string
-          provider_payment_id: string
           status: string
-          updated_at?: string
         }
         Update: {
           amount_cents?: number
           created_at?: string
           currency?: string
+          external_payment_id?: string
+          fee_cents?: number
           id?: string
+          idempotency_key?: string | null
+          occurred_at?: string
           order_id?: string
-          payload?: Json
+          organization_id?: string
           payload_hash?: string
+          payment_method?: string | null
           provider?: string
-          provider_payment_id?: string
           status?: string
-          updated_at?: string
         }
         Relationships: [
           {
@@ -2394,6 +2684,13 @@ export type Database = {
             columns: ["order_id"]
             isOneToOne: false
             referencedRelation: "store_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "store_payments_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -2757,6 +3054,54 @@ export type Database = {
           refunded_orders: number
           total_orders: number
         }[]
+      }
+      store_confirm_payment: {
+        Args: {
+          p_amount_cents?: number | null
+          p_delivery_tokens?: Json
+          p_external_payment_id: string
+          p_fee_cents?: number
+          p_order_id: string
+          p_payload_hash?: string | null
+          p_payment_method?: string | null
+          p_payment_status: string
+          p_provider: string
+        }
+        Returns: Json
+      }
+      store_create_order: {
+        Args: {
+          p_access_token_hash: string
+          p_coupon_code?: string | null
+          p_customer_email: string
+          p_customer_name: string
+          p_customer_phone: string
+          p_items: Json
+          p_order_code: string
+          p_organization_id: string
+          p_payment_method?: string | null
+          p_payment_provider?: string
+          p_shipping_address?: Json | null
+          p_shipping_carrier?: string | null
+          p_shipping_cents?: number
+          p_shipping_delivery_days?: number | null
+          p_shipping_provider?: string | null
+          p_shipping_service_id?: string | null
+          p_shipping_service_name?: string | null
+        }
+        Returns: Json
+      }
+      store_submit_review: {
+        Args: {
+          p_access_token_hash: string
+          p_author_display_name: string
+          p_body: string
+          p_order_code: string
+          p_order_item_id: string
+          p_rating: number
+          p_title?: string | null
+        }
+        Returns: Json
       }
       ensure_workspace: {
         Args: never

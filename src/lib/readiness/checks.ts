@@ -11,6 +11,7 @@ import { modelConfigStatus } from "../agents/executor/model.ts";
 import { modelPrice, parseBudget } from "../agents/executor/model-pricing.ts";
 import { googleApiKey, isGoogleModel } from "../agents/executor/transport.ts";
 import { cronSecret, executorEnabled } from "../agents/worker/auth.ts";
+import { storeReadinessChecks } from "./store-checks.ts";
 
 export type ReadinessStatus = "ready" | "action" | "invalid" | "off";
 
@@ -242,6 +243,8 @@ export function readinessChecks(env: Env): ReadinessCheck[] {
     invalid: [],
     hint: env.KIWIFY_WEBHOOK_ENABLED === "true" ? undefined : "Desligado por padrão (não homologado).",
   });
+
+  checks.push(...storeReadinessChecks(env));
 
   return checks;
 }

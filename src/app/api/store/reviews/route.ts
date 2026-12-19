@@ -73,22 +73,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: reviewErrorMessage("unavailable"), code: "service_unavailable" }, { status: 503 });
   }
 
-  const { data, error } = await (supabase.rpc as unknown as (
-    fn: string,
-    args: Record<string, unknown>,
-  ) => Promise<{ data: Record<string, unknown> | null; error: { message?: string; code?: string } | null }>)(
-    "store_submit_review",
-    {
-      p_order_code: meta.order_code,
-      // O acesso já foi conferido acima (token bruto ou e-mail verificado); o banco confere de novo.
-      p_access_token_hash: meta.access_token_hash,
-      p_order_item_id: orderItemId,
-      p_rating: draft.value.rating,
-      p_title: draft.value.title,
-      p_body: draft.value.body,
-      p_author_display_name: draft.value.authorDisplayName,
-    },
-  );
+  const { data, error } = await supabase.rpc("store_submit_review", {
+    p_order_code: meta.order_code,
+    // O acesso já foi conferido acima (token bruto ou e-mail verificado); o banco confere de novo.
+    p_access_token_hash: meta.access_token_hash,
+    p_order_item_id: orderItemId,
+    p_rating: draft.value.rating,
+    p_title: draft.value.title,
+    p_body: draft.value.body,
+    p_author_display_name: draft.value.authorDisplayName,
+  });
 
   if (error || !data) {
     const message = String(error?.message ?? "");
