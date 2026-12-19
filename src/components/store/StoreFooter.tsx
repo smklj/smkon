@@ -29,9 +29,9 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
             />
           ) : (
             <Logo
-              variant="horizontal-gold"
+              variant="horizontal-matte"
               className="store-footer-official-svg"
-              title={settings.store_name}
+              title="SMKON"
             />
           )}
           <p style={{ lineHeight: "1.65", color: "var(--store-muted)", fontSize: "13px" }}>

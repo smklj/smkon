@@ -1,17 +1,17 @@
 "use client";
 
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import gsap from "gsap";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
-import { useSlidingPill } from "@/components/ui/SlidingPill";
 import { Logo } from "@/components/brand/Logo";
+import { formatBRL } from "@/lib/commerce/pricing";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
+import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
 import {
   IconArrowUpRight,
   IconBag,
@@ -22,115 +22,89 @@ import {
   IconHeart,
   IconHistory,
   IconMenu,
+  IconMessage,
   IconPackage,
   IconSearch,
-  IconShield,
   IconStar,
+  IconTruck,
+  IconZap,
 } from "./StoreIcons";
 
 const RECENT_SEARCHES_KEY = "smkon_recent_searches_v1";
 
-type SearchScope = "todos" | "fisico" | "digital" | "shopee";
-
-const HEADER_NAV_ITEMS = [
-  { key: "home", label: "Início", href: "/" },
-  { key: "fisico", label: "Hardware", href: "/loja/produtos?tipo=fisico" },
-  { key: "digital", label: "Infoprodutos", href: "/loja/produtos?tipo=digital" },
-  { key: "shopee", label: "Achados Shopee", href: "/loja/produtos?tipo=shopee" },
-  { key: "orcamentos", label: "Sites & APIs", href: "/loja/orcamentos" },
-  { key: "todos", label: "Catálogo", href: "/loja/produtos" },
-];
+type SearchScope = "todos" | "fisico" | "digital" | "afiliado";
 
 const SCOPE_OPTIONS: Array<{ key: SearchScope; label: string }> = [
   { key: "todos", label: "Tudo" },
   { key: "fisico", label: "Hardware" },
   { key: "digital", label: "Digital" },
-  { key: "shopee", label: "Shopee" },
+  { key: "afiliado", label: "Shopee" },
 ];
 
 const QUICK_CATEGORIES = [
   { label: "Hardware & Setup", href: "/loja/produtos?tipo=fisico" },
-  { label: "Sistemas PDV & Digital", href: "/loja/produtos?tipo=digital" },
-  { label: "Achados Shopee", href: "/loja/produtos?tipo=shopee" },
+  { label: "Infoprodutos & Digital", href: "/loja/produtos?tipo=digital" },
+  { label: "Achados Shopee", href: "/loja/produtos?tipo=afiliado" },
   { label: "Sites & APIs", href: "/loja/orcamentos" },
 ];
 
-function formatBRL(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
-
-function resolveHeaderNavKey(pathname: string, tipo: string | null): string | null {
+function resolveActiveKey(pathname: string, tipo: string | null): string {
   if (pathname === "/" || pathname === "/loja") return "home";
   if (pathname.startsWith("/loja/orcamentos")) return "orcamentos";
+  if (pathname.startsWith("/loja/rastrear") || pathname.startsWith("/loja/pedido")) return "rastrear";
+  if (pathname.startsWith("/loja/suporte")) return "suporte";
   if (pathname.startsWith("/loja/produtos")) {
     if (tipo === "fisico") return "fisico";
     if (tipo === "digital") return "digital";
-    if (tipo === "shopee") return "shopee";
+    if (tipo === "afiliado" || tipo === "shopee") return "afiliado";
     return "todos";
   }
-  return null;
+  return "home";
 }
 
 export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const routeKey = resolveHeaderNavKey(pathname, searchParams.get("tipo"));
+  const activeKey = resolveActiveKey(pathname, searchParams.get("tipo"));
+  const router = useRouter();
+  const listboxId = useId();
+  const mobileListboxId = useId();
 
   const { itemCount, openCart } = useCart();
   const { favorites, openWishlist, trackView } = useWishlist();
 
-  const [optimisticNav, setOptimisticNav] = useState<string | null>(null);
-  const [syncedRouteKey, setSyncedRouteKey] = useState(routeKey);
-  if (syncedRouteKey !== routeKey) {
-    setSyncedRouteKey(routeKey);
-    if (!optimisticNav || routeKey === optimisticNav) {
-      setOptimisticNav(null);
-    }
-  }
-
-  const [searchExpanded, setSearchExpanded] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [scope, setScope] = useState<SearchScope>("todos");
   const [results, setResults] = useState<StoreProduct[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const headerRef = useRef<HTMLElement | null>(null);
-  const searchFormPanelRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const router = useRouter();
+  const desktopInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileInputRef = useRef<HTMLInputElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const activeNavKey = optimisticNav ?? routeKey;
-  const {
-    containerRef: navRef,
-    pillRef: navPillRef,
-    sheenRef: navSheenRef,
-  } = useSlidingPill({
-    activeKey: searchExpanded ? null : activeNavKey,
-    orientation: "horizontal",
-    onScrubKey: (key) => setOptimisticNav(key),
-    onCommitKey: (key) => {
-      const target = HEADER_NAV_ITEMS.find((item) => item.key === key);
-      if (target) {
-        setOptimisticNav(key);
-        router.push(target.href);
-      }
-    },
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+
+  useOverlayDialog({
+    id: "mobile-nav-drawer",
+    open: mobileMenuOpen,
+    panelRef: drawerRef,
+    onClose: closeMobileMenu,
+    returnFocusRef: menuBtnRef,
   });
 
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [mobileMenuOpen]);
+  useSheetDrag({
+    sheetRef: drawerRef,
+    enabled: mobileMenuOpen,
+    direction: "left",
+    onClose: closeMobileMenu,
+  });
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -147,87 +121,82 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     return () => window.clearTimeout(t);
   }, []);
 
-  // Animação suave ao expandir o modo de busca
-  useEffect(() => {
-    if (!searchExpanded) return;
-    const panel = searchFormPanelRef.current;
-    if (panel && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      gsap.fromTo(
-        panel,
-        { opacity: 0, y: -4, scale: 0.985 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: "power3.out", clearProps: "transform" },
-      );
-    }
-    const t = window.setTimeout(() => inputRef.current?.focus(), 20);
-    return () => window.clearTimeout(t);
-  }, [searchExpanded]);
-
-  // Atalho global "/" para expandir a busca
+  // Atalho global "/" para focar a busca
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
       if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
         if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
         e.preventDefault();
-        setSearchExpanded(true);
-      } else if (e.key === "Escape" && searchExpanded) {
-        setSearchExpanded(false);
+        const isMobile = window.matchMedia("(max-width: 960px)").matches;
+        const target = isMobile ? mobileInputRef.current : desktopInputRef.current;
+        target?.focus();
+        setSearchFocused(true);
+      } else if (e.key === "Escape" && searchFocused && !mobileMenuOpen) {
+        setSearchFocused(false);
         setSelectedIndex(-1);
-      } else if (e.key === "Escape" && mobileMenuOpen) {
-        setMobileMenuOpen(false);
+        desktopInputRef.current?.blur();
+        mobileInputRef.current?.blur();
       }
     };
     window.addEventListener("keydown", handleGlobalKey);
     return () => window.removeEventListener("keydown", handleGlobalKey);
-  }, [searchExpanded, mobileMenuOpen]);
+  }, [searchFocused, mobileMenuOpen]);
 
-  // Fecha ao clicar fora do cabeçalho quando busca expandida
+  // Fecha o dropdown ao clicar fora do cabeçalho
   useEffect(() => {
-    if (!searchExpanded) return;
+    if (!searchFocused) return;
     const handleOutside = (e: MouseEvent) => {
       if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
-        setSearchExpanded(false);
+        setSearchFocused(false);
       }
     };
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
-  }, [searchExpanded]);
+  }, [searchFocused]);
 
-  // Busca preditiva com debounce
+  // Busca preditiva com debounce e estado de erro honesto
   useEffect(() => {
     const q = searchTerm.trim();
-    if (!searchExpanded || q.length < 2) {
+    if (!searchFocused || q.length < 2) {
       const clearTimer = window.setTimeout(() => {
         setResults([]);
         setSearching(false);
+        setSearchError(false);
         setSelectedIndex(-1);
       }, 0);
       return () => window.clearTimeout(clearTimer);
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     const debounce = window.setTimeout(async () => {
       setSearching(true);
+      setSearchError(false);
       try {
         const tipoParam = scope !== "todos" ? `&tipo=${scope}` : "";
-        const res = await fetch(`/api/store/products?q=${encodeURIComponent(q)}${tipoParam}&limite=5`);
+        const res = await fetch(`/api/store/products?q=${encodeURIComponent(q)}${tipoParam}&limite=5`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(String(res.status));
         const data = await res.json();
-        if (!cancelled && res.ok && Array.isArray(data.products)) {
+        if (Array.isArray(data.products)) {
           setResults(data.products);
           setSelectedIndex(-1);
         }
-      } catch {
-        // Mantém estado silencioso em falha de rede
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setSearchError(true);
+        setResults([]);
       } finally {
-        if (!cancelled) setSearching(false);
+        setSearching(false);
       }
     }, 180);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(debounce);
     };
-  }, [searchTerm, scope, searchExpanded]);
+  }, [searchTerm, scope, searchFocused]);
 
   const saveSearchTerm = (term: string) => {
     const clean = term.trim();
@@ -251,7 +220,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setSearchExpanded(false);
+    setSearchFocused(false);
     if (selectedIndex >= 0 && results[selectedIndex]) {
       const chosen = results[selectedIndex];
       trackView(chosen.id);
@@ -266,8 +235,9 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
-      setSearchExpanded(false);
+      setSearchFocused(false);
       setSelectedIndex(-1);
+      e.currentTarget.blur();
     } else if (e.key === "ArrowDown" && results.length > 0) {
       e.preventDefault();
       setSelectedIndex((prev) => (prev + 1) % results.length);
@@ -275,6 +245,14 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
       e.preventDefault();
       setSelectedIndex((prev) => (prev <= 0 ? results.length - 1 : prev - 1));
     }
+  };
+
+  const clearSearch = (targetRef: React.RefObject<HTMLInputElement | null>) => {
+    setSearchTerm("");
+    setResults([]);
+    setSearchError(false);
+    setSelectedIndex(-1);
+    targetRef.current?.focus();
   };
 
   const isDefaultLogo =
@@ -293,392 +271,436 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
   const hasQuery = searchTerm.trim().length >= 2;
 
-  return (
-    <header
-      ref={headerRef}
-      className="store-header"
-      data-search-expanded={searchExpanded ? "true" : "false"}
-    >
-      <div className="store-header-container">
-        {/* Esquerda: Menu Mobile (<= 1080px) + Logo Oficial */}
-        <div className="store-header-left-mobile">
+  const renderDropdown = (id: string) => (
+    <div id={id} className="store-search-dropdown" role="listbox" aria-label="Sugestões de busca">
+      <div className="store-cmd-scopes">
+        {SCOPE_OPTIONS.map((opt) => (
           <button
+            key={opt.key}
+            type="button"
+            onClick={() => setScope(opt.key)}
+            className={scope === opt.key ? "store-cmd-scope active" : "store-cmd-scope"}
+            aria-pressed={scope === opt.key}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {!hasQuery ? (
+        <>
+          {recentSearches.length > 0 && (
+            <>
+              <div className="store-search-section-label">Buscas recentes</div>
+              <div className="store-search-chips">
+                {recentSearches.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    className="store-search-chip"
+                    onClick={() => {
+                      setSearchTerm(term);
+                      setSearchFocused(false);
+                      router.push(buildSearchHref(term));
+                    }}
+                  >
+                    <IconHistory size={12} />
+                    <span>{term}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="store-search-section-label">Explorar coleções</div>
+          <div className="store-search-chips">
+            {quickCategories.map((cat) => (
+              <Link
+                key={cat.href}
+                href={cat.href}
+                className="store-search-chip"
+                onClick={() => setSearchFocused(false)}
+              >
+                <span>{cat.label}</span>
+                <IconArrowUpRight size={12} />
+              </Link>
+            ))}
+          </div>
+        </>
+      ) : searching && results.length === 0 ? (
+        <div className="store-search-feedback" role="status">
+          Buscando no catálogo...
+        </div>
+      ) : searchError ? (
+        <div className="store-search-feedback is-error" role="alert">
+          <span>Não conseguimos buscar sugestões agora.</span>
+          <button
+            type="button"
+            className="store-search-chip"
+            onClick={() => {
+              setSearchFocused(false);
+              router.push(buildSearchHref(searchTerm.trim()));
+            }}
+          >
+            Abrir busca no catálogo
+          </button>
+        </div>
+      ) : results.length > 0 ? (
+        <>
+          <div className="store-search-section-label">Resultados sugeridos</div>
+          {results.map((prod, idx) => {
+            const img = prod.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
+            const optionId = `${id}-opt-${idx}`;
+            return (
+              <Link
+                key={prod.id}
+                id={optionId}
+                href={`/loja/produtos/${prod.slug}`}
+                role="option"
+                aria-selected={idx === selectedIndex}
+                onClick={() => {
+                  saveSearchTerm(searchTerm);
+                  trackView(prod.id);
+                  setSearchFocused(false);
+                }}
+                className={idx === selectedIndex ? "store-search-result selected" : "store-search-result"}
+              >
+                <Image
+                  src={img}
+                  alt=""
+                  width={44}
+                  height={44}
+                  className="store-search-result-img"
+                />
+                <div className="store-search-result-body">
+                  <div className="store-search-result-title">{prod.name}</div>
+                  <div className="store-search-result-meta">
+                    {prod.category}
+                    {prod.fulfillment_mode === "external_affiliate"
+                      ? " · Shopee"
+                      : prod.fulfillment_mode === "internal_digital"
+                        ? " · Digital"
+                        : ""}
+                  </div>
+                </div>
+                <span className="store-search-result-price">
+                  {formatBRL(prod.price_cents)}
+                </span>
+              </Link>
+            );
+          })}
+          <Link
+            href={buildSearchHref(searchTerm.trim())}
+            onClick={() => {
+              saveSearchTerm(searchTerm);
+              setSearchFocused(false);
+            }}
+            className="store-search-see-all"
+          >
+            <span>Ver todos os resultados para &ldquo;{searchTerm.trim()}&rdquo;</span>
+            <IconArrowUpRight size={13} />
+          </Link>
+        </>
+      ) : (
+        <div className="store-search-feedback">
+          <span>Nenhum produto encontrado para &ldquo;{searchTerm.trim()}&rdquo;.</span>
+          <Link
+            href="/loja/orcamentos"
+            onClick={() => setSearchFocused(false)}
+            className="store-search-chip"
+          >
+            <IconCode size={12} />
+            <span>Precisa sob medida? Simular orçamento</span>
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+
+  const mobileNavItems = [
+    { key: "home", label: "Início", href: "/", icon: <IconStar size={18} /> },
+    { key: "fisico", label: "Hardware", href: "/loja/produtos?tipo=fisico", icon: <IconCpu size={18} /> },
+    { key: "todos", label: "Catálogo", href: "/loja/produtos", icon: <IconBag size={18} /> },
+    { key: "digital", label: "Infoprodutos", href: "/loja/produtos?tipo=digital", icon: <IconZap size={18} /> },
+    { key: "afiliado", label: "Achados Shopee", href: "/loja/produtos?tipo=afiliado", icon: <IconPackage size={18} /> },
+    { key: "orcamentos", label: "Sites & APIs", href: "/loja/orcamentos", icon: <IconCode size={18} /> },
+    { key: "rastrear", label: "Rastrear pedido", href: "/loja/rastrear", icon: <IconTruck size={18} /> },
+  ];
+
+  return (
+    <header ref={headerRef} className="store-header">
+      <div className="store-header-container">
+        {/* Esquerda: Hambúrguer (mobile) + Logo (Wordmark exclusivo no desktop; horizontal no mobile) */}
+        <div className="store-header-left">
+          <button
+            ref={menuBtnRef}
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             className="store-mobile-menu-btn"
             aria-label="Abrir menu de navegação"
             aria-expanded={mobileMenuOpen}
+            aria-controls="store-mobile-nav-drawer"
           >
-            <IconMenu size={18} />
+            <IconMenu size={20} />
           </button>
 
           <Link href="/" className="store-logo" aria-label={settings.store_name}>
             {isDefaultLogo || !settings.logo_url ? (
-              <Logo
-                variant="horizontal-gold"
-                className="store-header-official-svg"
-                title={settings.store_name}
-              />
+              <>
+                <Logo
+                  variant="wordmark-matte"
+                  className="store-header-wordmark-desktop"
+                  title="SMKON"
+                />
+                <Logo
+                  variant="horizontal-matte"
+                  className="store-header-official-mobile"
+                  title="SMKON"
+                />
+              </>
             ) : (
               <Image
                 src={settings.logo_url}
                 alt={settings.store_name}
                 width={140}
                 height={32}
-                style={{ height: 28, width: "auto", objectFit: "contain" }}
+                className="store-header-custom-logo"
               />
             )}
           </Link>
         </div>
 
-        {searchExpanded ? (
-          /* Modo Busca Expandida Limpa (Estilo Apple/Farfetch) */
-          <div ref={searchFormPanelRef} className="store-search-expanded-panel">
-            <form onSubmit={handleSearch} className="store-lux-search-form">
-              <span className="store-lux-search-icon" aria-hidden="true">
-                <IconSearch size={16} />
-              </span>
-
-              <input
-                ref={inputRef}
-                type="text"
-                role="combobox"
-                aria-controls="store-search-listbox"
-                placeholder="Buscar produtos, sistemas PDV ou achados na SMKON..."
-                className="store-lux-search-input"
-                value={searchTerm}
-                onKeyDown={handleKeyDown}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                aria-expanded={searchExpanded}
-                aria-autocomplete="list"
-              />
-
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchTerm("");
-                    setResults([]);
-                    inputRef.current?.focus();
-                  }}
-                  className="store-lux-search-clear"
-                  aria-label="Limpar busca"
-                >
-                  Limpar
-                </button>
-              )}
-
+        {/* Centro Desktop: Busca ampla permanente */}
+        <div className="store-search-desktop-wrap">
+          <form onSubmit={handleSearch} className="store-search-bar" role="search">
+            <span className="store-search-bar-icon" aria-hidden="true">
+              <IconSearch size={18} />
+            </span>
+            <input
+              ref={desktopInputRef}
+              type="search"
+              role="combobox"
+              aria-label="Buscar produtos na SMKON"
+              aria-controls={listboxId}
+              aria-expanded={searchFocused}
+              aria-autocomplete="list"
+              aria-activedescendant={
+                selectedIndex >= 0 && results[selectedIndex] ? `${listboxId}-opt-${selectedIndex}` : undefined
+              }
+              placeholder="Buscar hardware, infoprodutos ou achados Shopee..."
+              className="store-search-bar-input"
+              value={searchTerm}
+              onFocus={() => setSearchFocused(true)}
+              onKeyDown={handleKeyDown}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setSearchFocused(true);
+              }}
+            />
+            {searchTerm && (
               <button
                 type="button"
-                onClick={() => setSearchExpanded(false)}
-                className="store-lux-search-close"
-                aria-label="Fechar busca"
+                onClick={() => clearSearch(desktopInputRef)}
+                className="store-search-bar-clear"
+                aria-label="Limpar busca"
               >
                 <IconClose size={16} />
               </button>
-            </form>
+            )}
+          </form>
+          {searchFocused && renderDropdown(listboxId)}
+        </div>
 
-            {/* Painel Preditivo Logo Abaixo */}
-            <div id="store-search-listbox" className="store-search-dropdown" role="listbox" aria-label="Sugestões de busca">
-              <div className="store-cmd-scopes">
-                {SCOPE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setScope(opt.key)}
-                    className={scope === opt.key ? "store-cmd-scope active" : "store-cmd-scope"}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+        {/* Direita: Rastrear (desktop), Favoritos, Sacola */}
+        <div className="store-header-tools">
+          <Link
+            href="/loja/rastrear"
+            className="store-tool-btn store-hide-mobile"
+            title="Rastrear pedido"
+            aria-label="Rastrear pedido"
+          >
+            <IconTruck size={19} />
+            <span className="store-tool-label">Rastrear</span>
+          </Link>
 
-              {!hasQuery ? (
-                <>
-                  {recentSearches.length > 0 && (
-                    <>
-                      <div className="store-search-section-label">Buscas recentes</div>
-                      <div className="store-search-chips">
-                        {recentSearches.map((term) => (
-                          <button
-                            key={term}
-                            type="button"
-                            className="store-search-chip"
-                            onClick={() => {
-                              setSearchExpanded(false);
-                              router.push(buildSearchHref(term));
-                            }}
-                          >
-                            <IconHistory size={11} />
-                            <span>{term}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                  <div className="store-search-section-label">Explorar coleções</div>
-                  <div className="store-search-chips">
-                    {quickCategories.map((cat) => (
-                      <Link
-                        key={cat.href}
-                        href={cat.href}
-                        className="store-search-chip"
-                        onClick={() => setSearchExpanded(false)}
-                      >
-                        <span>{cat.label}</span>
-                        <IconArrowUpRight size={11} />
-                      </Link>
-                    ))}
-                  </div>
-                </>
-              ) : searching && results.length === 0 ? (
-                <div style={{ padding: "12px", fontSize: "12px", color: "var(--store-muted)" }}>
-                  Buscando no catálogo...
-                </div>
-              ) : results.length > 0 ? (
-                <>
-                  <div className="store-search-section-label">Resultados sugeridos</div>
-                  {results.map((prod, idx) => {
-                    const img = prod.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
-                    return (
-                      <Link
-                        key={prod.id}
-                        href={`/loja/produtos/${prod.slug}`}
-                        role="option"
-                        aria-selected={idx === selectedIndex}
-                        onClick={() => {
-                          saveSearchTerm(searchTerm);
-                          trackView(prod.id);
-                          setSearchExpanded(false);
-                        }}
-                        className={idx === selectedIndex ? "store-search-result selected" : "store-search-result"}
-                      >
-                        <Image
-                          src={img}
-                          alt={prod.name}
-                          width={40}
-                          height={40}
-                          style={{ width: 40, height: 40, borderRadius: "8px", objectFit: "cover", flexShrink: 0 }}
-                        />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--store-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {prod.name}
-                          </div>
-                          <div style={{ fontSize: "11px", color: "var(--store-muted)" }}>
-                            {prod.category}
-                            {prod.fulfillment_mode === "external_affiliate" ? " · Shopee" : prod.fulfillment_mode === "internal_digital" ? " · Entrega imediata" : ""}
-                          </div>
-                        </div>
-                        <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--store-text)", flexShrink: 0 }}>
-                          {formatBRL(prod.price_cents)}
-                        </span>
-                      </Link>
-                    );
-                  })}
-                  <Link
-                    href={buildSearchHref(searchTerm.trim())}
-                    onClick={() => {
-                      saveSearchTerm(searchTerm);
-                      setSearchExpanded(false);
-                    }}
-                    style={{
-                      padding: "8px 10px",
-                      fontSize: "12px",
-                      color: "var(--store-accent)",
-                      textDecoration: "none",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "6px",
-                      borderTop: "1px solid var(--store-border)",
-                    }}
-                  >
-                    <span>Ver todos os resultados para &ldquo;{searchTerm.trim()}&rdquo;</span>
-                    <IconArrowUpRight size={13} />
-                  </Link>
-                </>
-              ) : (
-                <div style={{ padding: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                  <span style={{ fontSize: "12px", color: "var(--store-muted)" }}>
-                    Nenhum produto exato encontrado para &ldquo;{searchTerm.trim()}&rdquo;.
-                  </span>
-                  <Link
-                    href="/loja/orcamentos"
-                    onClick={() => setSearchExpanded(false)}
-                    className="store-search-chip"
-                    style={{ alignSelf: "flex-start" }}
-                  >
-                    <IconCode size={12} />
-                    <span>Precisa sob medida? Simular orçamento</span>
-                  </Link>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Centro: Navegação Editorial Minimalista com GSAP Sliding Pill */}
-            <nav className="store-header-nav" aria-label="Navegação principal">
-              <div ref={navRef} className="store-header-nav-track">
-                <div ref={navPillRef} className="store-header-nav-pill" aria-hidden="true">
-                  <div ref={navSheenRef} className="store-header-nav-sheen" />
-                </div>
-                <div className="store-header-nav-list">
-                  {HEADER_NAV_ITEMS.map((item) => {
-                    const active = activeNavKey === item.key;
-                    return (
-                      <Link
-                        key={item.key}
-                        href={item.href}
-                        draggable={false}
-                        data-sliding-key={item.key}
-                        onClick={() => setOptimisticNav(item.key)}
-                        className={active ? "store-header-nav-link active" : "store-header-nav-link"}
-                      >
-                        {item.label}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            </nav>
-
-            {/* Direita: Ferramentas Minimalistas (Lupa, Rastrear, Favoritos, Sacola) */}
-            <div className="store-header-tools">
-              <button
-                type="button"
-                onClick={() => setSearchExpanded(true)}
-                className="store-tool-btn"
-                title="Buscar (tecla /)"
-                aria-label="Abrir busca"
-              >
-                <IconSearch size={16} />
-              </button>
-
-              <Link
-                href="/loja/rastrear"
-                className="store-tool-btn store-hide-mobile"
-                title="Rastrear pedido"
-                aria-label="Rastrear pedido"
-              >
-                <IconPackage size={16} />
-              </Link>
-
-              <button
-                type="button"
-                onClick={openWishlist}
-                className="store-tool-btn"
-                title="Favoritos e vistos recentemente"
-                aria-label="Abrir favoritos e histórico recente"
-              >
-                <IconHeart size={16} filled={favorites.length > 0} />
-                {favorites.length > 0 && <span className="store-tool-count">{favorites.length}</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={openCart}
-                className="store-tool-bag"
-                aria-label="Abrir sacola de compras"
-                title="Abrir carrinho"
-              >
-                <IconBag size={16} />
-                {itemCount > 0 && <span className="store-tool-bag-count">{itemCount}</span>}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-
-      {!searchExpanded && (
-        <div className="store-mobile-search-bar">
           <button
             type="button"
-            onClick={() => setSearchExpanded(true)}
-            className="store-mobile-search-trigger"
-            aria-label="Buscar produtos, sistemas PDV ou achados na SMKON"
+            onClick={openWishlist}
+            className="store-tool-btn"
+            title="Favoritos e vistos recentemente"
+            aria-label="Abrir favoritos e histórico recente"
           >
-            <IconSearch size={15} />
-            <span>Buscar hardware, PDV, Shopee...</span>
+            <IconHeart size={19} filled={favorites.length > 0} />
+            {favorites.length > 0 && <span className="store-tool-count">{favorites.length}</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={openCart}
+            className="store-tool-bag"
+            aria-label={`Abrir sacola de compras${itemCount > 0 ? `, ${itemCount} itens` : ""}`}
+            title="Abrir carrinho"
+          >
+            <IconBag size={19} />
+            {itemCount > 0 && <span className="store-tool-bag-count">{itemCount}</span>}
           </button>
         </div>
-      )}
+      </div>
 
+      {/* Linha 2 Mobile: Busca ampla sempre acessível */}
+      <div className="store-mobile-search-bar">
+        <form onSubmit={handleSearch} className="store-search-bar is-mobile" role="search">
+          <span className="store-search-bar-icon" aria-hidden="true">
+            <IconSearch size={18} />
+          </span>
+          <input
+            ref={mobileInputRef}
+            type="search"
+            role="combobox"
+            aria-label="Buscar produtos na SMKON"
+            aria-controls={mobileListboxId}
+            aria-expanded={searchFocused}
+            aria-autocomplete="list"
+            placeholder="Buscar produtos, PDV, Shopee..."
+            className="store-search-bar-input"
+            value={searchTerm}
+            onFocus={() => setSearchFocused(true)}
+            onKeyDown={handleKeyDown}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setSearchFocused(true);
+            }}
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => clearSearch(mobileInputRef)}
+              className="store-search-bar-clear"
+              aria-label="Limpar busca"
+            >
+              <IconClose size={16} />
+            </button>
+          )}
+        </form>
+        {searchFocused && renderDropdown(mobileListboxId)}
+      </div>
+
+      {/* Drawer Mobile de Navegação */}
       {mobileMenuOpen &&
         typeof document !== "undefined" &&
         createPortal(
           <div
             className="store-mobile-nav-overlay"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Menu da loja"
-            onClick={() => setMobileMenuOpen(false)}
+            data-store-portal="true"
+            role="presentation"
+            onClick={closeMobileMenu}
           >
-            <nav className="store-mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
-              <div className="store-mobile-nav-head">
+            <nav
+              id="store-mobile-nav-drawer"
+              ref={drawerRef}
+              className="store-mobile-nav-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu da loja"
+              tabIndex={-1}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="store-mobile-nav-head" data-sheet-drag-handle="true">
                 <Logo
-                  variant="horizontal-gold"
-                  className="store-header-official-svg"
-                  title={settings.store_name}
+                  variant="horizontal-matte"
+                  className="store-drawer-logo"
+                  title="SMKON"
                 />
                 <button
                   type="button"
-                  onClick={() => setMobileMenuOpen(false)}
+                  data-autofocus
+                  onClick={closeMobileMenu}
+                  className="store-mobile-nav-close"
                   aria-label="Fechar menu"
-                  style={{
-                    width: "36px",
-                    height: "36px",
-                    borderRadius: "999px",
-                    border: "1px solid rgba(9, 9, 11, 0.12)",
-                    background: "#f4f4f5",
-                    color: "#09090b",
-                    display: "inline-grid",
-                    placeItems: "center",
-                    cursor: "pointer",
-                  }}
                 >
-                  <IconClose size={18} />
+                  <IconClose size={20} />
                 </button>
               </div>
 
               <div className="store-mobile-nav-links">
-                {[
-                  { key: "home", label: "Início da Vitrine", href: "/", icon: <IconStar size={16} /> },
-                  { key: "todos", label: "Catálogo Completo", href: "/loja/produtos", icon: <IconBag size={16} /> },
-                  { key: "fisico", label: "Hardware & Periféricos", href: "/loja/produtos?tipo=fisico", icon: <IconPackage size={16} /> },
-                  { key: "digital", label: "Infoprodutos & Sistemas", href: "/loja/produtos?tipo=digital", icon: <IconCpu size={16} /> },
-                  { key: "shopee", label: "Achados Shopee", href: "/loja/produtos?tipo=shopee", icon: <IconArrowUpRight size={16} /> },
-                  { key: "orcamentos", label: "Sites, Apps & APIs", href: "/loja/orcamentos", icon: <IconCode size={16} /> },
-                  { key: "rastrear", label: "Rastrear Pedido", href: "/loja/rastrear", icon: <IconShield size={16} /> },
-                ].map((item) => {
-                  const isActive = activeNavKey === item.key;
+                <span className="store-mobile-nav-section-label">Navegar</span>
+                {mobileNavItems.map((item) => {
+                  const isActive = activeKey === item.key;
                   return (
                     <Link
                       key={item.key}
                       href={item.href}
-                      onClick={() => setMobileMenuOpen(false)}
+                      onClick={closeMobileMenu}
                       className={`store-mobile-nav-link ${isActive ? "active" : ""}`}
+                      aria-current={isActive ? "page" : undefined}
                     >
                       <span className="store-mobile-nav-link-left">
-                        {item.icon}
+                        <span className="store-mobile-nav-link-icon" aria-hidden="true">{item.icon}</span>
                         <span>{item.label}</span>
                       </span>
-                      <IconChevronRight size={15} />
+                      <IconChevronRight size={16} />
                     </Link>
                   );
                 })}
 
-                <div style={{ marginTop: "auto", paddingTop: "14px", borderTop: "1px solid rgba(9, 9, 11, 0.08)", display: "grid", gap: "8px" }}>
-                  <Link
-                    href="/loja/carrinho"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="store-btn store-btn-primary"
-                    style={{ width: "100%", textDecoration: "none" }}
-                  >
-                    <IconBag size={15} />
-                    <span>Ir para Sacola ({itemCount})</span>
-                  </Link>
-                </div>
+                {settings.categories_nav && settings.categories_nav.length > 0 && (
+                  <>
+                    <span className="store-mobile-nav-section-label">Categorias</span>
+                    {settings.categories_nav.slice(0, 6).map((cat) => (
+                      <Link
+                        key={cat.id || cat.slug}
+                        href={`/loja/produtos?categoria=${encodeURIComponent(cat.slug)}`}
+                        onClick={closeMobileMenu}
+                        className="store-mobile-nav-link is-sub"
+                      >
+                        <span>{cat.name}</span>
+                        <IconChevronRight size={15} />
+                      </Link>
+                    ))}
+                  </>
+                )}
+
+                <span className="store-mobile-nav-section-label">Atalhos</span>
+                <button
+                  type="button"
+                  className="store-mobile-nav-link"
+                  onClick={() => {
+                    closeMobileMenu();
+                    openWishlist();
+                  }}
+                >
+                  <span className="store-mobile-nav-link-left">
+                    <span className="store-mobile-nav-link-icon" aria-hidden="true">
+                      <IconHeart size={18} filled={favorites.length > 0} />
+                    </span>
+                    <span>Favoritos{favorites.length > 0 ? ` (${favorites.length})` : ""}</span>
+                  </span>
+                  <IconChevronRight size={16} />
+                </button>
+
+                <Link
+                  href="/loja/suporte"
+                  onClick={closeMobileMenu}
+                  className={`store-mobile-nav-link ${activeKey === "suporte" ? "active" : ""}`}
+                >
+                  <span className="store-mobile-nav-link-left">
+                    <span className="store-mobile-nav-link-icon" aria-hidden="true">
+                      <IconMessage size={18} />
+                    </span>
+                    <span>Suporte SMKON</span>
+                  </span>
+                  <IconChevronRight size={16} />
+                </Link>
+              </div>
+
+              <div className="store-mobile-nav-foot safe-bottom">
+                <Link
+                  href="/loja/carrinho"
+                  onClick={closeMobileMenu}
+                  className="store-btn store-btn-primary store-btn-block"
+                >
+                  <IconBag size={16} />
+                  <span>Ir para Sacola ({itemCount})</span>
+                </Link>
               </div>
             </nav>
           </div>,

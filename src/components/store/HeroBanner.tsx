@@ -10,13 +10,10 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
   const activeList = banners.filter((b) => b.active);
   const items = activeList.length > 0 ? activeList : banners;
   const [index, setIndex] = useState(0);
-  const [dragX, setDragX] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
 
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const dragStartXRef = useRef<number | null>(null);
   const draggedEnoughRef = useRef(false);
-
-  // Sem troca automática (L2, P2-7): o cliente troca o banner pelas setas, pontos ou arraste.
 
   if (items.length === 0) return null;
 
@@ -31,24 +28,34 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
     if ((e.target as HTMLElement)?.closest("a, button")) return;
     dragStartXRef.current = e.clientX;
     draggedEnoughRef.current = false;
-    setIsDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (gridRef.current) {
+      gridRef.current.style.transition = "none";
+    }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignora em eventos sintéticos
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (dragStartXRef.current === null) return;
+    if (dragStartXRef.current === null || !gridRef.current) return;
     const delta = e.clientX - dragStartXRef.current;
     if (Math.abs(delta) > 8) draggedEnoughRef.current = true;
-    const resisted = delta * 0.45;
-    setDragX(Math.max(-140, Math.min(140, resisted)));
+    const resisted = Math.max(-140, Math.min(140, delta * 0.45));
+    gridRef.current.style.transform = `translate3d(${resisted}px, 0, 0)`;
+    gridRef.current.style.opacity = String(Math.max(0.76, 1 - Math.abs(resisted) / 420));
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLElement>) => {
     if (dragStartXRef.current === null) return;
     const delta = e.clientX - dragStartXRef.current;
     dragStartXRef.current = null;
-    setIsDragging(false);
-    setDragX(0);
+    if (gridRef.current) {
+      gridRef.current.style.transition = "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease";
+      gridRef.current.style.transform = "";
+      gridRef.current.style.opacity = "";
+    }
 
     if (delta <= -45) {
       setIndex((prev) => (prev + 1) % items.length);
@@ -72,19 +79,9 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
           draggedEnoughRef.current = false;
         }
       }}
-      style={{
-        cursor: items.length > 1 ? (isDragging ? "grabbing" : "grab") : undefined,
-        userSelect: "none",
-      }}
+      data-draggable={items.length > 1 ? "true" : undefined}
     >
-      <div
-        className="store-hero-grid"
-        style={{
-          transform: dragX !== 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
-          opacity: dragX !== 0 ? Math.max(0.72, 1 - Math.abs(dragX) / 380) : 1,
-          transition: isDragging ? "none" : "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease",
-        }}
-      >
+      <div ref={gridRef} className="store-hero-grid">
         <div className="store-hero-content">
           {current.badge_text && (
             <span className="store-hero-badge">{current.badge_text}</span>
@@ -113,7 +110,7 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
             height={420}
             priority
             draggable={false}
-            style={{ objectFit: "cover", width: "100%", height: "100%" }}
+            className="store-hero-image"
           />
         </div>
       </div>

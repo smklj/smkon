@@ -1,11 +1,9 @@
 "use client";
 
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import gsap from "gsap";
-import { useSlidingPill } from "@/components/ui/SlidingPill";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { ProductCard } from "./ProductCard";
@@ -36,6 +34,14 @@ function calcDiscountRatio(product: StoreProduct): number {
   return (product.compare_at_price_cents - product.price_cents) / product.compare_at_price_cents;
 }
 
+const TABS: Array<{ key: VitrineTab; label: string; icon: React.ReactNode }> = [
+  { key: "todos", label: "Tudo", icon: <IconStar size={14} /> },
+  { key: "fisico", label: "Físicos", icon: <IconBag size={14} /> },
+  { key: "digital", label: "Digitais", icon: <IconCpu size={14} /> },
+  { key: "shopee", label: "Achados Shopee", icon: <IconBag size={14} /> },
+  { key: "ofertas", label: "Com desconto", icon: <IconZap size={14} /> },
+];
+
 export function SmartDiscoveryShelf({
   products,
   children,
@@ -60,40 +66,7 @@ export function SmartDiscoveryShelf({
       .slice(0, 4);
   }, [products, recentIds]);
 
-  const handleSelectTab = (key: string | null) => {
-    if (
-      key === "todos" ||
-      key === "fisico" ||
-      key === "digital" ||
-      key === "shopee" ||
-      key === "ofertas" ||
-      key === "trilha"
-    ) {
-      setActiveTab(key);
-    }
-  };
-
-  const { containerRef, pillRef, sheenRef } = useSlidingPill({
-    activeKey: activeTab,
-    orientation: "horizontal",
-    onScrubKey: handleSelectTab,
-    onCommitKey: handleSelectTab,
-  });
-
-  const gridRef = useRef<HTMLDivElement | null>(null);
   const showInteractiveGrid = activeTab !== "todos" || sortMode !== "relevance";
-
-  useEffect(() => {
-    if (!showInteractiveGrid) return;
-    const el = gridRef.current;
-    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    gsap.killTweensOf(el);
-    gsap.fromTo(
-      el,
-      { opacity: 0, y: 10 },
-      { opacity: 1, y: 0, duration: 0.28, ease: "power3.out", clearProps: "transform" },
-    );
-  }, [activeTab, sortMode, showInteractiveGrid]);
 
   const filteredProducts = useMemo(() => {
     let list = [...products];
@@ -122,119 +95,62 @@ export function SmartDiscoveryShelf({
 
   return (
     <>
-      {/* Barra Horizontal Deslizante Inteligente */}
       <section className="store-pill-toolbar" aria-label="Filtrar a vitrine">
-        <div ref={containerRef} className="store-pill-tabs-wrap">
-          <div ref={pillRef} className="store-pill-indicator" aria-hidden="true">
-            <div ref={sheenRef} className="store-pill-indicator-sheen" />
-          </div>
-
+        <div className="store-pill-tabs-wrap">
           <div className="store-pill-tabs-list" role="tablist" aria-label="Filtrar vitrine">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "todos"}
-              data-sliding-key="todos"
-              onClick={() => setActiveTab("todos")}
-              className={activeTab === "todos" ? "store-pill-tab active" : "store-pill-tab"}
-            >
-              <IconStar size={13} />
-              <span>Tudo</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "fisico"}
-              data-sliding-key="fisico"
-              onClick={() => setActiveTab("fisico")}
-              className={activeTab === "fisico" ? "store-pill-tab active" : "store-pill-tab"}
-            >
-              <IconBag size={13} />
-              <span>Físicos</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "digital"}
-              data-sliding-key="digital"
-              onClick={() => setActiveTab("digital")}
-              className={activeTab === "digital" ? "store-pill-tab active" : "store-pill-tab"}
-            >
-              <IconCpu size={13} />
-              <span>Digitais</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "shopee"}
-              data-sliding-key="shopee"
-              onClick={() => setActiveTab("shopee")}
-              className={activeTab === "shopee" ? "store-pill-tab active" : "store-pill-tab"}
-            >
-              <IconBag size={13} />
-              <span>Achados Shopee</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "ofertas"}
-              data-sliding-key="ofertas"
-              onClick={() => setActiveTab("ofertas")}
-              className={activeTab === "ofertas" ? "store-pill-tab active" : "store-pill-tab"}
-            >
-              <IconZap size={13} />
-              <span>Com desconto</span>
-            </button>
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === t.key}
+                onClick={() => setActiveTab(t.key)}
+                className={activeTab === t.key ? "store-pill-tab active" : "store-pill-tab"}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === "trilha"}
-              data-sliding-key="trilha"
               onClick={() => setActiveTab("trilha")}
               className={activeTab === "trilha" ? "store-pill-tab active" : "store-pill-tab"}
             >
-              <IconHeart size={13} filled={favorites.length > 0} />
+              <IconHeart size={14} filled={favorites.length > 0} />
               <span>Favoritos e vistos{trilhaCount > 0 ? ` (${trilhaCount})` : ""}</span>
             </button>
           </div>
         </div>
 
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+        <label className="store-pill-sort">
           <IconSliders size={14} />
+          <span className="sr-only">Ordenação rápida da vitrine</span>
           <select
             aria-label="Ordenação rápida da vitrine"
             value={sortMode}
             onChange={(e) => setSortMode(e.target.value as SortMode)}
-            style={{
-              height: "32px",
-              background: "var(--store-card)",
-              border: "1px solid var(--store-border)",
-              borderRadius: "8px",
-              color: "var(--store-text)",
-              fontSize: "12px",
-              padding: "0 10px",
-              cursor: "pointer",
-            }}
+            className="store-pill-sort-select"
           >
             <option value="relevance">Ordem da loja</option>
             <option value="price_asc">Menor preço</option>
             <option value="price_desc">Maior preço</option>
           </select>
-        </div>
+        </label>
       </section>
 
-      {/* Faixa "Vistos Recentemente" só aparece se o usuário interagiu com produtos */}
       {!showInteractiveGrid && recentProducts.length > 0 && (
         <section className="store-recent-strip" aria-label="Produtos vistos recentemente">
           <div className="store-recent-header">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "7px", fontSize: "12px", fontWeight: 700, color: "var(--store-accent)" }}>
+            <span className="store-recent-kicker">
               <IconHistory size={14} />
               <span>Continuar de onde você parou</span>
             </span>
             <button
               type="button"
               onClick={openWishlist}
-              style={{ background: "none", border: 0, color: "var(--store-muted)", fontSize: "11px", cursor: "pointer", textDecoration: "underline" }}
+              className="store-recent-link"
             >
               Ver salvos ({favorites.length})
             </button>
@@ -244,18 +160,14 @@ export function SmartDiscoveryShelf({
               <Link key={p.id} href={`/loja/produtos/${p.slug}`} className="store-recent-item">
                 <Image
                   src={p.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER}
-                  alt={p.name}
-                  width={42}
-                  height={42}
-                  style={{ width: 42, height: 42, borderRadius: "8px", objectFit: "cover", flexShrink: 0 }}
+                  alt=""
+                  width={44}
+                  height={44}
+                  className="store-recent-item-img"
                 />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--store-text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {p.name}
-                  </div>
-                  <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--store-accent)" }}>
-                    {formatBRL(p.price_cents)}
-                  </div>
+                <div className="store-recent-item-body">
+                  <div className="store-recent-item-name">{p.name}</div>
+                  <div className="store-recent-item-price">{formatBRL(p.price_cents)}</div>
                 </div>
               </Link>
             ))}
@@ -264,22 +176,24 @@ export function SmartDiscoveryShelf({
       )}
 
       {showInteractiveGrid ? (
-        <section ref={gridRef} className="store-section">
+        <section className="store-section">
           <div className="store-section-header">
             <div>
-              <span className="store-section-kicker">{filteredProducts.length} {filteredProducts.length === 1 ? "produto" : "produtos"}</span>
+              <span className="store-section-kicker">
+                {filteredProducts.length} {filteredProducts.length === 1 ? "produto" : "produtos"}
+              </span>
               <h2 className="store-section-title">
                 {activeTab === "fisico"
                   ? "Produtos físicos"
                   : activeTab === "digital"
-                  ? "Produtos digitais"
-                  : activeTab === "shopee"
-                  ? "Achados da Shopee"
-                  : activeTab === "ofertas"
-                  ? "Com desconto"
-                  : activeTab === "trilha"
-                  ? "Favoritos e vistos recentemente"
-                  : "Todos os produtos"}
+                    ? "Produtos digitais"
+                    : activeTab === "shopee"
+                      ? "Achados da Shopee"
+                      : activeTab === "ofertas"
+                        ? "Com desconto"
+                        : activeTab === "trilha"
+                          ? "Favoritos e vistos recentemente"
+                          : "Todos os produtos"}
               </h2>
             </div>
             <button
@@ -288,23 +202,23 @@ export function SmartDiscoveryShelf({
                 setActiveTab("todos");
                 setSortMode("relevance");
               }}
-              className="store-btn store-btn-secondary"
-              style={{ padding: "6px 12px", fontSize: "12px" }}
+              className="store-btn store-btn-secondary store-btn-sm"
             >
               Mostrar tudo
             </button>
           </div>
 
           {filteredProducts.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "48px 20px", background: "var(--store-surface)", borderRadius: "14px", border: "1px solid var(--store-border)" }}>
-              <p style={{ color: "var(--store-muted)", fontSize: "13px", marginBottom: "14px" }}>
-                Você ainda não salvou ou visualizou produtos para montar sua trilha.
+            <div className="store-empty-card">
+              <p className="store-empty-card-text">
+                {activeTab === "trilha"
+                  ? "Você ainda não salvou ou visualizou produtos para montar sua trilha."
+                  : "Nenhum produto encontrado nesta seleção."}
               </p>
               <button
                 type="button"
                 onClick={() => setActiveTab("todos")}
-                className="store-btn store-btn-primary"
-                style={{ fontSize: "12px", padding: "8px 16px" }}
+                className="store-btn store-btn-primary store-btn-sm"
               >
                 Explorar Produtos
               </button>
