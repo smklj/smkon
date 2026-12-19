@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { log } from "@/lib/observability/log";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
 import { createPixPayment, createPreference, getMercadoPagoAccessToken } from "@/lib/integrations/mercado-pago/client";
 import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
 import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
@@ -449,6 +450,10 @@ export async function POST(request: NextRequest) {
     if (orderId && organizationId) {
       await recordOrderAttribution(supabase, { orderId, organizationId, attribution });
     }
+
+    revalidateStorefront({
+      slugs: Array.from(prodMap.values()).map((p) => p.slug),
+    });
 
     const payer = {
       email: cleanEmail,

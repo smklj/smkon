@@ -7,6 +7,7 @@ import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrat
 import { createDeliveryToken, finalizeDigitalDeliveries, type DeliveryToken } from "@/lib/store/digital-delivery-service";
 import { isOrderClosed } from "@/lib/commerce/digital-delivery";
 import { recordPurchaseEvent } from "@/lib/analytics/server";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
   switch (status) {
@@ -221,6 +222,10 @@ export async function POST(request: NextRequest) {
     if (mappedStatus === "approved" && order.has_digital_items && !idempotent && !orderClosed) {
       const delivery = await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
       log("info", "mp.webhook.digital_delivery", { orderCode: externalReference, emailStatus: delivery.emailStatus });
+    }
+
+    if (mappedStatus === "cancelled" || mappedStatus === "rejected" || mappedStatus === "refunded") {
+      revalidateStorefront();
     }
 
     log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult: resultObj });

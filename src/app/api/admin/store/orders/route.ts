@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { requirePanelPermission } from "@/lib/admin/access";
 import { orderUpdateErrorMessage, validateOrderUpdate, type OrderSnapshot } from "@/lib/admin/order-status";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
 import {
   ADMIN_ORDER_LIST_LIMIT,
   ORDER_TABLE_SPEC,
@@ -160,6 +161,10 @@ export async function PATCH(request: Request) {
       const message = orderUpdateErrorMessage(code);
       if (message) return jsonError(422, code, message);
       throw error;
+    }
+
+    if (check.value.toStatus === "cancelled") {
+      revalidateStorefront();
     }
 
     return NextResponse.json({ result: data });

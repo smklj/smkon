@@ -62,10 +62,20 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
         <div className="store-footer-col">
           <h5>Categorias</h5>
           <ul>
-            <li><Link href="/loja/produtos?tipo=fisico">Hardware & Periféricos</Link></li>
-            <li><Link href="/loja/produtos?tipo=digital">Infoprodutos & Sistemas</Link></li>
-            <li><Link href="/loja/produtos?tipo=shopee">Achados da Shopee</Link></li>
-            <li><Link href="/loja/orcamentos">Sites, APIs & Orçamentos</Link></li>
+            {settings.categories_nav && settings.categories_nav.length > 0 ? (
+              settings.categories_nav.slice(0, 5).map((cat) => (
+                <li key={cat.id || cat.slug}>
+                  <Link href={`/loja/produtos?categoria=${encodeURIComponent(cat.slug)}`}>{cat.name}</Link>
+                </li>
+              ))
+            ) : (
+              <>
+                <li><Link href="/loja/produtos?tipo=fisico">Hardware & Periféricos</Link></li>
+                <li><Link href="/loja/produtos?tipo=digital">Infoprodutos & Sistemas</Link></li>
+                <li><Link href="/loja/produtos?tipo=shopee">Achados da Shopee</Link></li>
+                <li><Link href="/loja/orcamentos">Sites, APIs & Orçamentos</Link></li>
+              </>
+            )}
             <li><Link href="/loja/produtos">Catálogo Completo</Link></li>
           </ul>
         </div>
@@ -73,12 +83,14 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
         <div className="store-footer-col">
           <h5>Atendimento & Ajuda</h5>
           <ul>
-            <li>
-              <span>E-mail: </span>
-              <a href={`mailto:${settings.support_email || "suporte@smkon.com.br"}`}>
-                {settings.support_email || "suporte@smkon.com.br"}
-              </a>
-            </li>
+            <li><Link href="/loja/suporte">Central de Suporte & Protocolos</Link></li>
+            <li><Link href="/loja/rastrear">Rastrear Pedido</Link></li>
+            {settings.support_email && (
+              <li>
+                <span>E-mail: </span>
+                <a href={`mailto:${settings.support_email}`}>{settings.support_email}</a>
+              </li>
+            )}
             {settings.support_whatsapp && (
               <li>
                 <span>WhatsApp: </span>
@@ -87,8 +99,9 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
                 </a>
               </li>
             )}
-            <li><Link href="/loja/suporte">Central de Suporte</Link></li>
-            <li><Link href="/loja/rastrear">Rastrear Pedido</Link></li>
+            {settings.support_hours_label && (
+              <li style={{ fontSize: "12px", color: "var(--store-muted)" }}>{settings.support_hours_label}</li>
+            )}
           </ul>
         </div>
 
@@ -97,15 +110,15 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
           <div style={{ display: "flex", flexDirection: "column", gap: "11px", fontSize: "12px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
               <span style={{ color: "var(--store-accent)" }}><IconShield size={15} /></span>
-              <span>Criptografia SSL 256-bit ponta a ponta</span>
+              <span>Ambiente protegido por HTTPS/TLS</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
               <span style={{ color: "var(--store-accent)" }}><IconZap size={15} /></span>
-              <span>PIX com confirmação em tempo real</span>
+              <span>Checkout verificado e acompanhamento por protocolo</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
               <span style={{ color: "var(--store-accent)" }}><IconPackage size={15} /></span>
-              <span>Envio rastreado Correios & transportadoras</span>
+              <span>Entrega digital e envio rastreado para itens físicos</span>
             </div>
           </div>
         </div>
@@ -113,7 +126,9 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
 
       <div className="store-footer-bottom">
         <div>
-          © {new Date().getFullYear()} SMKON Tecnologia e Comércio. Todos os direitos reservados.
+          © {new Date().getFullYear()} {settings.legal_business_name || settings.store_name || "SMKON Tecnologia e Comércio"}.
+          {settings.legal_document ? ` CNPJ/CPF: ${settings.legal_document}.` : ""}
+          {settings.legal_address ? ` ${settings.legal_address}.` : ""} Todos os direitos reservados.
         </div>
         <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
           <Link href="/loja/termos">Termos de Uso</Link>
