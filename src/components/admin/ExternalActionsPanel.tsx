@@ -230,7 +230,7 @@ export function ExternalActionsPanel() {
                 <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="button button-secondary"
                     disabled={isBusy}
                     onClick={() => handleCancel(item.id)}
                     style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
@@ -242,7 +242,7 @@ export function ExternalActionsPanel() {
                     <>
                       <button
                         type="button"
-                        className="btn btn-danger"
+                        className="button button-danger"
                         disabled={isBusy}
                         onClick={() => handleDecide(item.id, "rejected", item.payload_hash)}
                         style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
@@ -251,7 +251,7 @@ export function ExternalActionsPanel() {
                       </button>
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="button button-secondary"
                         disabled={isBusy}
                         onClick={() => handleDecide(item.id, "approved", item.payload_hash, false)}
                         style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
@@ -260,7 +260,7 @@ export function ExternalActionsPanel() {
                       </button>
                       <button
                         type="button"
-                        className="btn btn-primary"
+                        className="button button-primary"
                         disabled={isBusy}
                         onClick={() => handleDecide(item.id, "approved", item.payload_hash, true)}
                         style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
@@ -271,7 +271,7 @@ export function ExternalActionsPanel() {
                   ) : (
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="button button-primary"
                       disabled={isBusy}
                       onClick={() => handleExecute(item.id)}
                       style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}

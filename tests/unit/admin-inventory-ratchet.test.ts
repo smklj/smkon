@@ -54,31 +54,31 @@ function count(pattern: RegExp): { total: number; where: string[] } {
   return { total, where };
 }
 
-/** Linha de base medida em 05/12/2026 (Marco A0); baixada no A0.1 (06/12/2026). Só pode diminuir. */
+/** Linha de base zerada no Lote 4 da auditoria: todas as dívidas do Painel eliminadas (alvo = 0). */
 const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
   {
     id: "alert-nativo",
     why: "feedback por window.alert em vez de toast/feedback padronizado (A3)",
     pattern: /\balert\(/,
-    max: 5,
+    max: 0,
   },
   {
     id: "classe-btn-inexistente",
     why: 'className="btn ..." não existe no CSS do app (o padrão é "button button-*"): botões sem estilo',
     pattern: /className="btn /,
-    max: 5,
+    max: 0,
   },
   {
     id: "catch-silencioso",
     why: "catch vazio/ignorado: erro de rede vira estado vazio falso, sem retry",
     pattern: /catch \{\s*\n\s*\/\/ (Ignora|Fallback)|\.catch\(\(\) => \{\}\)/,
-    max: 3,
+    max: 0,
   },
   {
     id: "status-de-provedor-fixo",
     why: 'status "Ativo" escrito à mão para Mercado Pago/Melhor Envio, sem checar credencial (A1)',
     pattern: /Status dos Provedores Integrados/,
-    max: 1,
+    max: 0,
   },
   {
     id: "score-fabricado",

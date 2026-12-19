@@ -26,22 +26,48 @@ async function authContext() {
   return { supabase, workspace, userId: user.id } as const;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const ctx = await authContext();
     if ("response" in ctx) return ctx.response;
 
+    const url = new URL(request.url);
+    const search = (url.searchParams.get("q") || "").trim().slice(0, 80);
+    const mode = (url.searchParams.get("mode") || "").trim();
+    const published = url.searchParams.get("published");
+    const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("pageSize") || "50", 10) || 50));
+    const offset = (page - 1) * pageSize;
+
     const serviceClient = createServiceClient() || ctx.supabase;
-    const { data, error } = await serviceClient
+    let query = serviceClient
       .from("products")
-      .select("*")
+      .select("*", { count: "exact" })
       .eq("organization_id", ctx.workspace.organizationId)
-      .neq("status", "archived")
-      .order("updated_at", { ascending: false });
+      .neq("status", "archived");
+
+    if (mode === "internal_physical" || mode === "internal_digital" || mode === "external_affiliate") {
+      query = query.eq("fulfillment_mode", mode);
+    }
+    if (published === "true") query = query.eq("is_published_in_store", true);
+    if (published === "false") query = query.eq("is_published_in_store", false);
+    if (search) {
+      const safe = search.replace(/[%_,()]/g, "");
+      if (safe) query = query.or(`name.ilike.%${safe}%,sku.ilike.%${safe}%,category.ilike.%${safe}%`);
+    }
+
+    const { data, count, error } = await query
+      .order("updated_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
 
     if (error) throw error;
 
-    return NextResponse.json({ products: data ?? [] });
+    return NextResponse.json({
+      products: data ?? [],
+      total: count ?? (data?.length ?? 0),
+      page,
+      pageSize,
+    });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.get", err, "Falha ao carregar produtos da loja.");
   }

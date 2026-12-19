@@ -34,19 +34,39 @@ function optionalString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const ctx = await authContext();
     if ("response" in ctx) return ctx.response;
     const organizationId = ctx.workspace.organizationId;
 
+    const url = new URL(request.url);
+    const search = (url.searchParams.get("q") || "").trim().slice(0, 80);
+    const statusFilter = (url.searchParams.get("status") || "").trim();
+    const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
+    const pageSize = Math.min(
+      ADMIN_ORDER_LIST_LIMIT,
+      Math.max(1, Number.parseInt(url.searchParams.get("pageSize") || "30", 10) || 30),
+    );
+    const offset = (page - 1) * pageSize;
+
+    let ordersQuery = ctx.supabase
+      .from("store_orders")
+      .select(ADMIN_ORDER_COLUMNS, { count: "exact" })
+      .eq("organization_id", organizationId);
+
+    if (["pending_payment", "paid", "preparing", "shipped", "delivered", "cancelled", "refunded"].includes(statusFilter)) {
+      ordersQuery = ordersQuery.eq("status", statusFilter);
+    }
+    if (search) {
+      const safe = search.replace(/[%_,()]/g, "");
+      if (safe) {
+        ordersQuery = ordersQuery.or(`order_code.ilike.%${safe}%,customer_name.ilike.%${safe}%,customer_email.ilike.%${safe}%`);
+      }
+    }
+
     const [list, summary] = await Promise.all([
-      ctx.supabase
-        .from("store_orders")
-        .select(ADMIN_ORDER_COLUMNS)
-        .eq("organization_id", organizationId)
-        .order("created_at", { ascending: false })
-        .limit(ADMIN_ORDER_LIST_LIMIT),
+      ordersQuery.order("created_at", { ascending: false }).range(offset, offset + pageSize - 1),
       ctx.supabase.rpc("store_admin_order_summary", { p_organization_id: organizationId }),
     ]);
 
@@ -58,6 +78,9 @@ export async function GET() {
 
     return NextResponse.json({
       orders: rows.map(mapAdminOrderRow),
+      total: list.count ?? rows.length,
+      page,
+      pageSize,
       summary: mapOrderSummary(summaryRow),
       listLimit: ADMIN_ORDER_LIST_LIMIT,
     });

@@ -22,6 +22,11 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPath, setMenuPath] = useState(pathname);
 
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0] ?? null;
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => !item.allowedRoles || !activeWorkspace || item.allowedRoles.includes(activeWorkspace.role),
+  );
+
   // Fecha o menu móvel ao navegar (ajuste durante o render, sem efeito).
   if (menuPath !== pathname) {
     setMenuPath(pathname);
@@ -56,7 +61,7 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
         <nav className="app-nav" aria-label="Módulos">
           <p className="app-nav-title">Operação</p>
           <ul>
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const active = item.href ? isActive(pathname, item.href) : false;
               const content = (
                 <>
