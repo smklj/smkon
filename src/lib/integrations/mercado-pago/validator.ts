@@ -22,9 +22,10 @@ export function verifyMercadoPagoWebhook({
   dataId,
   webhookSecret,
 }: VerifyMpWebhookParams): boolean {
-  if (!webhookSecret) {
-    log("warn", "mp.webhook.skip_validation", { reason: "no_secret_configured" });
-    return true; // Se o lojista ainda não configurou secret no ambiente de teste
+  const cleanSecret = webhookSecret.trim();
+  if (!cleanSecret) {
+    log("error", "mp.webhook.secret_not_configured", { reason: "fail_closed_missing_secret" });
+    return false;
   }
 
   if (!xSignatureHeader) {
@@ -56,7 +57,7 @@ export function verifyMercadoPagoWebhook({
   }
 
   const manifest = `id:${dataId ?? ""};request-id:${xRequestIdHeader ?? ""};ts:${ts};`;
-  const computedHash = createHmac("sha256", webhookSecret).update(manifest).digest("hex");
+  const computedHash = createHmac("sha256", cleanSecret).update(manifest).digest("hex");
 
   try {
     const v1Buf = Buffer.from(v1, "hex");

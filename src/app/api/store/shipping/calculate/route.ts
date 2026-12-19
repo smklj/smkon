@@ -1,8 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { calculateShipping, getMelhorEnvioToken } from "@/lib/integrations/melhor-envio/client";
-import { SHIPPING_ESTIMATE_NOTICE, markEstimate, withFreeShipping } from "@/lib/commerce/shipping";
+import {
+  SHIPPING_ESTIMATE_NOTICE,
+  markEstimate,
+  resolveVerifiedShippingPackage,
+  withFreeShipping,
+  type ShippingCatalogProduct,
+  type ShippingCatalogVariant,
+} from "@/lib/commerce/shipping";
+import { DEMO_STORE_PRODUCTS } from "@/lib/store/demo-catalog";
+import { isDemoCatalogEnabled, isDemoProductId } from "@/lib/store/catalog-source";
 import { getStoreSettings } from "@/lib/store/repository";
+import { createServiceClient } from "@/lib/supabase/service";
 import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,11 +27,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const { destinationPostalCode, postalCode, items } = body;
-    const rawDest = destinationPostalCode || postalCode;
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) {
+      return NextResponse.json({ error: "Corpo da requisição inválido.", code: "invalid_input" }, { status: 400 });
+    }
 
-    if (!rawDest || !Array.isArray(items) || items.length === 0 || items.length > 30) {
+    const rawDest = body.destinationPostalCode || body.postalCode;
+    const rawItems = body.items;
+
+    if (!rawDest || !Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 30) {
       return NextResponse.json(
         { error: "CEP de destino e itens são obrigatórios (máximo 30 itens).", code: "invalid_input" },
         { status: 400 },
@@ -34,14 +50,105 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Apenas produtos físicos exigem frete
-    type ShippingItem = { fulfillmentMode?: string; productId?: string; id?: string; dimensions?: { width?: number; height?: number; length?: number }; width?: number; height?: number; length?: number; weightGrams?: number; weight?: number; priceCents?: number; price?: number; quantity?: number };
-    const typedItems = items as ShippingItem[];
-    const physicalItems = typedItems.filter(
-      (item) => !item.fulfillmentMode || item.fulfillmentMode === "internal_physical",
-    );
+    const requestedItems = rawItems.map((entry) => {
+      const obj = typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : {};
+      return {
+        productId: String(obj.productId || obj.id || "").trim(),
+        variantId: typeof obj.variantId === "string" && obj.variantId.trim() ? obj.variantId.trim() : null,
+        quantity: Number(obj.quantity ?? 1),
+      };
+    });
 
-    if (physicalItems.length === 0) {
+    const productIds = Array.from(new Set(requestedItems.map((i) => i.productId).filter(Boolean)));
+    const dbProductIds = productIds.filter((id) => UUID_RE.test(id));
+    const demoAllowed = isDemoCatalogEnabled();
+
+    const productsById = new Map<string, ShippingCatalogProduct>();
+    const variantsById = new Map<string, ShippingCatalogVariant>();
+    let organizationId: string | undefined;
+
+    if (demoAllowed) {
+      for (const id of productIds) {
+        if (!isDemoProductId(id)) continue;
+        const demo = DEMO_STORE_PRODUCTS.find((p) => p.id === id);
+        if (demo) {
+          productsById.set(demo.id, {
+            id: demo.id,
+            fulfillment_mode: demo.fulfillment_mode,
+            price_cents: demo.price_cents,
+            weight_grams: demo.weight_grams,
+            width_cm: demo.width_cm,
+            height_cm: demo.height_cm,
+            length_cm: demo.length_cm,
+          });
+        }
+      }
+    }
+
+    if (dbProductIds.length > 0) {
+      const supabase = createServiceClient();
+      if (!supabase) {
+        return NextResponse.json(
+          { error: "Serviço de cotação indisponível no momento.", code: "service_unavailable" },
+          { status: 503 },
+        );
+      }
+
+      const { data: dbProducts, error: prodError } = await supabase
+        .from("products")
+        .select("id, organization_id, fulfillment_mode, price_cents, weight_grams, width_cm, height_cm, length_cm")
+        .in("id", dbProductIds)
+        .eq("is_published_in_store", true)
+        .neq("status", "archived");
+
+      if (prodError) {
+        return NextResponse.json(
+          { error: "Falha ao consultar produtos para cálculo de frete.", code: "shipping_lookup_error" },
+          { status: 500 },
+        );
+      }
+
+      for (const row of dbProducts ?? []) {
+        if (!organizationId) organizationId = row.organization_id;
+        productsById.set(row.id, {
+          id: row.id,
+          fulfillment_mode: row.fulfillment_mode,
+          price_cents: row.price_cents,
+          weight_grams: row.weight_grams,
+          width_cm: row.width_cm,
+          height_cm: row.height_cm,
+          length_cm: row.length_cm,
+        });
+      }
+
+      const variantIds = Array.from(
+        new Set(requestedItems.map((i) => i.variantId).filter((id): id is string => Boolean(id && UUID_RE.test(id)))),
+      );
+      if (variantIds.length > 0) {
+        const { data: dbVariants, error: varError } = await supabase
+          .from("product_variants")
+          .select("id, product_id, price_cents, is_active")
+          .in("id", variantIds);
+
+        if (varError) {
+          return NextResponse.json(
+            { error: "Falha ao consultar variações para cálculo de frete.", code: "shipping_lookup_error" },
+            { status: 500 },
+          );
+        }
+
+        for (const v of dbVariants ?? []) {
+          variantsById.set(v.id, v);
+        }
+      }
+    }
+
+    const pkg = resolveVerifiedShippingPackage(requestedItems, productsById, variantsById);
+    if (!pkg.ok) {
+      return NextResponse.json({ error: pkg.error, code: pkg.code }, { status: 400 });
+    }
+
+    if (!pkg.value.hasPhysical) {
       return NextResponse.json({
         options: [
           {
@@ -57,30 +164,22 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const settings = await getStoreSettings();
+    const settings = await getStoreSettings(organizationId);
     const originPostalCode = settings.shipping_origin_cep || "01001000";
 
     const quotes = await calculateShipping({
       originPostalCode,
       destinationPostalCode: cleanDest,
-      items: physicalItems.map((item) => ({
-        id: String(item.productId || item.id),
-        width: Number(item.dimensions?.width || item.width || 15),
-        height: Number(item.dimensions?.height || item.height || 5),
-        length: Number(item.dimensions?.length || item.length || 20),
-        weight: Math.max(0.1, Math.min(50, Number((item.weightGrams ? item.weightGrams / 1000 : item.weight) || 0.3))),
-        insurance_value: Math.max(1, Number((item.priceCents ? item.priceCents / 100 : item.price) || 10)),
-        quantity: Math.max(1, Math.min(100, Math.round(Number(item.quantity || 1)))),
-      })),
+      items: pkg.value.physicalItems,
     });
 
     // Sem token do Melhor Envio o cliente devolve a tabela da loja: a resposta sai marcada (P0-5).
     const isEstimate = !getMelhorEnvioToken();
-    const subtotalCents = typedItems.reduce(
-      (acc, item) => acc + Number(item.priceCents || 0) * Number(item.quantity || 1),
-      0,
+    const options = withFreeShipping(
+      markEstimate(quotes, isEstimate),
+      pkg.value.subtotalCents,
+      settings.free_shipping_min_cents,
     );
-    const options = withFreeShipping(markEstimate(quotes, isEstimate), subtotalCents, settings.free_shipping_min_cents);
 
     return NextResponse.json({
       options,

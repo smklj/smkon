@@ -37,17 +37,6 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: "Pedido não encontrado.", code: "order_not_found" }, { status: 404 });
   }
 
-  // Modo apenas status usado pelo polling da tela de pagamento (sem PII)
-  if (mode === "status") {
-    return NextResponse.json({
-      order: {
-        order_code: meta.order_code,
-        status: meta.status,
-        payment_status: meta.payment_status,
-      },
-    });
-  }
-
   const cookieValue = request.cookies.get(orderAccessCookieName(cleanCode))?.value;
   const hasCookieAccess = hasValidOrderAccessCookie({
     orderCode: meta.order_code,
@@ -63,6 +52,17 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       { error: "Informe o e-mail usado na compra para acessar os detalhes do pedido.", code: "email_required" },
       { status: 401 },
     );
+  }
+
+  // Modo apenas status usado pelo polling da tela de pagamento (exige sessão/cookie válido do pedido)
+  if (mode === "status") {
+    return NextResponse.json({
+      order: {
+        order_code: meta.order_code,
+        status: meta.status,
+        payment_status: meta.payment_status,
+      },
+    });
   }
 
   const order = await getStoreOrderByCode(cleanCode);

@@ -41,8 +41,13 @@ export async function POST(request: NextRequest) {
     const dataId = body?.data?.id || searchParams.get("id") || searchParams.get("data.id");
     const topic = String(body?.type || body?.action || searchParams.get("topic") || searchParams.get("type") || "");
 
-    // Validação criptográfica da assinatura
-    const webhookSecret = process.env.MERCADO_PAGO_WEBHOOK_SECRET || "";
+    // Validação criptográfica obrigatória (fail-closed: sem segredo, recusa a requisição)
+    const webhookSecret = (process.env.MERCADO_PAGO_WEBHOOK_SECRET || "").trim();
+    if (!webhookSecret) {
+      log("error", "mp.webhook.secret_missing", { dataId });
+      return NextResponse.json({ error: "Webhook não configurado.", code: "webhook_not_configured" }, { status: 503 });
+    }
+
     const isValid = verifyMercadoPagoWebhook({
       xSignatureHeader: xSignature,
       xRequestIdHeader: xRequestId,
@@ -170,96 +175,56 @@ export async function POST(request: NextRequest) {
       p_delivery_tokens: deliveryTokens.map(({ order_item_id, token_hash, token_hint }) => ({ order_item_id, token_hash, token_hint })),
     });
 
-    if (!rpcError && rpcResult) {
-      // Funil (L5): a venda entra no Painel só aprovada, uma vez por pedido (event_id do pedido).
-      if (mappedStatus === "approved" && !orderClosed) {
-        await recordPurchaseEvent(supabase, order);
-      }
-      if (mappedStatus === "approved" && order.payment_status !== "approved") {
-        await supabase.from("store_shipment_events").insert({
-          organization_id: order.organization_id,
-          order_id: order.id,
-          status: "PAGAMENTO_APROVADO",
-          description: "Pagamento confirmado automaticamente via Mercado Pago.",
-          location: "Sistema Central SMKON",
-        });
-      }
-
-      // Entrega digital (L4): validade + e-mail, só na primeira confirmação (a repetida é idempotente).
-      const idempotent = Boolean((rpcResult as { idempotent?: boolean } | null)?.idempotent);
-      if (mappedStatus === "approved" && order.has_digital_items && !idempotent && !orderClosed) {
-        const delivery = await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
-        log("info", "mp.webhook.digital_delivery", { orderCode: externalReference, emailStatus: delivery.emailStatus });
-      }
-
-      log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult });
-      return NextResponse.json({ ok: true, source: "rpc" });
+    if (rpcError || !rpcResult) {
+      log("error", "mp.webhook.rpc_failed", {
+        error: rpcError?.message ?? "empty_rpc_result",
+        code: rpcError?.code,
+        orderCode: externalReference,
+        mappedStatus,
+      });
+      return NextResponse.json(
+        { error: "Falha ao confirmar pagamento de forma atômica.", code: "payment_confirmation_failed" },
+        { status: 503 },
+      );
     }
 
-    // Erro passageiro da RPC: responde 503 para o Mercado Pago reenviar, em vez de marcar pago por
-    // fora (sem ledger e sem entrega digital, que a confirmação repetida depois não criaria mais).
-    const rpcMissing = rpcError?.code === "PGRST202" || rpcError?.code === "42883";
-    if (!rpcMissing) {
-      log("error", "mp.webhook.rpc_failed", { error: rpcError?.message, code: rpcError?.code, orderCode: externalReference });
-      return NextResponse.json({ error: "Confirmação indisponível; tente de novo." }, { status: 503 });
+    const resultObj =
+      typeof rpcResult === "object" && rpcResult !== null && !Array.isArray(rpcResult)
+        ? (rpcResult as Record<string, unknown>)
+        : {};
+
+    if (resultObj.conflict === "payment_on_cancelled_order") {
+      log("warn", "mp.webhook.payment_on_cancelled_order", {
+        orderCode: externalReference,
+        externalPaymentId: String(dataId),
+        amountCents,
+      });
+      return NextResponse.json({ ok: true, source: "rpc", conflict: "payment_on_cancelled_order" });
     }
-    log("warn", "mp.webhook.rpc_fallback", { error: rpcError?.message, orderCode: externalReference });
 
-    // Fallback de confirmação direta usando colunas canônicas de store_orders
-    if (mappedStatus === "approved" && order.payment_status !== "approved") {
-      const now = new Date().toISOString();
+    const idempotent = resultObj.idempotent === true;
 
-      await supabase
-        .from("store_orders")
-        .update({
-          payment_status: "approved",
-          status: "paid",
-          payment_provider: "mercado_pago",
-          payment_method: mappedMethod,
-          external_payment_id: String(dataId),
-          shipping_status: order.has_physical_items ? "pending_dispatch" : "not_required",
-          updated_at: now,
-        })
-        .eq("id", order.id);
+    if (mappedStatus === "approved" && !orderClosed) {
+      await recordPurchaseEvent(supabase, order);
+    }
 
+    if (mappedStatus === "approved" && order.payment_status !== "approved" && !idempotent) {
       await supabase.from("store_shipment_events").insert({
         organization_id: order.organization_id,
         order_id: order.id,
         status: "PAGAMENTO_APROVADO",
-        description: "Pagamento aprovado com sucesso via Mercado Pago.",
+        description: "Pagamento confirmado automaticamente via Mercado Pago.",
         location: "Sistema Central SMKON",
       });
-
-      // Sem a RPC, as entregas digitais são gravadas aqui mesmo (mesmos hashes, mesmo limite).
-      if (order.has_digital_items && deliveryTokens.length > 0 && !orderClosed) {
-        const { data: digitalItems } = await supabase
-          .from("store_order_items")
-          .select("id, product_id")
-          .eq("order_id", order.id)
-          .eq("fulfillment_mode", "internal_digital");
-        const productByItem = new Map((digitalItems ?? []).map((i) => [String(i.id), String(i.product_id)]));
-        const rows = deliveryTokens
-          .filter((t) => productByItem.has(t.order_item_id))
-          .map((t) => ({
-            organization_id: order.organization_id,
-            order_id: order.id,
-            order_item_id: t.order_item_id,
-            product_id: productByItem.get(t.order_item_id),
-            delivery_token_hash: t.token_hash,
-            delivery_token_hint: t.token_hint,
-          }));
-        if (rows.length > 0) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          await (supabase.from("store_digital_deliveries") as any).upsert(rows, { onConflict: "order_item_id", ignoreDuplicates: true });
-          await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
-        }
-      }
-
-      if (!orderClosed) await recordPurchaseEvent(supabase, order);
-      log("info", "mp.webhook.payment_confirmed", { orderCode: externalReference, amountCents });
     }
 
-    return NextResponse.json({ ok: true });
+    if (mappedStatus === "approved" && order.has_digital_items && !idempotent && !orderClosed) {
+      const delivery = await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
+      log("info", "mp.webhook.digital_delivery", { orderCode: externalReference, emailStatus: delivery.emailStatus });
+    }
+
+    log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult: resultObj });
+    return NextResponse.json({ ok: true, source: "rpc" });
   } catch (err) {
     log("error", "mp.webhook.error", { error: String(err) });
     return NextResponse.json({ error: "Erro interno no webhook." }, { status: 500 });

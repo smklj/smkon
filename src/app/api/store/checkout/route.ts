@@ -420,71 +420,25 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      log("warn", "store.checkout.rpc_fallback", { message: msg, code: rpcError.code });
-      // Sem a RPC atualizada não há como reservar o estoque da variação de forma atômica:
-      // melhor recusar do que vender o que pode não existir.
-      if (hasVariantItems) {
-        return NextResponse.json(
-          { error: "Não conseguimos reservar as opções escolhidas agora. Tente de novo em instantes.", code: "service_unavailable" },
-          { status: 503 },
-        );
-      }
+      log("error", "store.checkout.rpc_failed", { message: msg, code: rpcError.code, hasVariantItems });
+      return NextResponse.json(
+        {
+          error: "Não foi possível reservar o estoque e registrar o pedido com segurança agora. Tente novamente em instantes.",
+          code: "order_creation_unavailable",
+        },
+        { status: 503 },
+      );
     }
 
     if (!orderRecord) {
-      const hasDigital = validatedOrderItems.some((item) => item.fulfillment_mode === "internal_digital");
-      const { data: insertedOrder, error: insertError } = await supabase
-        .from("store_orders")
-        .insert({
-          organization_id: organizationId,
-          order_code: generatedCode,
-          access_token_hash: accessTokenHash,
-          status: "pending_payment",
-          customer_name: cleanName,
-          customer_email: cleanEmail,
-          customer_phone: cleanPhone,
-          shipping_address: hasPhysical ? cleanAddress : null,
-          has_physical_items: hasPhysical,
-          has_digital_items: hasDigital,
-          shipping_provider: hasPhysical ? "melhor_envio" : "digital",
-          shipping_service_id: hasPhysical ? resolvedShippingOption?.serviceId || null : null,
-          shipping_carrier: hasPhysical ? resolvedShippingOption?.carrierName || null : "SMKON Digital",
-          shipping_service_name: hasPhysical ? resolvedShippingOption?.serviceName || null : "Entrega Digital",
-          shipping_delivery_days: hasPhysical ? Number(resolvedShippingOption?.deliveryDays ?? 5) : 0,
-          shipping_status: hasPhysical ? "awaiting_payment" : "not_required",
-          shipping_cents: shippingAmountCents,
-          subtotal_cents: itemsSubtotalCents,
-          discount_cents: discountAmountCents,
-          total_cents: totalAmountCents,
-          coupon_code: appliedCouponCode,
-          payment_provider: paymentProvider,
-          payment_method: resolvedPaymentMethod,
-          payment_status: "pending",
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any)
-        .select()
-        .single();
-
-      if (insertError) {
-        log("error", "store.checkout.insert_order_failed", { error: insertError.message });
-        throw insertError;
-      }
-
-      orderRecord = insertedOrder as unknown as Record<string, unknown>;
-
-      const orderItemsToInsert = validatedOrderItems.map((item) => ({
-        organization_id: organizationId,
-        order_id: String((orderRecord as Record<string, unknown>).id),
-        product_id: String(item.product_id),
-        product_name: String(item.product_name),
-        fulfillment_mode: String(item.fulfillment_mode),
-        unit_price_cents: Number(item.unit_price_cents),
-        quantity: Number(item.quantity),
-        total_cents: Number(item.subtotal_cents),
-      }));
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await supabase.from("store_order_items").insert(orderItemsToInsert as any);
+      log("error", "store.checkout.rpc_empty_response", { orderCode: generatedCode });
+      return NextResponse.json(
+        {
+          error: "Não foi possível confirmar a criação do pedido. Tente novamente em instantes.",
+          code: "order_creation_unavailable",
+        },
+        { status: 503 },
+      );
     }
 
     const orderId = String(orderRecord.order_id ?? orderRecord.id ?? "");
