@@ -42,9 +42,10 @@ export function OrderAccessGate({ orderCode }: { orderCode: string }) {
             style={{
               width: "44px",
               height: "44px",
-              borderRadius: "12px",
-              background: "rgba(184, 134, 11, 0.12)",
-              color: "#9a6e08",
+              borderRadius: "var(--radius-md)",
+              background: "var(--gold-soft)",
+              border: "1px solid var(--gold-border)",
+              color: "var(--gold-dark)",
               display: "grid",
               placeItems: "center",
               flexShrink: 0,
@@ -53,10 +54,10 @@ export function OrderAccessGate({ orderCode }: { orderCode: string }) {
             <IconLock size={20} />
           </div>
           <div>
-            <span style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.06em", color: "#9a6e08" }}>
+            <span style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.06em", color: "var(--gold-dark)" }}>
               PROTEÇÃO DE PRIVACIDADE · LGPD
             </span>
-            <h1 style={{ fontSize: "1.25rem", fontWeight: 800, margin: "0.15rem 0 0", color: "#09090b" }}>
+            <h1 style={{ fontSize: "1.25rem", fontWeight: 800, margin: "0.15rem 0 0", color: "var(--text-primary)" }}>
               Confirmar Acesso ao Pedido {orderCode}
             </h1>
           </div>

@@ -9,6 +9,7 @@ import { CartLine } from "@/components/store/CartLine";
 import { CartCrossSell, CartNotices, CartTotalsList, FreeShippingBar } from "@/components/store/CartParts";
 import type { CartItem } from "@/lib/store/types";
 import { IconClose } from "@/components/store/StoreIcons";
+import { useOverlayDialog, useSheetDrag } from "@/components/store/useOverlayManager";
 
 /**
  * Sacola em drawer (L3): lateral no desktop, folha inteira no celular. Confere estoque e preço
@@ -20,61 +21,53 @@ export function CartDrawer() {
   const { favorites, openWishlist } = useWishlist();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
   const [saved, setSaved] = useState<CartItem | null>(null);
+  const [isMobileSheet, setIsMobileSheet] = useState(false);
 
   const close = useCallback(() => {
     closeCart();
     setSaved(null);
   }, [closeCart]);
 
-  // Ao abrir: confere a sacola, prende o foco e trava o fundo. Ao fechar: devolve o foco.
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 780px)");
+    const sync = () => setIsMobileSheet(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
   useEffect(() => {
     if (!isCartOpen) return;
     refreshCart();
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-        return;
-      }
-      if (e.key !== "Tab" || !panelRef.current) return;
-      const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), a[href]:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", onKey);
-      const target = returnFocusRef.current;
-      if (target && document.contains(target)) target.focus();
-    };
-  }, [isCartOpen, close, refreshCart]);
+  }, [isCartOpen, refreshCart]);
+
+  useOverlayDialog({
+    id: "cart-drawer",
+    open: isCartOpen,
+    panelRef,
+    onClose: close,
+  });
+
+  useSheetDrag({
+    sheetRef: panelRef,
+    enabled: isCartOpen && isMobileSheet,
+    direction: "down",
+    onClose: close,
+  });
 
   if (!isCartOpen) return null;
 
   const empty = items.length === 0;
 
   return (
-    <div className="cart-root">
+    <div className="cart-root" data-store-portal="true">
       <div className="cart-scrim" onClick={close} aria-hidden="true" />
       <div ref={panelRef} className="cart-drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <header className="cart-drawer-head">
+        <div className="sheet-handle-bar" data-sheet-drag-handle="true" aria-hidden="true">
+          <span className="sheet-handle-pill" />
+        </div>
+        <header className="cart-drawer-head" data-sheet-drag-handle="true">
           <h2 id={titleId}>
             Sacola {itemCount > 0 && <span className="cart-muted">({itemCount})</span>}
           </h2>

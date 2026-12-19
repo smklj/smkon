@@ -114,6 +114,7 @@ export default function LojaCheckoutPage() {
   const [submitError, setSubmitError] = useState<SubmitError | null>(null);
 
   const numberRef = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
   const itemsRef = useRef(items);
   useEffect(() => {
     itemsRef.current = items;
@@ -298,6 +299,7 @@ export default function LojaCheckoutPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setSubmitError(null);
 
     const errors = validateCheckoutForm(values, ctx);
@@ -310,6 +312,7 @@ export default function LojaCheckoutPage() {
     }
     if (hasDemoItems || paymentBlocked || shippingBlocked) return;
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const res = await fetch("/api/store/checkout", {
@@ -355,6 +358,7 @@ export default function LojaCheckoutPage() {
           refreshCart(true);
         }
         setSubmitError({ message: data.error || "Não foi possível criar o pedido. Tente de novo.", code: data.code });
+        submittingRef.current = false;
         setSubmitting(false);
         return;
       }
@@ -372,6 +376,7 @@ export default function LojaCheckoutPage() {
       router.push(`/loja/pedido/${data.orderCode}`);
     } catch {
       setSubmitError({ message: "Sem conexão. Seus dados continuam aqui; tente de novo." });
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -462,6 +467,7 @@ export default function LojaCheckoutPage() {
         {showSummary && (
           <div id="chk-mobile-items">
             <OrderItems />
+            <CartTotalsList shippingPendingLabel="Informe o CEP" />
           </div>
         )}
       </div>
@@ -745,6 +751,7 @@ export default function LojaCheckoutPage() {
                     ? `Até ${interestFree.count}x de ${formatBRL(interestFree.installmentCents)} sem juros. Você escolhe as parcelas no Mercado Pago.`
                     : "Você escolhe o cartão e as parcelas no Mercado Pago."
                 }
+                brands={["Visa", "Mastercard", "Elo", "Hipercard", "Amex"]}
               />
               <PayOption
                 value="boleto"
@@ -833,12 +840,14 @@ function PayOption({
   onSelect,
   title,
   detail,
+  brands,
 }: {
   value: StorePaymentMethod;
   current: StorePaymentMethod;
   onSelect: (v: StorePaymentMethod) => void;
   title: string;
   detail: string;
+  brands?: string[];
 }) {
   const selected = current === value;
   return (
@@ -847,6 +856,15 @@ function PayOption({
       <span className="chk-pay-body">
         <strong>{title}</strong>
         <span>{detail}</span>
+        {brands && brands.length > 0 && (
+          <span className="chk-card-brands" aria-label="Bandeiras aceitas">
+            {brands.map((brand) => (
+              <span key={brand} className="chk-brand-chip">
+                {brand}
+              </span>
+            ))}
+          </span>
+        )}
       </span>
     </label>
   );

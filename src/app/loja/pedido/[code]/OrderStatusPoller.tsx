@@ -14,6 +14,7 @@ export function OrderStatusPoller({
   const router = useRouter();
   const [checking, setChecking] = useState(false);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [networkError, setNetworkError] = useState(false);
 
   const checkStatus = useCallback(
     async (manual = false) => {
@@ -22,23 +23,26 @@ export function OrderStatusPoller({
         const res = await fetch(`/api/store/orders/${encodeURIComponent(orderCode)}?mode=status`, {
           cache: "no-store",
         });
-        if (res.ok) {
-          const data = await res.json();
-          const newPaymentStatus = data?.order?.payment_status;
-          const newStatus = data?.order?.status;
-          setLastCheckedAt(
-            new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-          );
-          if (
-            (newPaymentStatus && newPaymentStatus !== initialPaymentStatus) ||
-            newStatus === "paid" ||
-            newStatus === "payment_confirmed"
-          ) {
-            router.refresh();
-          }
+        if (!res.ok) {
+          if (manual) setNetworkError(true);
+          return;
+        }
+        const data = await res.json();
+        const newPaymentStatus = data?.order?.payment_status;
+        const newStatus = data?.order?.status;
+        setNetworkError(false);
+        setLastCheckedAt(
+          new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        );
+        if (
+          (newPaymentStatus && newPaymentStatus !== initialPaymentStatus) ||
+          newStatus === "paid" ||
+          newStatus === "payment_confirmed"
+        ) {
+          router.refresh();
         }
       } catch {
-        // Ignora falhas transitórias de rede durante polling
+        setNetworkError(true);
       } finally {
         if (manual) setChecking(false);
       }
@@ -55,34 +59,24 @@ export function OrderStatusPoller({
 
   return (
     <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        gap: "0.75rem",
-        flexWrap: "wrap",
-        padding: "0.85rem 1.15rem",
-        borderRadius: "12px",
-        background: "#ffffff",
-        border: "1px solid rgba(9, 9, 11, 0.08)",
-        marginBottom: "1.25rem",
-        fontSize: "0.83rem",
-        color: "#52525b",
-      }}
+      className={`store-poller-bar${networkError ? " is-error" : ""}`}
+      role={networkError ? "alert" : "status"}
+      aria-live="polite"
     >
       <span>
-        Verificação automática de pagamento ativa a cada 5s
-        {lastCheckedAt ? ` · última consulta às ${lastCheckedAt}` : ""}
+        {networkError
+          ? "Sem conexão ao verificar o pagamento. Tentaremos novamente automaticamente."
+          : `Verificação automática de pagamento ativa a cada 5s${lastCheckedAt ? ` · última consulta às ${lastCheckedAt}` : ""}`}
       </span>
       <button
         type="button"
         onClick={() => void checkStatus(true)}
         disabled={checking}
         className="store-btn store-btn-secondary"
-        style={{ padding: "0.45rem 0.9rem", fontSize: "0.8rem" }}
+        style={{ padding: "0.45rem 0.9rem", fontSize: "0.82rem", minHeight: "40px" }}
       >
         <IconRefresh size={14} />
-        {checking ? "Verificando..." : "Já paguei · Verificar agora"}
+        {checking ? "Verificando…" : "Já paguei · Verificar agora"}
       </button>
     </div>
   );

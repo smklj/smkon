@@ -137,20 +137,10 @@ export default async function OrderPage({ params }: Props) {
 
       {/* Banner de Status */}
       <div
-        className="store-flow-card"
-        style={{
-          marginBottom: "1.35rem",
-          background: isCancelled
-            ? "linear-gradient(135deg, #ffffff 0%, #fef2f2 100%)"
-            : isPaid
-              ? "linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%)"
-              : "linear-gradient(135deg, #ffffff 0%, #fcf8ea 100%)",
-          borderColor: isCancelled
-            ? "rgba(220, 38, 38, 0.3)"
-            : isPaid
-              ? "rgba(22, 163, 74, 0.32)"
-              : "rgba(154, 110, 8, 0.32)",
-        }}
+        className={`store-flow-card ${
+          isCancelled ? "is-status-cancelled" : isPaid ? "is-status-paid" : "is-status-pending"
+        }`}
+        style={{ marginBottom: "1.35rem" }}
       >
         <div
           style={{
@@ -166,15 +156,20 @@ export default async function OrderPage({ params }: Props) {
               style={{
                 width: "48px",
                 height: "48px",
-                borderRadius: "14px",
+                borderRadius: "var(--radius-md)",
                 display: "grid",
                 placeItems: "center",
                 background: isCancelled
-                  ? "rgba(220, 38, 38, 0.12)"
+                  ? "#FEE2E2"
                   : isPaid
-                    ? "rgba(22, 163, 74, 0.14)"
-                    : "rgba(154, 110, 8, 0.12)",
-                color: isCancelled ? "#b91c1c" : isPaid ? "#15803d" : "#9a6e08",
+                    ? "#DCFCE7"
+                    : "var(--gold-soft)",
+                border: isCancelled
+                  ? "1px solid #F3C6C6"
+                  : isPaid
+                    ? "1px solid #B7DEC6"
+                    : "1px solid var(--gold-border)",
+                color: isCancelled ? "var(--danger)" : isPaid ? "var(--success)" : "var(--gold-dark)",
                 flexShrink: 0,
               }}
             >
@@ -188,19 +183,19 @@ export default async function OrderPage({ params }: Props) {
                   fontWeight: 700,
                   letterSpacing: "0.06em",
                   textTransform: "uppercase",
-                  color: isCancelled ? "#b91c1c" : isPaid ? "#15803d" : "#9a6e08",
+                  color: isCancelled ? "var(--danger)" : isPaid ? "var(--success)" : "var(--gold-dark)",
                 }}
               >
                 PEDIDO {order.order_code}
               </span>
-              <h1 style={{ fontSize: "1.45rem", fontWeight: 800, color: "#09090b", margin: "0.15rem 0 0.2rem" }}>
+              <h1 style={{ fontSize: "1.45rem", fontWeight: 800, color: "var(--text-primary)", margin: "0.15rem 0 0.2rem" }}>
                 {isCancelled
                   ? "Pedido Cancelado ou Recusado"
                   : isPaid
                     ? "Pagamento Confirmado com Sucesso!"
                     : "Pedido Registrado — Aguardando Pagamento"}
               </h1>
-              <p style={{ margin: 0, fontSize: "0.84rem", color: "#52525b" }}>
+              <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
                 Realizado em {new Date(order.created_at).toLocaleDateString("pt-BR")} às{" "}
                 {new Date(order.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} ·{" "}
                 {order.customer_name}
@@ -209,8 +204,8 @@ export default async function OrderPage({ params }: Props) {
           </div>
 
           <div style={{ textAlign: "right" }}>
-            <span style={{ display: "block", fontSize: "0.75rem", color: "#52525b" }}>Total do Pedido</span>
-            <strong style={{ fontSize: "1.5rem", color: "#09090b" }}>{formatMoney(order.total_amount_cents)}</strong>
+            <span style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)" }}>Total do Pedido</span>
+            <strong style={{ fontSize: "1.5rem", color: "var(--text-primary)" }}>{formatMoney(order.total_amount_cents)}</strong>
           </div>
         </div>
       </div>
@@ -270,17 +265,16 @@ export default async function OrderPage({ params }: Props) {
           qrCodeCopy={pixCopyCode}
           qrCodeBase64={order.pix_payment?.qr_code_base64}
           ticketUrl={safePixTicketUrl || undefined}
+          expiresAt={order.pix_payment?.expires_at}
         />
       )}
 
       {/* Cartão / Boleto pendente com URL de checkout */}
       {!isPaid && !isCancelled && !isPix && !isUnpayableOrder && (
         <div
-          className="store-flow-card"
+          className="store-flow-card is-status-pending"
           style={{
             marginBottom: "1.5rem",
-            background: "linear-gradient(135deg, #ffffff 0%, #fcf8ea 100%)",
-            borderColor: "rgba(154, 110, 8, 0.32)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -293,9 +287,10 @@ export default async function OrderPage({ params }: Props) {
               style={{
                 width: "44px",
                 height: "44px",
-                borderRadius: "12px",
-                background: "rgba(154, 110, 8, 0.12)",
-                color: "#9a6e08",
+                borderRadius: "var(--radius-md)",
+                background: "var(--gold-soft)",
+                border: "1px solid var(--gold-border)",
+                color: "var(--gold-dark)",
                 display: "grid",
                 placeItems: "center",
               }}
@@ -303,10 +298,10 @@ export default async function OrderPage({ params }: Props) {
               {order.payment_method === "boleto" ? <IconBarcode size={22} /> : <IconCreditCard size={22} />}
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 800, color: "#09090b" }}>
+              <h2 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 800, color: "var(--text-primary)" }}>
                 Concluir pagamento ({getPaymentMethodLabel(order.payment_method)})
               </h2>
-              <p style={{ margin: "0.2rem 0 0", fontSize: "0.84rem", color: "#52525b" }}>
+              <p style={{ margin: "0.2rem 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
                 {hasCheckoutUrl
                   ? "Se a janela do Mercado Pago não abriu ou foi fechada, retome sua cobrança abaixo."
                   : "Pedido aguardando processamento de pagamento no gateway."}
@@ -465,8 +460,8 @@ export default async function OrderPage({ params }: Props) {
                 borderTop: "1px solid rgba(9, 9, 11, 0.1)",
               }}
             >
-              <strong style={{ fontSize: "1rem", color: "#09090b" }}>Total</strong>
-              <strong style={{ fontSize: "1.35rem", color: "#9a6e08" }}>
+              <strong style={{ fontSize: "1rem", color: "var(--text-primary)" }}>Total</strong>
+              <strong style={{ fontSize: "1.35rem", color: "var(--gold-dark)" }}>
                 {formatMoney(order.total_amount_cents)}
               </strong>
             </div>
@@ -529,7 +524,7 @@ export default async function OrderPage({ params }: Props) {
                       href={safeTrackingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ color: "#9a6e08", fontWeight: 700, textDecoration: "none" }}
+                      style={{ color: "var(--gold-dark)", fontWeight: 700, textDecoration: "none" }}
                     >
                       Rastrear na transportadora ↗
                     </a>
@@ -574,7 +569,7 @@ export default async function OrderPage({ params }: Props) {
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span>Status</span>
-                <strong style={{ color: isCancelled ? "#b91c1c" : isPaid ? "#15803d" : "#9a6e08" }}>
+                <strong style={{ color: isCancelled ? "var(--danger)" : isPaid ? "var(--success)" : "var(--gold-dark)" }}>
                   {isCancelled ? "Cancelado / Recusado" : isPaid ? "Aprovado" : "Aguardando"}
                 </strong>
               </div>

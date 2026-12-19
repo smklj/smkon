@@ -100,11 +100,10 @@ export default function OrcamentosEngenhariaPage() {
       {/* Hero do Simulador */}
       <section
         style={{
-          background: "linear-gradient(135deg, #ffffff 0%, #faf6eb 65%, #f3ecda 100%)",
-          border: "1px solid var(--store-border-strong)",
-          borderRadius: "20px",
-          padding: "36px 28px",
-          boxShadow: "0 14px 36px rgba(9, 9, 11, 0.06)",
+          background: "var(--surface-primary)",
+          border: "1px solid var(--border-strong)",
+          borderRadius: "var(--radius-lg)",
+          padding: "32px 26px",
         }}
       >
         <span className="store-hero-badge" style={{ marginBottom: "12px", display: "inline-block" }}>
@@ -147,8 +146,8 @@ export default function OrcamentosEngenhariaPage() {
                       textAlign: "left",
                       padding: "12px 14px",
                       borderRadius: "10px",
-                      border: active ? "1px solid var(--store-accent)" : "1px solid var(--store-border)",
-                      background: active ? "rgba(212, 175, 55, 0.12)" : "var(--store-card)",
+                      border: active ? "1px solid var(--gold-dark)" : "1px solid var(--border-default)",
+                      background: active ? "var(--gold-soft)" : "var(--surface-primary)",
                       color: "var(--store-text)",
                       cursor: "pointer",
                       display: "flex",
@@ -184,8 +183,8 @@ export default function OrcamentosEngenhariaPage() {
                       gap: "10px",
                       padding: "10px 12px",
                       borderRadius: "10px",
-                      background: checked ? "rgba(212, 175, 55, 0.08)" : "var(--store-card)",
-                      border: checked ? "1px solid rgba(212, 175, 55, 0.45)" : "1px solid var(--store-border)",
+                      background: checked ? "var(--gold-soft)" : "var(--surface-primary)",
+                      border: checked ? "1px solid var(--gold-border)" : "1px solid var(--border-default)",
                       cursor: "pointer",
                       fontSize: "13px",
                     }}
@@ -218,7 +217,7 @@ export default function OrcamentosEngenhariaPage() {
                 max={30}
                 value={pagesOrEndpoints}
                 onChange={(e) => setPagesOrEndpoints(Number(e.target.value))}
-                style={{ width: "100%", accentColor: "#d4af37" }}
+                style={{ width: "100%", accentColor: "var(--gold-dark)" }}
               />
             </div>
 
@@ -301,7 +300,7 @@ export default function OrcamentosEngenhariaPage() {
             />
 
             {error && (
-              <div style={{ color: "#fca5a5", fontSize: "13px" }}>{error}</div>
+              <div style={{ color: "var(--danger)", fontSize: "13px", fontWeight: 600 }}>{error}</div>
             )}
 
             <button
@@ -319,13 +318,12 @@ export default function OrcamentosEngenhariaPage() {
         <aside
           className="store-orcamentos-summary"
           style={{
-            background: "linear-gradient(160deg, #ffffff 0%, #fcf9f0 100%)",
-            border: "1px solid var(--store-border-strong)",
-            borderRadius: "18px",
+            background: "var(--surface-primary)",
+            border: "1px solid var(--border-strong)",
+            borderRadius: "var(--radius-lg)",
             padding: "24px",
             display: "grid",
             gap: "18px",
-            boxShadow: "0 14px 34px rgba(9, 9, 11, 0.06)",
           }}
         >
           <div>
@@ -339,9 +337,9 @@ export default function OrcamentosEngenhariaPage() {
 
           <div
             style={{
-              background: "rgba(212, 175, 55, 0.08)",
-              border: "1px solid rgba(212, 175, 55, 0.3)",
-              borderRadius: "12px",
+              background: "var(--gold-soft)",
+              border: "1px solid var(--gold-border)",
+              borderRadius: "var(--radius-md)",
               padding: "16px",
             }}
           >
