@@ -37,6 +37,11 @@ create table if not exists public.support_categories (
   unique (organization_id, slug)
 );
 
+alter table public.support_categories
+  add column if not exists department_id uuid references public.support_departments(id) on delete set null,
+  add column if not exists captures_diagnostics boolean not null default false,
+  add column if not exists position smallint not null default 0;
+
 create index if not exists support_categories_org_pos_idx on public.support_categories (organization_id, position);
 
 -- ---------------------------------------------------------------------------
@@ -58,6 +63,13 @@ create table if not exists public.support_agents (
   updated_at timestamptz not null default now(),
   unique (organization_id, user_id)
 );
+
+alter table public.support_agents
+  add column if not exists id uuid not null default gen_random_uuid(),
+  add column if not exists support_role text not null default 'agent' check (support_role in ('agent', 'supervisor', 'admin')),
+  add column if not exists department_slugs text[] not null default '{}'::text[],
+  add column if not exists availability_status text not null default 'offline' check (availability_status in ('online', 'busy', 'away', 'offline')),
+  add column if not exists last_seen_at timestamptz;
 
 create index if not exists support_agents_org_avail_idx on public.support_agents (organization_id, is_active, availability_status);
 
@@ -98,6 +110,26 @@ create table if not exists public.support_incidents (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.support_incidents
+  add column if not exists description text not null default '',
+  add column if not exists affected_category_slug text,
+  add column if not exists public_notice text check (public_notice is null or char_length(public_notice) <= 600),
+  add column if not exists show_public_banner boolean not null default false;
+
+do $compat_incidents$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'support_incidents' and column_name = 'code'
+  ) then
+    execute $sql$
+      alter table public.support_incidents
+      alter column code set default ('INC-' || to_char(now(), 'YYMMDD') || '-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6)))
+    $sql$;
+  end if;
+end;
+$compat_incidents$;
 
 create index if not exists support_incidents_org_status_idx on public.support_incidents (organization_id, status, created_at desc);
 
@@ -140,6 +172,39 @@ create table if not exists public.support_tickets (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.support_tickets
+  add column if not exists access_token_hash text,
+  add column if not exists order_id uuid references public.store_orders(id) on delete set null,
+  add column if not exists department_id uuid references public.support_departments(id) on delete set null,
+  add column if not exists assigned_agent_id uuid references auth.users(id) on delete set null,
+  add column if not exists related_ticket_id uuid references public.support_tickets(id) on delete set null,
+  add column if not exists sla_first_response_due_at timestamptz not null default (now() + interval '9 hours'),
+  add column if not exists sla_resolution_due_at timestamptz not null default (now() + interval '27 hours'),
+  add column if not exists first_human_response_at timestamptz,
+  add column if not exists sla_paused_at timestamptz,
+  add column if not exists sla_paused_seconds integer not null default 0,
+  add column if not exists diagnostic_payload jsonb;
+
+alter table public.support_tickets drop constraint if exists support_tickets_channel_check;
+alter table public.support_tickets add constraint support_tickets_channel_check
+  check (channel in ('web', 'web_center', 'chat', 'email', 'whatsapp'));
+
+alter table public.support_tickets drop constraint if exists support_tickets_protocol_check;
+alter table public.support_tickets add constraint support_tickets_protocol_check
+  check (protocol ~ '^(SMK-SUP-[0-9]{8}-[A-Z0-9]{5,8}|SUP-[0-9]{6}-[A-Z0-9]{6})$');
+
+alter table public.support_tickets drop constraint if exists support_tickets_status_check;
+alter table public.support_tickets add constraint support_tickets_status_check
+  check (status in ('open', 'awaiting_agent', 'waiting_support', 'in_analysis', 'awaiting_customer', 'waiting_customer', 'in_progress', 'resolved', 'closed'));
+
+alter table public.support_tickets drop constraint if exists support_tickets_description_check;
+alter table public.support_tickets add constraint support_tickets_description_check
+  check (char_length(trim(description)) between 5 and 8000);
+
+alter table public.support_tickets drop constraint if exists support_tickets_subject_check;
+alter table public.support_tickets add constraint support_tickets_subject_check
+  check (char_length(trim(subject)) between 3 and 200);
 
 create index if not exists support_tickets_org_status_idx on public.support_tickets (organization_id, status, priority, created_at desc);
 create index if not exists support_tickets_org_assigned_idx on public.support_tickets (organization_id, assigned_agent_id, status);
@@ -196,6 +261,14 @@ create table if not exists public.support_ticket_events (
   detail jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
+
+alter table public.support_ticket_events
+  add column if not exists actor_user_id uuid references auth.users(id) on delete set null,
+  add column if not exists detail jsonb not null default '{}'::jsonb;
+
+alter table public.support_ticket_events drop constraint if exists support_ticket_events_event_type_check;
+alter table public.support_ticket_events add constraint support_ticket_events_event_type_check
+  check (char_length(event_type) between 2 and 60);
 
 create index if not exists support_ticket_events_ticket_idx on public.support_ticket_events (ticket_id, created_at desc);
 

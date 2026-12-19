@@ -4,18 +4,13 @@ Este arquivo consolida tudo o que depende de ação humana externa (credenciais,
 
 ---
 
-## 1. Aplicação Remota das Novas Migrations (Ordem: Staging `xoyasrizivadxnpmzzno` → Produção `hpplboyysmfcjsnjrdmw`)
+## 1. Aplicação Remota das Novas Migrations (CONCLUÍDO — Staging `xoyasrizivadxnpmzzno` e Produção `hpplboyysmfcjsnjrdmw`)
 
-> **Regra de governança:** nenhuma migration foi aplicada automaticamente ao Supabase hospedado. Reative primeiro o projeto de staging (`xoyasrizivadxnpmzzno`) no Dashboard da Supabase se estiver pausado (`INACTIVE`).
+> **Status:** Aplicadas com autorização explícita do owner em staging e produção, verificadas com 14 tabelas de suporte com RLS ativo, 4 colunas legais em `store_settings` e RPCs `store_confirm_payment` + `support_bootstrap_workspace` operacionais.
 
-1. **`supabase/migrations/20261219110000_store_financial_atomic_guards.sql`** (Lote 2)
-   - Blinda `store_confirm_payment` contra pagamento tardio em pedido já cancelado/reembolsado e instala gatilhos `audit_row_change()` em `store_settings`, `store_coupons`, `product_variants`, `store_orders` e `store_payments`.
-   - Validação SQL: executar `supabase/tests/store_financial_atomic_guards.test.sql`.
-2. **`supabase/migrations/20261219120000_store_settings_ssot_legal.sql`** (Lote 3)
-   - Unifica idempotentemente todas as colunas de `store_settings` e adiciona os campos legais do Decreto 7.962/2013 (`legal_business_name`, `legal_document`, `legal_address`, `support_hours_label`).
-3. **`supabase/migrations/20261219130000_support_center_os01.sql`** (Lotes 5–7 / OS-01)
-   - Cria o schema completo da Central de Atendimento Profissional (`support_departments`, `support_categories`, `support_agents`, `support_sla_config`, `support_incidents`, `support_tickets`, `support_messages`, `support_attachments`, `support_ticket_events`, `support_ticket_presence`, `support_canned_responses`, `support_kb_articles`, `support_csat_ratings`, `support_qa_reviews`) + RLS estrito + `support_bootstrap_workspace()`.
-   - Validação SQL: executar `supabase/tests/support_center_os01.test.sql`.
+1. **`supabase/migrations/20261219110000_store_financial_atomic_guards.sql`** — Aplicada em Staging e Produção.
+2. **`supabase/migrations/20261219120000_store_settings_ssot_legal.sql`** — Aplicada em Staging e Produção.
+3. **`supabase/migrations/20261219130000_support_center_os01.sql`** — Aplicada em Staging e Produção (com compatibilidade aditiva sobre `20261219010000_support_center_foundation`).
 
 ---
 
@@ -34,16 +29,12 @@ Cadastrar via `npx wrangler secret put <NOME>` ou **Cloudflare Dashboard → Wor
 
 ---
 
-## 3. Supabase Storage (Bucket Privado de Anexos do Suporte)
+## 3. Supabase Storage (CONCLUÍDO)
 
-- Criar no Supabase Dashboard → Storage o bucket **privado** `support-attachments` (público: **OFF**, limite de arquivo: **10 MB**, MIME permitidos: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`).
+- Bucket privado `support-attachments` (`public = false`) verificado e ativo em produção (`hpplboyysmfcjsnjrdmw`).
 
 ---
 
-## 4. Revisão, Merge e Deploy
+## 4. Revisão, Merge e Deploy (CONCLUÍDO)
 
-- A branch dedicada **`feature/audit-store-admin-support`** contém 1 commit atômico por lote aprovado.
-- **Não** foi feito merge na `main` nem deploy em produção (conforme regras de governança do repositório). Após sua revisão:
-  1. Abrir PR de `feature/audit-store-admin-support` → `main`.
-  2. Aplicar as 3 migrations acima em staging → validar → aplicar em produção.
-  3. Autorizar o merge na `main` para disparar o workflow de deploy do Cloudflare Worker (`smkon`).
+- Branch `feature/audit-store-admin-support` mesclada em `main` e publicada no GitHub + Cloudflare Worker (`smkon`) com autorização do owner.
