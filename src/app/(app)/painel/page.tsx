@@ -7,6 +7,8 @@ import { Icon } from "@/components/ui/Icon";
 import { Badge, PageHeader, SectionHeading } from "@/components/ui/PageHeader";
 import { formatBriefingCost, loadAgentBriefing, type AgentBriefing } from "@/lib/agents/briefing";
 import { formatMoney } from "@/lib/finance/commissions";
+import { mapOrderSummary, type AdminOrderSummary } from "@/lib/admin/store-orders";
+import { formatBRL } from "@/lib/commerce/pricing";
 import { NAV_ITEMS, STATUS_LABEL } from "@/lib/navigation";
 import { onboardingSteps, type OnboardingStep } from "@/lib/overview/onboarding";
 import { loadWorkspaceOverview } from "@/lib/overview/server";
@@ -30,7 +32,13 @@ export const metadata: Metadata = { title: "Visão geral" };
 type Overview =
   | { state: "no-workspace" }
   | { state: "error" }
-  | { state: "ok"; data: WorkspaceOverview; complete: boolean; briefing: AgentBriefing | null };
+  | {
+      state: "ok";
+      data: WorkspaceOverview;
+      complete: boolean;
+      briefing: AgentBriefing | null;
+      storeSummary: AdminOrderSummary | null;
+    };
 
 async function loadOverview(): Promise<Overview> {
   try {
@@ -41,16 +49,28 @@ async function loadOverview(): Promise<Overview> {
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return { state: "no-workspace" };
 
-    const [result, briefing] = await Promise.all([
+    const isAdmin = workspace.role === "owner" || workspace.role === "admin";
+    const [result, briefing, storeSummary] = await Promise.all([
       loadWorkspaceOverview(supabase, workspace.organizationId),
       // O briefing é complementar: uma falha nele não derruba a Visão geral.
       loadAgentBriefing(supabase, workspace.organizationId).catch((error) => {
         log("warn", "page.overview.briefing", errorFields(error));
         return null;
       }),
+      isAdmin
+        ? Promise.resolve(supabase.rpc("store_admin_order_summary", { p_organization_id: workspace.organizationId }))
+            .then(({ data: rows, error }) => {
+              if (error || !Array.isArray(rows) || !rows[0]) return null;
+              return mapOrderSummary(rows[0] as unknown as Record<string, unknown>);
+            })
+            .catch((error) => {
+              log("warn", "page.overview.store_summary", errorFields(error));
+              return null;
+            })
+        : Promise.resolve(null),
     ]);
     if (!result.complete) log("warn", "page.overview.partial", { reason: "workspace_overview_missing" });
-    return { state: "ok", data: result.overview, complete: result.complete, briefing };
+    return { state: "ok", data: result.overview, complete: result.complete, briefing, storeSummary };
   } catch (error) {
     log("error", "page.overview", errorFields(error));
     return { state: "error" };
@@ -255,6 +275,42 @@ export default async function OverviewPage() {
           hint={complete && data && data.connections.attention > 0 ? `${data.connections.attention} precisam de atenção` : undefined}
         />
       </section>
+
+      {overview.state === "ok" && overview.storeSummary ? (
+        <section className="panel" aria-labelledby="loja-operacao-titulo">
+          <SectionHeading
+            id="loja-operacao-titulo"
+            title="Loja Virtual · Operação em tempo real"
+            aside={<Link className="link" href="/admin/loja">Abrir gestão da loja</Link>}
+          />
+          <div className="metrics" aria-label="Indicadores da loja virtual">
+            <Metric
+              label="Receita aprovada"
+              value={formatBRL(overview.storeSummary.approvedRevenueCents)}
+              hint={`${integer.format(overview.storeSummary.approvedOrders)} pedido(s) pago(s)`}
+            />
+            <Metric
+              label="Aguardando despacho"
+              value={overview.storeSummary.awaitingDispatchOrders}
+              hint="pedidos físicos pagos pendentes de envio"
+            />
+            <Metric
+              label="Aguardando pagamento"
+              value={overview.storeSummary.pendingPaymentOrders}
+              hint={`${integer.format(overview.storeSummary.totalOrders)} pedido(s) no total`}
+            />
+            <Metric
+              label="Ticket médio aprovado"
+              value={formatBRL(overview.storeSummary.approvedAverageTicketCents)}
+              hint={
+                overview.storeSummary.cancelledOrders + overview.storeSummary.refundedOrders > 0
+                  ? `${overview.storeSummary.cancelledOrders} cancelado(s) · ${overview.storeSummary.refundedOrders} estornado(s)`
+                  : "nenhum cancelamento ou estorno"
+              }
+            />
+          </div>
+        </section>
+      ) : null}
 
       {overview.state === "ok" && overview.briefing ? <AgentBriefingPanel briefing={overview.briefing} /> : null}
 

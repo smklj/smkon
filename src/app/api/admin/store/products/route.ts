@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { findWorkspace } from "@/lib/tenancy/service";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
+import { recordAdminAudit } from "@/lib/admin/audit";
 import type { TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
 import {
   derivedProductFields,
@@ -47,12 +48,6 @@ export async function GET() {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function revalidateStore() {
-  revalidatePath("/", "page");
-  revalidatePath("/loja", "layout");
-  revalidatePath("/loja/produtos", "page");
-}
 
 /**
  * Cadastro. Escreve com service role porque as colunas da loja não têm grant para a sessão;
@@ -103,7 +98,16 @@ export async function POST(request: Request) {
 
     if (error) throw error;
 
-    revalidateStore();
+    await recordAdminAudit(serviceClient, {
+      organizationId: ctx.workspace.organizationId,
+      actorId: ctx.userId,
+      action: "INSERT",
+      tableName: "products",
+      recordId: data.id,
+      newData: data,
+    });
+
+    revalidateStorefront({ slugs: [data.slug], includeSitemap: true });
     return NextResponse.json({ product: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.post", err, "Falha ao cadastrar produto na loja.");
@@ -127,7 +131,7 @@ export async function PATCH(request: Request) {
 
     const current = await serviceClient
       .from("products")
-      .select("id, price_cents, compare_at_price_cents, variant_option_names")
+      .select("id, slug, price_cents, compare_at_price_cents, stock_quantity, is_published_in_store, variant_option_names")
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .maybeSingle();
@@ -154,7 +158,17 @@ export async function PATCH(request: Request) {
 
     if (error) throw error;
 
-    revalidateStore();
+    await recordAdminAudit(serviceClient, {
+      organizationId: ctx.workspace.organizationId,
+      actorId: ctx.userId,
+      action: "UPDATE",
+      tableName: "products",
+      recordId: data.id,
+      oldData: row,
+      newData: data,
+    });
+
+    revalidateStorefront({ slugs: [row.slug, data.slug], includeSitemap: true });
     return NextResponse.json({ product: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.patch", err, "Falha ao atualizar produto.");

@@ -2114,6 +2114,9 @@ export type Database = {
           hero_banners: Json
           id: string
           is_store_active: boolean
+          legal_address: string | null
+          legal_business_name: string | null
+          legal_document: string | null
           logo_url: string | null
           max_interest_free_installments: number | null
           min_installment_cents: number
@@ -2124,6 +2127,7 @@ export type Database = {
           store_name: string
           store_tagline: string | null
           support_email: string | null
+          support_hours_label: string | null
           support_whatsapp: string | null
           updated_at: string
           updated_by: string | null
@@ -2138,6 +2142,9 @@ export type Database = {
           hero_banners?: Json
           id?: string
           is_store_active?: boolean
+          legal_address?: string | null
+          legal_business_name?: string | null
+          legal_document?: string | null
           logo_url?: string | null
           max_interest_free_installments?: number | null
           min_installment_cents?: number
@@ -2148,6 +2155,7 @@ export type Database = {
           store_name?: string
           store_tagline?: string | null
           support_email?: string | null
+          support_hours_label?: string | null
           support_whatsapp?: string | null
           updated_at?: string
           updated_by?: string | null
@@ -2162,6 +2170,9 @@ export type Database = {
           hero_banners?: Json
           id?: string
           is_store_active?: boolean
+          legal_address?: string | null
+          legal_business_name?: string | null
+          legal_document?: string | null
           logo_url?: string | null
           max_interest_free_installments?: number | null
           min_installment_cents?: number
@@ -2172,6 +2183,7 @@ export type Database = {
           store_name?: string
           store_tagline?: string | null
           support_email?: string | null
+          support_hours_label?: string | null
           support_whatsapp?: string | null
           updated_at?: string
           updated_by?: string | null

@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { findWorkspace } from "@/lib/tenancy/service";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
+import { recordAdminAudit } from "@/lib/admin/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -140,6 +142,16 @@ export async function POST(request: NextRequest) {
       return toErrorResponse("admin.store.coupons.create", error, "Não foi possível criar o cupom.");
     }
 
+    await recordAdminAudit(auth.service, {
+      organizationId: auth.workspace.organizationId,
+      actorId: auth.user.id,
+      action: "INSERT",
+      tableName: "store_coupons",
+      recordId: data.id,
+      newData: data,
+    });
+
+    revalidateStorefront();
     return Response.json({ coupon: data }, { status: 201 });
   } catch (err) {
     return toErrorResponse("admin.store.coupons.create", err, "Erro ao criar cupom.");
@@ -176,6 +188,16 @@ export async function PATCH(request: NextRequest) {
       return toErrorResponse("admin.store.coupons.update", error, "Cupom não encontrado ou sem permissão.");
     }
 
+    await recordAdminAudit(auth.service, {
+      organizationId: auth.workspace.organizationId,
+      actorId: auth.user.id,
+      action: "UPDATE",
+      tableName: "store_coupons",
+      recordId: data.id,
+      newData: { active: data.active, code: data.code },
+    });
+
+    revalidateStorefront();
     return Response.json({ coupon: data });
   } catch (err) {
     return toErrorResponse("admin.store.coupons.update", err, "Erro ao atualizar cupom.");
@@ -193,16 +215,30 @@ export async function DELETE(request: NextRequest) {
       return jsonError(400, "missing_id", "Informe o ID do cupom.");
     }
 
-    const { error } = await auth.service
+    const { data: deleted, error } = await auth.service
       .from("store_coupons")
       .delete()
       .eq("id", id)
-      .eq("organization_id", auth.workspace.organizationId);
+      .eq("organization_id", auth.workspace.organizationId)
+      .select("id, code")
+      .maybeSingle();
 
     if (error) {
       return toErrorResponse("admin.store.coupons.delete", error, "Não foi possível excluir o cupom.");
     }
 
+    if (deleted) {
+      await recordAdminAudit(auth.service, {
+        organizationId: auth.workspace.organizationId,
+        actorId: auth.user.id,
+        action: "DELETE",
+        tableName: "store_coupons",
+        recordId: deleted.id,
+        oldData: deleted,
+      });
+    }
+
+    revalidateStorefront();
     return Response.json({ ok: true });
   } catch (err) {
     return toErrorResponse("admin.store.coupons.delete", err, "Erro ao excluir cupom.");

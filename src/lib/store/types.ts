@@ -103,6 +103,11 @@ export type StoreSettings = {
   free_shipping_min_cents: number | null;
   is_store_active: boolean;
   updated_at: string;
+  /** Dados legais (Decreto 7.962/2013) exibidos no rodapé quando configurados. */
+  legal_business_name?: string | null;
+  legal_document?: string | null;
+  legal_address?: string | null;
+  support_hours_label?: string | null;
   /** Pix e parcelamento: só o que a loja configurou (src/lib/commerce/pricing.ts). */
   payment_terms: PaymentTerms;
 };

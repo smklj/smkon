@@ -81,6 +81,10 @@ export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
       free_shipping_min_cents: row.free_shipping_min_cents ? Number(row.free_shipping_min_cents) : null,
       is_store_active: Boolean(row.is_store_active ?? true),
       updated_at: String(row.updated_at || new Date().toISOString()),
+      legal_business_name: row.legal_business_name ? String(row.legal_business_name) : null,
+      legal_document: row.legal_document ? String(row.legal_document) : null,
+      legal_address: row.legal_address ? String(row.legal_address) : null,
+      support_hours_label: row.support_hours_label ? String(row.support_hours_label) : null,
       payment_terms: normalizePaymentTerms({
         // O checkout (RPC store_create_order) ainda não aplica desconto Pix: anunciar sem cobrar
         // seria publicidade enganosa. Liga no L4, junto com a regra no servidor.
@@ -97,7 +101,11 @@ export async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
 
 export async function saveStoreSettings(
   orgId: string,
-  settings: Partial<StoreSettings>,
+  settings: Partial<StoreSettings> & {
+    max_interest_free_installments?: number | null;
+    min_installment_cents?: number;
+    updated_by?: string | null;
+  },
 ): Promise<StoreSettings> {
   const supabase = createServiceClient();
   if (!supabase) throw new Error("Supabase service client not available.");
@@ -118,10 +126,19 @@ export async function saveStoreSettings(
     ...(settings.shipping_origin_cep !== undefined ? { shipping_origin_cep: settings.shipping_origin_cep } : {}),
     ...(settings.free_shipping_min_cents !== undefined ? { free_shipping_min_cents: settings.free_shipping_min_cents } : {}),
     ...(settings.is_store_active !== undefined ? { is_store_active: settings.is_store_active } : {}),
+    ...(settings.max_interest_free_installments !== undefined
+      ? { max_interest_free_installments: settings.max_interest_free_installments }
+      : {}),
+    ...(settings.min_installment_cents !== undefined ? { min_installment_cents: settings.min_installment_cents } : {}),
+    ...(settings.legal_business_name !== undefined ? { legal_business_name: settings.legal_business_name } : {}),
+    ...(settings.legal_document !== undefined ? { legal_document: settings.legal_document } : {}),
+    ...(settings.legal_address !== undefined ? { legal_address: settings.legal_address } : {}),
+    ...(settings.support_hours_label !== undefined ? { support_hours_label: settings.support_hours_label } : {}),
+    ...(settings.updated_by !== undefined ? { updated_by: settings.updated_by } : {}),
     updated_at: new Date().toISOString(),
   };
 
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from("store_settings")
     .upsert(payload, { onConflict: "organization_id" })
     .select()
@@ -132,7 +149,7 @@ export async function saveStoreSettings(
     throw error;
   }
 
-  return data as unknown as StoreSettings;
+  return getStoreSettings(orgId);
 }
 
 function mapProductRow(row: Record<string, unknown>): StoreProduct {

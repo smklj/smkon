@@ -4,6 +4,7 @@ import { log } from "@/lib/observability/log";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/validator";
 import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
   switch (status) {
@@ -207,6 +208,10 @@ export async function POST(request: NextRequest) {
         description: "Pagamento confirmado automaticamente via Mercado Pago.",
         location: "Sistema Central SMKON",
       });
+    }
+
+    if (mappedStatus === "cancelled" || mappedStatus === "rejected" || mappedStatus === "refunded") {
+      revalidateStorefront();
     }
 
     log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult: resultObj });

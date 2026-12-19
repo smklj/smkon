@@ -283,6 +283,14 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     settings.logo_url === "/brand/smkon-logo-horizontal-gold.svg" ||
     settings.logo_url === "/brand/smkon-icon-light.jpg";
 
+  const quickCategories =
+    settings.categories_nav && settings.categories_nav.length > 0
+      ? settings.categories_nav.slice(0, 6).map((c) => ({
+          label: c.name,
+          href: `/loja/produtos?categoria=${encodeURIComponent(c.slug)}`,
+        }))
+      : QUICK_CATEGORIES;
+
   const hasQuery = searchTerm.trim().length >= 2;
 
   return (
@@ -410,7 +418,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                   )}
                   <div className="store-search-section-label">Explorar coleções</div>
                   <div className="store-search-chips">
-                    {QUICK_CATEGORIES.map((cat) => (
+                    {quickCategories.map((cat) => (
                       <Link
                         key={cat.href}
                         href={cat.href}
