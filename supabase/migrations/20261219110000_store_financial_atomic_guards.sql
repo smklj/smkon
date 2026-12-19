@@ -42,7 +42,7 @@ begin
     v_row ->> 'organization_id'
   );
 
-  v_actor := auth.uid();
+  v_actor := coalesce(auth.uid(), public.audit_server_actor());
   if v_actor is null and v_actor_raw is not null and v_actor_raw ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     v_actor := v_actor_raw::uuid;
   end if;

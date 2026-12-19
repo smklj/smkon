@@ -349,9 +349,9 @@ do $enable_support_rls$
 declare
   v_table text;
   v_tables text[] := array[
-    'support_departments', 'support_categories', 'support_agents', 'support_sla_config',
-    'support_incidents', 'support_tickets', 'support_messages', 'support_attachments',
-    'support_ticket_events', 'support_ticket_presence', 'support_canned_responses',
+    'support_departments', 'support_sla_config',
+    'support_messages', 'support_attachments',
+    'support_ticket_presence', 'support_canned_responses',
     'support_kb_articles', 'support_csat_ratings', 'support_qa_reviews'
   ];
 begin
