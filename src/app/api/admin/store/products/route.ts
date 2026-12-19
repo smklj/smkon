@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { findWorkspace } from "@/lib/tenancy/service";
+import type { TablesInsert, TablesUpdate } from "@/lib/supabase/database.types";
 import {
   derivedProductFields,
   firstError,
@@ -75,27 +76,28 @@ export async function POST(request: Request) {
       return jsonError(503, "service_unavailable", "Servidor sem SUPABASE_SERVICE_ROLE_KEY: cadastro de produto indisponível.");
     }
 
-    const newProduct = {
-      ...fields,
+    const newProduct: TablesInsert<"products"> = {
+      ...(fields as TablesUpdate<"products">),
       ...derivedProductFields(fulfillment_mode),
+      name: parsed.value.name,
+      price_cents: parsed.value.price_cents,
       fulfillment_mode,
       organization_id: ctx.workspace.organizationId,
       // Com service role, auth.uid() é nulo e o gatilho products_guard não preenche a autoria.
       created_by: ctx.userId,
       slug: productSlug(parsed.value.name, crypto.randomUUID()),
       currency: "BRL",
-      category: fields.category ?? "Geral",
-      image_urls: fields.image_urls ?? [],
-      is_published_in_store: fields.is_published_in_store ?? false,
-      track_inventory: fulfillment_mode === "internal_physical" ? (fields.track_inventory ?? true) : false,
-      stock_quantity: fulfillment_mode === "internal_physical" ? (fields.stock_quantity ?? 0) : 0,
+      category: typeof fields.category === "string" ? fields.category : "Geral",
+      image_urls: Array.isArray(fields.image_urls) ? fields.image_urls : [],
+      is_published_in_store: typeof fields.is_published_in_store === "boolean" ? fields.is_published_in_store : false,
+      track_inventory: fulfillment_mode === "internal_physical" ? (typeof fields.track_inventory === "boolean" ? fields.track_inventory : true) : false,
+      stock_quantity: fulfillment_mode === "internal_physical" ? (typeof fields.stock_quantity === "number" ? fields.stock_quantity : 0) : 0,
       status: "active",
     };
 
     const { data, error } = await serviceClient
       .from("products")
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .insert(newProduct as any)
+      .insert(newProduct)
       .select()
       .single();
 
@@ -125,17 +127,13 @@ export async function PATCH(request: Request) {
 
     const current = await serviceClient
       .from("products")
-      .select("id, price_cents, compare_at_price_cents, variant_option_names" as string)
+      .select("id, price_cents, compare_at_price_cents, variant_option_names")
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .maybeSingle();
     if (current.error) throw current.error;
     if (!current.data) return jsonError(404, "product_not_found", "Produto não encontrado.");
-    const row = current.data as unknown as {
-      price_cents: number | null;
-      compare_at_price_cents: number | null;
-      variant_option_names: string[] | null;
-    };
+    const row = current.data;
 
     const parsed = parseProductPatch(body, row);
     if (!parsed.ok) {
@@ -145,10 +143,10 @@ export async function PATCH(request: Request) {
       return jsonError(422, "stock_by_variant", "Este produto tem variações: o estoque é ajustado em cada variação.");
     }
 
+    const patchPayload: TablesUpdate<"products"> = parsed.value as TablesUpdate<"products">;
     const { data, error } = await serviceClient
       .from("products")
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .update(parsed.value as any)
+      .update(patchPayload)
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .select()

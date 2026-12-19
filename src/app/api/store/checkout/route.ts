@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
     const variantMap = new Map<string, DbVariant>();
     if (variantIds.length > 0) {
       const { data: dbVariants, error: variantError } = await supabase
-        .from("product_variants" as never)
+        .from("product_variants")
         .select("id, product_id, option_values, sku, price_cents, stock_quantity, image_url, is_active")
         .in("id", variantIds);
       if (variantError) {
@@ -306,10 +306,7 @@ export async function POST(request: NextRequest) {
     }));
     const hasVariantItems = validatedOrderItems.some((item) => Boolean(item.variant_id));
 
-    const { data: rpcData, error: rpcError } = await (supabase.rpc as unknown as (
-      fn: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ data: Record<string, unknown> | null; error: { message?: string; code?: string } | null }>)(
+    const { data: rpcData, error: rpcError } = await supabase.rpc(
       "store_create_order",
       {
         p_organization_id: organizationId,
@@ -318,7 +315,7 @@ export async function POST(request: NextRequest) {
         p_customer_name: cleanName,
         p_customer_email: cleanEmail,
         p_customer_phone: cleanPhone,
-        p_shipping_address: hasPhysical ? shippingAddress : null,
+        p_shipping_address: hasPhysical ? (shippingAddress as unknown as import("@/lib/supabase/database.types").Json) : null,
         p_items: rpcItems,
         p_coupon_code: appliedCouponCode,
         p_shipping_cents: shippingAmountCents,
@@ -332,8 +329,8 @@ export async function POST(request: NextRequest) {
       },
     );
 
-    if (!rpcError && rpcData) {
-      orderRecord = rpcData;
+    if (!rpcError && rpcData && typeof rpcData === "object" && !Array.isArray(rpcData)) {
+      orderRecord = rpcData as Record<string, unknown>;
     } else if (rpcError) {
       const msg = String(rpcError.message || "");
       const businessErrors: Record<string, { status: number; error: string }> = {
@@ -378,7 +375,7 @@ export async function POST(request: NextRequest) {
           customer_name: cleanName,
           customer_email: cleanEmail,
           customer_phone: cleanPhone,
-          shipping_address: hasPhysical ? shippingAddress : null,
+          shipping_address: hasPhysical ? (shippingAddress as unknown as import("@/lib/supabase/database.types").Json) : null,
           has_physical_items: hasPhysical,
           has_digital_items: hasDigital,
           shipping_provider: hasPhysical ? "melhor_envio" : "digital",
@@ -395,8 +392,7 @@ export async function POST(request: NextRequest) {
           payment_provider: paymentProvider,
           payment_method: resolvedPaymentMethod,
           payment_status: "pending",
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any)
+        })
         .select()
         .single();
 
@@ -418,8 +414,7 @@ export async function POST(request: NextRequest) {
         total_cents: Number(item.subtotal_cents),
       }));
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await supabase.from("store_order_items").insert(orderItemsToInsert as any);
+      await supabase.from("store_order_items").insert(orderItemsToInsert);
     }
 
     const orderId = String(orderRecord.order_id ?? orderRecord.id ?? "");
@@ -467,8 +462,7 @@ export async function POST(request: NextRequest) {
             payment_checkout_url: checkoutUrl,
             ...(resolvedPaymentMethod === "boleto" ? { boleto_url: checkoutUrl } : {}),
             updated_at: new Date().toISOString(),
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any)
+          })
           .eq("id", orderId);
       }
 
@@ -507,8 +501,7 @@ export async function POST(request: NextRequest) {
           pix_qr_code_base64: pixData.qr_code_base64 || null,
           payment_checkout_url: pixData.ticket_url || null,
           updated_at: new Date().toISOString(),
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any)
+        })
         .eq("id", orderId);
     }
 

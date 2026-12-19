@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/service";
+import type { Json, TablesInsert } from "@/lib/supabase/database.types";
 import { log } from "@/lib/observability/log";
 import { getDefaultStoreSettings } from "./defaults";
 import { DEMO_STORE_PRODUCTS } from "./demo-catalog";
@@ -101,29 +102,28 @@ export async function saveStoreSettings(
   const supabase = createServiceClient();
   if (!supabase) throw new Error("Supabase service client not available.");
 
-  const payload = {
+  const payload: TablesInsert<"store_settings"> = {
     organization_id: orgId,
-    store_name: settings.store_name,
-    store_tagline: settings.store_tagline,
-    logo_url: settings.logo_url,
-    hero_banners: settings.hero_banners,
-    announcement_bar: settings.announcement_bar,
-    categories_nav: settings.categories_nav,
-    primary_color: settings.primary_color,
-    accent_color: settings.accent_color,
-    support_email: settings.support_email,
-    support_whatsapp: settings.support_whatsapp,
-    social_links: settings.social_links,
-    shipping_origin_cep: settings.shipping_origin_cep,
-    free_shipping_min_cents: settings.free_shipping_min_cents,
-    is_store_active: settings.is_store_active,
+    ...(settings.store_name !== undefined ? { store_name: settings.store_name } : {}),
+    ...(settings.store_tagline !== undefined ? { store_tagline: settings.store_tagline } : {}),
+    ...(settings.logo_url !== undefined ? { logo_url: settings.logo_url } : {}),
+    ...(settings.hero_banners !== undefined ? { hero_banners: settings.hero_banners as unknown as Json } : {}),
+    ...(settings.announcement_bar !== undefined ? { announcement_bar: settings.announcement_bar as unknown as Json } : {}),
+    ...(settings.categories_nav !== undefined ? { categories_nav: settings.categories_nav as unknown as Json } : {}),
+    ...(settings.primary_color !== undefined ? { primary_color: settings.primary_color } : {}),
+    ...(settings.accent_color !== undefined ? { accent_color: settings.accent_color } : {}),
+    ...(settings.support_email !== undefined ? { support_email: settings.support_email } : {}),
+    ...(settings.support_whatsapp !== undefined ? { support_whatsapp: settings.support_whatsapp } : {}),
+    ...(settings.social_links !== undefined ? { social_links: settings.social_links as unknown as Json } : {}),
+    ...(settings.shipping_origin_cep !== undefined ? { shipping_origin_cep: settings.shipping_origin_cep } : {}),
+    ...(settings.free_shipping_min_cents !== undefined ? { free_shipping_min_cents: settings.free_shipping_min_cents } : {}),
+    ...(settings.is_store_active !== undefined ? { is_store_active: settings.is_store_active } : {}),
     updated_at: new Date().toISOString(),
   };
 
   const { data, error } = await supabase
     .from("store_settings")
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .upsert(payload as any, { onConflict: "organization_id" })
+    .upsert(payload, { onConflict: "organization_id" })
     .select()
     .single();
 
@@ -232,7 +232,7 @@ async function loadVariants(
 ): Promise<ProductVariant[]> {
   if (!hasVariants(product.variant_option_names)) return [];
   const { data, error } = await supabase
-    .from("product_variants" as never)
+    .from("product_variants")
     .select("id, option_values, sku, price_cents, compare_at_price_cents, stock_quantity, image_url, position, is_active")
     .eq("product_id", product.id)
     .eq("is_active", true)
@@ -257,7 +257,7 @@ async function attachVariantSummaries(
   const withVariants = products.filter((p) => hasVariants(p.variant_option_names));
   if (withVariants.length === 0) return;
   const { data, error } = await supabase
-    .from("product_variants" as never)
+    .from("product_variants")
     .select("product_id, price_cents, stock_quantity, is_active")
     .in("product_id", withVariants.map((p) => p.id))
     .eq("is_active", true);
@@ -292,7 +292,7 @@ export async function getProductReviews(productId: string): Promise<StoreProduct
   if (!supabase) return empty;
   try {
     const { data, error } = await supabase
-      .from("product_reviews" as never)
+      .from("product_reviews")
       .select("id, rating, title, body, author_display_name, status, created_at, order_item_id")
       .eq("product_id", productId)
       .eq("status", "approved")
@@ -725,7 +725,7 @@ export async function getStoreOrderByCode(
     const reviewedItemIds = new Set<string>();
     if (itemsRows.length > 0) {
       const { data: reviewRows } = await supabase
-        .from("product_reviews" as never)
+        .from("product_reviews")
         .select("order_item_id")
         .in("order_item_id", itemsRows.map((i) => String(i.id)));
       for (const r of (reviewRows ?? []) as unknown as Record<string, unknown>[]) {

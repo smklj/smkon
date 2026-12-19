@@ -52,10 +52,19 @@ export async function listPendingExternalActions(
     throw new Error(`Falha ao listar ações pendentes: ${error.message}`);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((row: any) => ({
+  type RawExternalActionRow = Omit<PendingExternalActionRow, "account" | "action" | "payload"> & {
+    action: string;
+    payload: unknown;
+    account: PendingExternalActionRow["account"] | PendingExternalActionRow["account"][];
+  };
+
+  return ((data ?? []) as RawExternalActionRow[]).map((row) => ({
     ...row,
-    account: Array.isArray(row.account) ? row.account[0] : row.account,
+    action: row.action as ExternalAction,
+    payload: (typeof row.payload === "object" && row.payload !== null && !Array.isArray(row.payload)
+      ? row.payload
+      : {}) as Record<string, unknown>,
+    account: Array.isArray(row.account) ? (row.account[0] ?? null) : (row.account ?? null),
   }));
 }
 

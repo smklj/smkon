@@ -42,8 +42,7 @@ export async function GET() {
     const [list, summary] = await Promise.all([
       ctx.supabase
         .from("store_orders")
-        // Colunas da migration (ver src/lib/admin/store-orders.ts): o tipo gerado à mão diverge.
-        .select(ADMIN_ORDER_COLUMNS as string)
+        .select(ADMIN_ORDER_COLUMNS)
         .eq("organization_id", organizationId)
         .order("created_at", { ascending: false })
         .limit(ADMIN_ORDER_LIST_LIMIT),
@@ -82,14 +81,14 @@ export async function PATCH(request: Request) {
     // Estado atual lido com a sessão (RLS): pedido de outra organização não aparece.
     const current = await ctx.supabase
       .from("store_orders")
-      .select("id, status, payment_status, has_physical_items, tracking_code" as string)
+      .select("id, status, payment_status, has_physical_items, tracking_code")
       .eq("id", orderId)
       .eq("organization_id", ctx.workspace.organizationId)
       .maybeSingle();
     if (current.error) throw current.error;
     if (!current.data) return jsonError(404, "order_not_found", "Pedido não encontrado.");
 
-    const snapshot = current.data as unknown as OrderSnapshot;
+    const snapshot: OrderSnapshot = current.data;
     const check = validateOrderUpdate(snapshot, {
       toStatus: optionalString(input.status),
       reason: optionalString(input.reason),

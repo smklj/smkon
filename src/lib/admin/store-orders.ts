@@ -16,9 +16,7 @@ import {
 } from "./order-status.ts";
 
 export const ADMIN_ORDER_COLUMNS =
-  "id, order_code, status, payment_status, payment_method, has_physical_items, has_digital_items, " +
-  "customer_name, customer_email, total_cents, currency, tracking_code, tracking_url, shipping_carrier, " +
-  "shipping_service_name, shipping_status, created_at, updated_at";
+  "id, order_code, status, payment_status, payment_method, has_physical_items, has_digital_items, customer_name, customer_email, total_cents, currency, tracking_code, tracking_url, shipping_carrier, shipping_service_name, shipping_status, created_at, updated_at" as const;
 
 /** Quantos pedidos a lista carrega (paginação/filtros entram no A3). O resumo cobre todos. */
 export const ADMIN_ORDER_LIST_LIMIT = 100;

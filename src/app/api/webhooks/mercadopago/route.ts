@@ -155,8 +155,7 @@ export async function POST(request: NextRequest) {
 
     // Tenta confirmar via RPC atômica idempotente com assinatura oficial do banco
     const payloadHash = createHash("sha256").update(JSON.stringify(payment)).digest("hex");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: rpcResult, error: rpcError } = await (supabase.rpc as any)("store_confirm_payment", {
+    const { data: rpcResult, error: rpcError } = await supabase.rpc("store_confirm_payment", {
       p_order_id: order.id,
       p_provider: "mercado_pago",
       p_external_payment_id: String(dataId),
@@ -176,8 +175,7 @@ export async function POST(request: NextRequest) {
           status: "PAGAMENTO_APROVADO",
           description: "Pagamento confirmado automaticamente via Mercado Pago.",
           location: "Sistema Central SMKON",
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any);
+        });
       }
 
       log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult });
@@ -200,8 +198,7 @@ export async function POST(request: NextRequest) {
           external_payment_id: String(dataId),
           shipping_status: order.has_physical_items ? "pending_dispatch" : "not_required",
           updated_at: now,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any)
+        })
         .eq("id", order.id);
 
       await supabase.from("store_shipment_events").insert({
@@ -210,8 +207,7 @@ export async function POST(request: NextRequest) {
         status: "PAGAMENTO_APROVADO",
         description: "Pagamento aprovado com sucesso via Mercado Pago.",
         location: "Sistema Central SMKON",
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any);
+      });
 
       log("info", "mp.webhook.payment_confirmed", { orderCode: externalReference, amountCents });
     }
