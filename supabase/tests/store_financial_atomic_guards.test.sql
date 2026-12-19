@@ -55,10 +55,11 @@ select tests.ok(
 
 select tests.ok(
   (select status from public.store_orders where id = :'order_l2') = 'cancelled'
+  and (select refund_due_at from public.store_orders where id = :'order_l2') is not null
   and (select sales_order_id from public.store_orders where id = :'order_l2') is null
   and (select count(*) from public.store_payments where order_id = :'order_l2' and external_payment_id = 'mp_late_999') = 1
-  and (select count(*) from public.store_shipment_events where order_id = :'order_l2' and status = 'PAGAMENTO_EM_PEDIDO_CANCELADO') = 1,
-  '3b registra transação e evento de alerta sem lançar venda cumprida no ledger'
+  and (select count(*) from public.store_shipment_events where order_id = :'order_l2' and status = 'refund_due') = 1,
+  '3b registra transação, refund_due_at e evento de alerta sem lançar venda cumprida no ledger'
 );
 
 -- 4. Se o provedor também mandar evento de cancelamento depois, estoque não é devolvido em dobro

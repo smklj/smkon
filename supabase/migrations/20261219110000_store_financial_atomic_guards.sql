@@ -73,11 +73,7 @@ create trigger audit_product_variants
   after insert or update or delete on public.product_variants
   for each row execute function public.audit_row_change();
 
-drop trigger if exists audit_store_orders on public.store_orders;
-create trigger audit_store_orders
-  after insert or update or delete on public.store_orders
-  for each row execute function public.audit_row_change();
-
+-- audit_store_orders já usa public.store_order_audit() (redação de PII); preservar intacto.
 drop trigger if exists audit_store_payments on public.store_payments;
 create trigger audit_store_payments
   after insert or update or delete on public.store_payments
@@ -145,30 +141,36 @@ begin
     return jsonb_build_object('ok', true, 'idempotent', true, 'payment_status', v_prev_payment_status);
   end if;
 
-  -- Guardião P0: pedido já cancelado ou reembolsado teve seu estoque liberado.
-  -- Nunca lança venda cumprida no ledger sem reserva de estoque; registra alerta para estorno.
+  -- Guardião P0 (compatível com A0.1): pedido já cancelado ou reembolsado teve seu estoque liberado.
+  -- Nunca lança venda cumprida no ledger sem reserva de estoque; marca refund_due_at e registra evento refund_due.
   if p_payment_status = 'approved' and v_order.status in ('cancelled', 'refunded') then
     update public.store_orders
-    set external_payment_id = coalesce(external_payment_id, p_external_payment_id),
+    set refund_due_at = coalesce(refund_due_at, now()),
+        external_payment_id = coalesce(external_payment_id, p_external_payment_id),
         updated_at = now()
     where id = v_order.id;
 
-    insert into public.store_shipment_events (
-      organization_id, order_id, status, description, location
-    ) values (
-      v_order.organization_id,
-      v_order.id,
-      'PAGAMENTO_EM_PEDIDO_CANCELADO',
-      'Pagamento aprovado (' || p_provider || ' #' || p_external_payment_id || ') recebido após cancelamento do pedido. Estoque já liberado; providenciar estorno ao cliente.',
-      'Guardião Financeiro SMKON'
-    );
+    if v_order.refund_due_at is null then
+      insert into public.store_shipment_events (
+        organization_id, order_id, status, description, location
+      ) values (
+        v_order.organization_id,
+        v_order.id,
+        'refund_due',
+        left('Pagamento aprovado depois do pedido fechado. Estornar no provedor (' || p_provider
+          || ', pagamento ' || p_external_payment_id || '). Sem entrega, sem estoque e sem receita.', 1000),
+        'Sistema SMKON'
+      );
+    end if;
 
     return jsonb_build_object(
       'ok', true,
-      'idempotent', false,
+      'idempotent', v_order.refund_due_at is not null,
+      'refund_due', true,
       'conflict', 'payment_on_cancelled_order',
       'order_id', v_order.id,
-      'payment_status', v_order.payment_status
+      'order_status', v_order.status,
+      'payment_status', p_payment_status
     );
   end if;
 
