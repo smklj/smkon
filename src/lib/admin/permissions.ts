@@ -53,6 +53,9 @@ export const PERMISSIONS = [
   "store.revenue.read",
   "store.coupons.write",
   "store.settings.write",
+  "support.tickets.read",
+  "support.tickets.write",
+  "support.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -69,13 +72,16 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "store.revenue.read": "Ver receita e pagamentos",
   "store.coupons.write": "Criar e desativar cupons",
   "store.settings.write": "Alterar configurações da loja",
+  "support.tickets.read": "Ver tickets, histórico e painel da Central de Suporte",
+  "support.tickets.write": "Responder tickets, mudar status/prioridade e registrar notas internas",
+  "support.manage": "Gerenciar filas, categorias, SLA, equipe, artigos e incidentes de suporte",
 };
 
 const MATRIX: Record<PanelRole, readonly Permission[]> = {
   owner: PERMISSIONS,
   admin: PERMISSIONS.filter((permission) => permission !== "members.manage"),
   analyst: [],
-  support: ["store.orders.read", "store.orders.update", "store.customers.read"],
+  support: ["store.orders.read", "store.orders.update", "store.customers.read", "support.tickets.read", "support.tickets.write"],
   finance: ["store.orders.read", "store.revenue.read", "audit.read_finance"],
   viewer: [],
 };

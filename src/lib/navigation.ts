@@ -28,6 +28,7 @@ export const NAV_ITEMS: NavItem[] = [
   { area: "07", label: "Audiência e CRM", href: "/audiencia", icon: "audience", status: "building", accent: "#FB923C", summary: "Contatos com base legal, consentimento com prova e pedidos do titular (LGPD). Sem envio de mensagens." },
   { area: "08", label: "Segurança e admin", href: "/admin", icon: "security", status: "available", accent: "#FF6B6B", summary: "Modelo operacional, papéis, auditoria e integrações." },
   { area: "09", label: "Loja Virtual", href: "/admin/loja", icon: "store", status: "available", accent: "#00F0FF", summary: "Gestão completa da loja: produtos físicos, digitais, Shopee, pedidos, frete e pagamentos." },
+  { area: "10", label: "Central de Suporte", href: "/admin/suporte", icon: "support", status: "available", accent: "#F5B547", summary: "Tickets, filas, SLA, base de conhecimento, incidentes, satisfação e triagem assistiva." },
 ];
 
 export const STATUS_LABEL: Record<ModuleStatus, string> = {

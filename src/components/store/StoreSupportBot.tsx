@@ -20,8 +20,8 @@ const INITIAL_MESSAGE: BotMessage = {
   suggestions: [
     "Como funciona a entrega digital?",
     "Prazo e frete",
-    "Produtos da Shopee",
     "Rastrear meu pedido",
+    "Falar com atendimento humano",
   ],
 };
 
@@ -122,7 +122,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                   Suporte {storeName}
                 </div>
                 <div style={{ fontSize: "11px", color: "var(--store-accent)" }}>
-                  Atendimento online 24h
+                  Assistente virtual · Tickets 24h
                 </div>
               </div>
             </div>
