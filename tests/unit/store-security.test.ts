@@ -89,3 +89,25 @@ test("Mercado Pago Webhook: rejeita timestamp não numérico (NaN bypass)", () =
   });
   assert.equal(ok, false);
 });
+
+test("Mercado Pago Webhook: fail-closed quando segredo está ausente ou em branco", () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  assert.equal(
+    verifyMercadoPagoWebhook({
+      xSignatureHeader: `ts=${nowSec},v1=${"a".repeat(64)}`,
+      xRequestIdHeader: "req_fail_closed",
+      dataId: "12345",
+      webhookSecret: "",
+    }),
+    false,
+  );
+  assert.equal(
+    verifyMercadoPagoWebhook({
+      xSignatureHeader: `ts=${nowSec},v1=${"a".repeat(64)}`,
+      xRequestIdHeader: "req_fail_closed",
+      dataId: "12345",
+      webhookSecret: "   ",
+    }),
+    false,
+  );
+});

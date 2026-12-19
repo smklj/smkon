@@ -38,8 +38,13 @@ export async function POST(request: NextRequest) {
     const dataId = body?.data?.id || searchParams.get("id") || searchParams.get("data.id");
     const topic = String(body?.type || body?.action || searchParams.get("topic") || searchParams.get("type") || "");
 
-    // Validação criptográfica da assinatura
-    const webhookSecret = process.env.MERCADO_PAGO_WEBHOOK_SECRET || "";
+    // Validação criptográfica obrigatória (fail-closed: sem segredo, recusa a requisição)
+    const webhookSecret = (process.env.MERCADO_PAGO_WEBHOOK_SECRET || "").trim();
+    if (!webhookSecret) {
+      log("error", "mp.webhook.secret_missing", { dataId });
+      return NextResponse.json({ error: "Webhook não configurado.", code: "webhook_not_configured" }, { status: 503 });
+    }
+
     const isValid = verifyMercadoPagoWebhook({
       xSignatureHeader: xSignature,
       xRequestIdHeader: xRequestId,
@@ -167,52 +172,45 @@ export async function POST(request: NextRequest) {
       p_delivery_tokens: deliveryTokens,
     });
 
-    if (!rpcError && rpcResult) {
-      if (mappedStatus === "approved" && order.payment_status !== "approved") {
-        await supabase.from("store_shipment_events").insert({
-          organization_id: order.organization_id,
-          order_id: order.id,
-          status: "PAGAMENTO_APROVADO",
-          description: "Pagamento confirmado automaticamente via Mercado Pago.",
-          location: "Sistema Central SMKON",
-        });
-      }
-
-      log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult });
-      return NextResponse.json({ ok: true, source: "rpc" });
+    if (rpcError || !rpcResult) {
+      log("error", "mp.webhook.rpc_failed", {
+        error: rpcError?.message ?? "empty_rpc_result",
+        code: rpcError?.code,
+        orderCode: externalReference,
+        mappedStatus,
+      });
+      return NextResponse.json(
+        { error: "Falha ao confirmar pagamento de forma atômica.", code: "payment_confirmation_failed" },
+        { status: 500 },
+      );
     }
 
-    log("warn", "mp.webhook.rpc_fallback", { error: rpcError?.message, orderCode: externalReference });
+    const resultObj =
+      typeof rpcResult === "object" && rpcResult !== null && !Array.isArray(rpcResult)
+        ? (rpcResult as Record<string, unknown>)
+        : {};
 
-    // Fallback de confirmação direta usando colunas canônicas de store_orders
-    if (mappedStatus === "approved" && order.payment_status !== "approved") {
-      const now = new Date().toISOString();
+    if (resultObj.conflict === "payment_on_cancelled_order") {
+      log("warn", "mp.webhook.payment_on_cancelled_order", {
+        orderCode: externalReference,
+        externalPaymentId: String(dataId),
+        amountCents,
+      });
+      return NextResponse.json({ ok: true, source: "rpc", conflict: "payment_on_cancelled_order" });
+    }
 
-      await supabase
-        .from("store_orders")
-        .update({
-          payment_status: "approved",
-          status: "paid",
-          payment_provider: "mercado_pago",
-          payment_method: mappedMethod,
-          external_payment_id: String(dataId),
-          shipping_status: order.has_physical_items ? "pending_dispatch" : "not_required",
-          updated_at: now,
-        })
-        .eq("id", order.id);
-
+    if (mappedStatus === "approved" && order.payment_status !== "approved" && resultObj.idempotent !== true) {
       await supabase.from("store_shipment_events").insert({
         organization_id: order.organization_id,
         order_id: order.id,
         status: "PAGAMENTO_APROVADO",
-        description: "Pagamento aprovado com sucesso via Mercado Pago.",
+        description: "Pagamento confirmado automaticamente via Mercado Pago.",
         location: "Sistema Central SMKON",
       });
-
-      log("info", "mp.webhook.payment_confirmed", { orderCode: externalReference, amountCents });
     }
 
-    return NextResponse.json({ ok: true });
+    log("info", "mp.webhook.confirmed_via_rpc", { orderCode: externalReference, mappedStatus, rpcResult: resultObj });
+    return NextResponse.json({ ok: true, source: "rpc" });
   } catch (err) {
     log("error", "mp.webhook.error", { error: String(err) });
     return NextResponse.json({ error: "Erro interno no webhook." }, { status: 500 });

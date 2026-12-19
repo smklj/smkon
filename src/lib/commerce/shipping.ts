@@ -62,3 +62,103 @@ export function formatDeliveryDays(days: number): string {
   if (d === 0) return "no mesmo dia";
   return d === 1 ? "1 dia útil" : `${d} dias úteis`;
 }
+
+export type ShippingCatalogProduct = {
+  id: string;
+  fulfillment_mode: string | null;
+  price_cents: number | null;
+  weight_grams: number | null;
+  width_cm: number | null;
+  height_cm: number | null;
+  length_cm: number | null;
+};
+
+export type ShippingCatalogVariant = {
+  id: string;
+  product_id: string;
+  price_cents: number | null;
+  is_active: boolean;
+};
+
+export type VerifiedShippingPackage = {
+  subtotalCents: number;
+  hasPhysical: boolean;
+  physicalItems: Array<{
+    id: string;
+    width: number;
+    height: number;
+    length: number;
+    weight: number;
+    insurance_value: number;
+    quantity: number;
+  }>;
+};
+
+/**
+ * Monta o pacote de cotação exclusivamente com preço, modo de entrega, peso e dimensões
+ * vindos do banco (nunca confia em priceCents/weightGrams enviados pelo navegador).
+ */
+export function resolveVerifiedShippingPackage(
+  requestedItems: ReadonlyArray<{ productId: string; variantId?: string | null; quantity: number }>,
+  productsById: ReadonlyMap<string, ShippingCatalogProduct>,
+  variantsById: ReadonlyMap<string, ShippingCatalogVariant>,
+): { ok: true; value: VerifiedShippingPackage } | { ok: false; code: string; error: string } {
+  if (requestedItems.length === 0 || requestedItems.length > 30) {
+    return { ok: false, code: "invalid_input", error: "Informe entre 1 e 30 itens para calcular o frete." };
+  }
+
+  let subtotalCents = 0;
+  const physicalItems: VerifiedShippingPackage["physicalItems"] = [];
+
+  for (const req of requestedItems) {
+    const product = productsById.get(req.productId);
+    if (!product) {
+      return { ok: false, code: "item_not_found", error: "Um ou mais produtos não estão disponíveis na loja." };
+    }
+
+    const quantity = Math.round(Number(req.quantity));
+    if (!Number.isFinite(quantity) || quantity < 1 || quantity > 100) {
+      return { ok: false, code: "invalid_quantity", error: "Quantidade inválida para cotação de frete." };
+    }
+
+    let unitPriceCents = Number(product.price_cents ?? 0);
+    if (req.variantId) {
+      const variant = variantsById.get(req.variantId);
+      if (!variant || variant.product_id !== product.id || !variant.is_active) {
+        return { ok: false, code: "variant_unavailable", error: "Uma das variações selecionadas não está disponível." };
+      }
+      if (variant.price_cents !== null && variant.price_cents !== undefined) {
+        unitPriceCents = Number(variant.price_cents);
+      }
+    }
+
+    if (!Number.isFinite(unitPriceCents) || unitPriceCents <= 0) {
+      return { ok: false, code: "product_price_unavailable", error: "Produto sem preço válido para cotação." };
+    }
+
+    subtotalCents += unitPriceCents * quantity;
+
+    const mode = product.fulfillment_mode || "internal_physical";
+    if (mode === "internal_physical") {
+      const weightKg = product.weight_grams ? product.weight_grams / 1000 : 0.3;
+      physicalItems.push({
+        id: product.id,
+        width: Math.max(1, Math.min(200, Number(product.width_cm || 15))),
+        height: Math.max(1, Math.min(200, Number(product.height_cm || 5))),
+        length: Math.max(1, Math.min(200, Number(product.length_cm || 20))),
+        weight: Math.max(0.1, Math.min(50, Number(weightKg))),
+        insurance_value: Math.max(1, Math.round(unitPriceCents) / 100),
+        quantity,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      subtotalCents,
+      hasPhysical: physicalItems.length > 0,
+      physicalItems,
+    },
+  };
+}
