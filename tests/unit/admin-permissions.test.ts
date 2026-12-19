@@ -22,6 +22,10 @@ const MIGRATION = readFileSync(
   new URL("../../supabase/migrations/20261212234700_admin_roles_audit.sql", import.meta.url),
   "utf8",
 );
+const SUPPORT_MIGRATION = readFileSync(
+  new URL("../../supabase/migrations/20261219010000_support_center_foundation.sql", import.meta.url),
+  "utf8",
+);
 
 test("dono tem todas as permissões; administrador só não muda papéis", () => {
   for (const permission of PERMISSIONS) assert.equal(can("owner", permission), true, permission);
@@ -31,9 +35,16 @@ test("dono tem todas as permissões; administrador só não muda papéis", () =>
   }
 });
 
-test("atendente atende pedido e não vê receita nem trilha", () => {
-  assert.deepEqual([...permissionsFor("support")].sort(), ["store.customers.read", "store.orders.read", "store.orders.update"]);
+test("atendente atende pedido e suporte, e não vê receita nem trilha", () => {
+  assert.deepEqual([...permissionsFor("support")].sort(), [
+    "store.customers.read",
+    "store.orders.read",
+    "store.orders.update",
+    "support.tickets.read",
+    "support.tickets.write",
+  ]);
   assert.equal(can("support", "store.revenue.read"), false);
+  assert.equal(can("support", "support.manage"), false);
   assert.equal(can("support", "audit.read"), false);
   assert.equal(can("support", "audit.read_finance"), false);
 });
@@ -80,8 +91,11 @@ test("membership, convites e rótulos usam a mesma lista de papéis", () => {
 });
 
 test("a matriz do banco (seed da migration) é espelho exato da matriz do TS", () => {
-  const block = MIGRATION.split("-- seed:role_permissions:start")[1]?.split("-- seed:role_permissions:end")[0] ?? "";
-  const sqlPairs = [...block.matchAll(/\('([a-z]+)', '([a-z_.]+)'\)/g)].map((match) => `${match[1]}:${match[2]}`).sort();
+  const baseBlock = MIGRATION.split("-- seed:role_permissions:start")[1]?.split("-- seed:role_permissions:end")[0] ?? "";
+  const supportBlock =
+    SUPPORT_MIGRATION.split("-- seed:support_role_permissions:start")[1]?.split("-- seed:support_role_permissions:end")[0] ?? "";
+  const combined = `${baseBlock}\n${supportBlock}`;
+  const sqlPairs = [...combined.matchAll(/\('([a-z]+)', '([a-z_.]+)'\)/g)].map((match) => `${match[1]}:${match[2]}`).sort();
   const tsPairs = permissionPairs().map(([role, permission]) => `${role}:${permission}`).sort();
   assert.ok(sqlPairs.length > 0, "seed encontrado");
   assert.deepEqual(sqlPairs, tsPairs);

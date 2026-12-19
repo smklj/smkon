@@ -36,6 +36,9 @@ export default function AdminPage() {
             <Link className="link" href="/admin/loja">
               Gestão da Loja Virtual
             </Link>
+            <Link className="link" href="/admin/suporte">
+              Central de Suporte
+            </Link>
             <Link className="link" href="/admin/studio">
               Abrir Data Studio
             </Link>

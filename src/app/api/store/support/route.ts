@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getStoreSettings, listStoreProducts } from "@/lib/store/repository";
 import { checkStoreRateLimit, getClientIp, safeOrderCode } from "@/lib/security/store-security";
+import { getPublicSupportMeta } from "@/lib/support/repository";
+import { normalizeProtocol } from "@/lib/support/validation";
 
 type SupportRequestBody = {
   message?: string;
@@ -19,6 +21,8 @@ function buildRuleBasedReply(
     storeName: string;
     whatsapp: string | null;
     email: string | null;
+    inBusinessHours: boolean;
+    outOfHoursMessage: string;
     productMatches: Array<{ name: string; price_cents: number; fulfillment_mode: string; slug: string }>;
   },
 ): { reply: string; suggestions: string[]; links?: Array<{ label: string; href: string }> } {
@@ -76,16 +80,21 @@ function buildRuleBasedReply(
     };
   }
 
-  if (q.includes("humano") || q.includes("whatsapp") || q.includes("atendente") || q.includes("suporte") || q.includes("ajuda")) {
+  if (q.includes("humano") || q.includes("whatsapp") || q.includes("atendente") || q.includes("suporte") || q.includes("ajuda") || q.includes("ticket") || q.includes("protocolo")) {
     const contactParts = [];
     if (opts.whatsapp) contactParts.push(`WhatsApp: ${opts.whatsapp}`);
     if (opts.email) contactParts.push(`E-mail: ${opts.email}`);
-    const contactText = contactParts.length > 0 ? contactParts.join(" · ") : "nosso canal oficial no rodapé da loja";
+    const contactText = contactParts.length > 0 ? ` (${contactParts.join(" · ")})` : "";
+    const hoursNotice = opts.inBusinessHours
+      ? "Nossa equipe humana está em horário de expediente agora."
+      : opts.outOfHoursMessage;
 
     return {
-      reply: `Claro! Se precisar de atendimento humano para um pedido específico, você pode falar com a equipe ${opts.storeName} através de ${contactText}.`,
+      reply: `Você pode abrir um ticket com protocolo único na Central de Suporte da ${opts.storeName} a qualquer momento${contactText}.\n\n${hoursNotice}`,
       suggestions: ["Rastrear meu pedido", "Ver catálogo completo"],
-      links: [{ label: "Ver Produtos", href: "/loja/produtos" }],
+      links: [
+        { label: "Abrir ou Consultar Ticket na Central de Suporte", href: "/loja/suporte" },
+      ],
     };
   }
 
@@ -139,7 +148,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const settings = await getStoreSettings();
+    const [settings, supportMeta] = await Promise.all([getStoreSettings(), getPublicSupportMeta()]);
+
+    // 0. Direciona consultas de protocolo SUP-... para a Central de Suporte
+    const protocolMatch = message.toUpperCase().match(/\bSUP-[0-9]{6}-[A-Z0-9]{6}\b/);
+    if (protocolMatch) {
+      const protocol = normalizeProtocol(protocolMatch[0]);
+      if (protocol) {
+        return NextResponse.json({
+          reply: `Para proteger seus dados, o atendimento do protocolo ${protocol} deve ser consultado na Central de Suporte informando o e-mail usado na abertura.`,
+          suggestions: ["Falar com atendimento humano", "Rastrear meu pedido"],
+          links: [{ label: `Acompanhar protocolo ${protocol}`, href: `/loja/suporte?protocolo=${encodeURIComponent(protocol)}` }],
+        });
+      }
+    }
 
     // 1. Direciona consultas de código SMK para a central com verificação por e-mail (proteção contra IDOR/LGPD)
     const orderMatch = message.toUpperCase().match(/\bSMK-[A-Z0-9-]{4,24}\b/);
@@ -171,6 +193,8 @@ export async function POST(request: NextRequest) {
       storeName: settings.store_name,
       whatsapp: settings.support_whatsapp,
       email: settings.support_email,
+      inBusinessHours: supportMeta.inBusinessHours,
+      outOfHoursMessage: supportMeta.settings.out_of_hours_message,
       productMatches,
     });
 

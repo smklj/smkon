@@ -1,0 +1,1249 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { DataTable, type DataColumn } from "@/components/admin/table/DataTable";
+import { SectionHeading } from "@/components/ui/PageHeader";
+import { renderSupportTemplate } from "@/lib/support/triage";
+import {
+  INCIDENT_STATUS_LABEL,
+  INCIDENT_TYPE_LABEL,
+  SUPPORT_CHANNEL_LABEL,
+  TICKET_PRIORITIES,
+  TICKET_PRIORITY_LABEL,
+  TICKET_STATUSES,
+  TICKET_STATUS_LABEL,
+  type IncidentSeverity,
+  type IncidentStatus,
+  type IncidentType,
+  type SupportAttachment,
+  type SupportChannel,
+  type SupportDashboardMetrics,
+  type SupportEvent,
+  type SupportInternalNote,
+  type SupportMessage,
+  type SupportSettings,
+  type SupportTicket,
+  type TicketPriority,
+  type TicketStatus,
+} from "@/lib/support/types";
+
+type AdminTab =
+  | "overview"
+  | "tickets"
+  | "templates"
+  | "articles"
+  | "incidents"
+  | "config";
+
+type TicketView = "all" | "mine" | "unassigned" | "urgent" | "overdue";
+
+type TicketRow = SupportTicket & {
+  sla: { firstResponse: string; resolution: string; isOverdue: boolean };
+};
+
+type TicketDetailResponse = {
+  ticket: SupportTicket;
+  sla: { firstResponse: string; resolution: string; isOverdue: boolean };
+  otherViewerActive: boolean;
+  messages: SupportMessage[];
+  internalNotes: SupportInternalNote[];
+  attachments: SupportAttachment[];
+  events: SupportEvent[];
+  satisfaction: { rating: number; resolved_confirmed: boolean; comment: string | null; created_at: string } | null;
+  customerProfile: {
+    name: string;
+    email: string;
+    phone: string | null;
+    ticketHistory: Array<{ id: string; protocol: string; subject: string; status: TicketStatus; created_at: string }>;
+    recentOrders: Array<{ order_code: string; status: string; payment_status: string; created_at: string }>;
+  };
+  assistive: {
+    triage: { suggestedCategorySlug: string; suggestedPriority: TicketPriority; confidence: string; reasons: string[] };
+    duplicates: Array<{ id: string; protocol: string; reason: string }>;
+    escalation: { shouldEscalate: boolean; targetLevel: number; reason: string | null };
+  };
+};
+
+type ResourcesResponse = {
+  settings: SupportSettings;
+  queues: Array<{ id: string; slug: string; name: string; description: string; is_default: boolean }>;
+  categories: Array<{ id: string; slug: string; name: string; default_priority: TicketPriority }>;
+  agents: Array<{ user_id: string; display_name: string; is_active: boolean; is_available: boolean; is_supervisor: boolean; max_concurrent_tickets: number }>;
+  templates: Array<{ id: string; category: string; title: string; body: string }>;
+  articles: Array<{ id: string; slug: string; category: string; title: string; summary: string; body: string; status: string; view_count: number; helpful_count: number }>;
+  incidents: Array<{ id: string; code: string; title: string; summary: string; incident_type: IncidentType; severity: IncidentSeverity; status: IncidentStatus; root_cause: string; resolution_notes: string; started_at: string }>;
+  slaRules: Array<{ id: string; name: string; priority: TicketPriority; first_response_minutes: number; resolution_minutes: number }>;
+  notifications: Array<{ id: string; recipient_type: string; recipient_address: string | null; event_type: string; status: string; error_detail: string | null; created_at: string }>;
+};
+
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return iso;
+  }
+}
+
+function fmtMinutes(min: number | null): string {
+  if (min === null) return "—";
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+export function SupportAdminClient({
+  currentUserId,
+  canWrite,
+  canManage,
+}: {
+  currentUserId: string;
+  canWrite: boolean;
+  canManage: boolean;
+}) {
+  const [tab, setTab] = useState<AdminTab>("overview");
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // Dashboard state
+  const [metrics, setMetrics] = useState<SupportDashboardMetrics | null>(null);
+  const [incidentSuggestion, setIncidentSuggestion] = useState<{ suggested: boolean; categorySlug: string | null; distinctCustomers: number } | null>(null);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+
+  // Tickets list state
+  const [view, setView] = useState<TicketView>("all");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [tickets, setTickets] = useState<TicketRow[]>([]);
+  const [ticketsTotal, setTicketsTotal] = useState(0);
+  const [ticketsStatus, setTicketsStatus] = useState<"loading" | "error" | "ready">("loading");
+  const [ticketsError, setTicketsError] = useState<string | null>(null);
+
+  // Ticket detail state
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<TicketDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [replyText, setReplyText] = useState("");
+  const [replyNextStatus, setReplyNextStatus] = useState<TicketStatus>("waiting_customer");
+  const [noteText, setNoteText] = useState("");
+  const [noteType, setNoteType] = useState<"internal" | "qa_review" | "escalation">("internal");
+  const [busyAction, setBusyAction] = useState(false);
+
+  // Resources state
+  const [resources, setResources] = useState<ResourcesResponse | null>(null);
+
+  // Forms for resources
+  const [newTplTitle, setNewTplTitle] = useState("");
+  const [newTplCat, setNewTplCat] = useState("pedidos");
+  const [newTplBody, setNewTplBody] = useState("");
+
+  const [newArtTitle, setNewArtTitle] = useState("");
+  const [newArtCat, setNewArtCat] = useState("pedidos");
+  const [newArtSummary, setNewArtSummary] = useState("");
+  const [newArtBody, setNewArtBody] = useState("");
+
+  const [newIncTitle, setNewIncTitle] = useState("");
+  const [newIncType, setNewIncType] = useState<IncidentType>("instability");
+  const [newIncSeverity, setNewIncSeverity] = useState<IncidentSeverity>("high");
+  const [newIncSummary, setNewIncSummary] = useState("");
+
+  const [outOfHoursMsg, setOutOfHoursMsg] = useState("");
+  const [autoRouting, setAutoRouting] = useState(true);
+  const [firstRespDays, setFirstRespDays] = useState(1);
+  const [stdEstDays, setStdEstDays] = useState(3);
+
+  const loadDashboard = useCallback(async () => {
+    setDashboardError(null);
+    try {
+      const res = await fetch("/api/admin/support/dashboard");
+      const data = await res.json();
+      if (!res.ok) {
+        setDashboardError(data.error || "Não foi possível carregar indicadores.");
+        return;
+      }
+      setMetrics(data.metrics);
+      setIncidentSuggestion(data.incidentSuggestion ?? null);
+    } catch {
+      setDashboardError("Falha de rede ao carregar o dashboard de suporte.");
+    }
+  }, []);
+
+  const loadResources = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/support/resources");
+      const data = await res.json();
+      if (!res.ok) return;
+      setResources(data as ResourcesResponse);
+      if (data.settings) {
+        setOutOfHoursMsg(data.settings.out_of_hours_message || "");
+        setAutoRouting(Boolean(data.settings.auto_routing_enabled));
+        setFirstRespDays(Number(data.settings.first_response_target_business_days || 1));
+        setStdEstDays(Number(data.settings.standard_response_estimate_business_days || 3));
+      }
+    } catch {
+      setFeedback({ kind: "err", text: "Falha ao carregar configurações e recursos de suporte." });
+    }
+  }, []);
+
+  const loadTickets = useCallback(async () => {
+    setTicketsStatus("loading");
+    setTicketsError(null);
+    try {
+      const qs = new URLSearchParams({
+        view,
+        page: String(page),
+        pageSize: "20",
+      });
+      if (search.trim()) qs.set("q", search.trim());
+      if (statusFilter) qs.set("status", statusFilter);
+      if (priorityFilter) qs.set("priority", priorityFilter);
+      if (categoryFilter) qs.set("category", categoryFilter);
+
+      const res = await fetch(`/api/admin/support/tickets?${qs.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setTicketsStatus("error");
+        setTicketsError(data.error || "Erro ao carregar fila de tickets.");
+        return;
+      }
+      setTickets(data.items ?? []);
+      setTicketsTotal(Number(data.total ?? 0));
+      setTicketsStatus("ready");
+    } catch {
+      setTicketsStatus("error");
+      setTicketsError("Falha de rede ao listar tickets.");
+    }
+  }, [view, page, search, statusFilter, priorityFilter, categoryFilter]);
+
+  const loadTicketDetail = useCallback(async (id: string) => {
+    setSelectedTicketId(id);
+    setDetailLoading(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${encodeURIComponent(id)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Não foi possível abrir o ticket." });
+        setDetailLoading(false);
+        return;
+      }
+      setDetail(data as TicketDetailResponse);
+    } catch {
+      setFeedback({ kind: "err", text: "Erro de rede ao carregar detalhes do ticket." });
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void loadDashboard();
+      void loadResources();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [loadDashboard, loadResources]);
+
+  useEffect(() => {
+    if (tab !== "tickets") return;
+    const t = window.setTimeout(() => {
+      void loadTickets();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [tab, loadTickets]);
+
+  async function patchSelectedTicket(patch: Record<string, unknown>) {
+    if (!detail || !canWrite) return;
+    setBusyAction(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${encodeURIComponent(detail.ticket.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expected_version: detail.ticket.version,
+          ...patch,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Erro ao atualizar ticket." });
+        return;
+      }
+      setFeedback({ kind: "ok", text: "Ticket atualizado com sucesso." });
+      await Promise.all([loadTicketDetail(detail.ticket.id), loadTickets(), loadDashboard()]);
+    } catch {
+      setFeedback({ kind: "err", text: "Falha de comunicação ao atualizar o ticket." });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function sendAgentReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detail || !replyText.trim() || !canWrite) return;
+    setBusyAction(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${encodeURIComponent(detail.ticket.id)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reply",
+          body: replyText.trim(),
+          next_status: replyNextStatus,
+          idempotency_key: `reply-${detail.ticket.id}-${Date.now()}`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Não foi possível enviar a resposta." });
+        return;
+      }
+      setReplyText("");
+      setFeedback({ kind: "ok", text: "Resposta enviada ao cliente e registrada na linha do tempo." });
+      await Promise.all([loadTicketDetail(detail.ticket.id), loadTickets(), loadDashboard()]);
+    } catch {
+      setFeedback({ kind: "err", text: "Erro de rede ao enviar resposta." });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function sendInternalNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detail || !noteText.trim() || !canWrite) return;
+    setBusyAction(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/support/tickets/${encodeURIComponent(detail.ticket.id)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "internal_note",
+          body: noteText.trim(),
+          note_type: noteType,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Não foi possível salvar a nota interna." });
+        return;
+      }
+      setNoteText("");
+      setFeedback({ kind: "ok", text: "Nota interna registrada (invisível ao cliente)." });
+      await loadTicketDetail(detail.ticket.id);
+    } catch {
+      setFeedback({ kind: "err", text: "Erro de rede ao salvar nota interna." });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function createResource(payload: Record<string, unknown>, onSuccess: () => void) {
+    if (!canManage) return;
+    setBusyAction(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/support/resources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Erro ao salvar registro." });
+        return;
+      }
+      onSuccess();
+      setFeedback({ kind: "ok", text: "Registro salvo com sucesso." });
+      await loadResources();
+    } catch {
+      setFeedback({ kind: "err", text: "Erro de rede ao salvar registro." });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function patchResource(payload: Record<string, unknown>, successText: string) {
+    if (!canManage) return;
+    setBusyAction(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/support/resources", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Erro ao atualizar registro." });
+        return;
+      }
+      setFeedback({ kind: "ok", text: successText });
+      await loadResources();
+    } catch {
+      setFeedback({ kind: "err", text: "Erro de rede ao atualizar registro." });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function deleteResource(resource: string, id: string) {
+    if (!canManage) return;
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/admin/support/resources?resource=${encodeURIComponent(resource)}&id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Falha ao excluir." });
+        return;
+      }
+      setFeedback({ kind: "ok", text: "Item excluído." });
+      await loadResources();
+    } catch {
+      setFeedback({ kind: "err", text: "Erro de rede ao excluir." });
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  const columns: DataColumn<TicketRow>[] = [
+    {
+      id: "protocol",
+      header: "Protocolo",
+      width: "155px",
+      render: (row) => (
+        <button
+          type="button"
+          className="link"
+          style={{ fontWeight: 600, fontFamily: "monospace", background: "none", border: "none", padding: 0, cursor: "pointer" }}
+          onClick={() => void loadTicketDetail(row.id)}
+        >
+          {row.protocol}
+        </button>
+      ),
+    },
+    {
+      id: "subject",
+      header: "Assunto & Cliente",
+      render: (row) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{row.subject}</div>
+          <div className="row-meta">
+            {row.customer_name} · {row.customer_email}
+            {row.order_code ? ` · Pedido ${row.order_code}` : ""}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      width: "150px",
+      render: (row) => (
+        <span className="pill">{TICKET_STATUS_LABEL[row.status]}</span>
+      ),
+    },
+    {
+      id: "priority",
+      header: "Prioridade",
+      width: "110px",
+      render: (row) => (
+        <span
+          className="pill"
+          style={row.priority === "urgent" ? { borderColor: "#ef4444", color: "#ef4444" } : undefined}
+        >
+          {TICKET_PRIORITY_LABEL[row.priority]}
+        </span>
+      ),
+    },
+    {
+      id: "sla",
+      header: "SLA",
+      width: "115px",
+      hideOnMobile: true,
+      render: (row) => (
+        <span style={{ color: row.sla.isOverdue ? "#ef4444" : "var(--muted)", fontSize: "12px", fontWeight: row.sla.isOverdue ? 700 : 400 }}>
+          {row.sla.isOverdue ? "Em atraso" : row.sla.firstResponse === "at_risk" ? "Risco SLA" : "No prazo"}
+        </span>
+      ),
+    },
+    {
+      id: "updated",
+      header: "Atualizado",
+      width: "140px",
+      align: "end",
+      hideOnMobile: true,
+      render: (row) => <span className="row-meta">{fmtDate(row.updated_at)}</span>,
+    },
+  ];
+
+  return (
+    <div style={{ display: "grid", gap: "18px" }}>
+      {/* Navegação interna da Central de Suporte */}
+      <nav aria-label="Seções da Central de Suporte" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+        {(
+          [
+            ["overview", "Visão geral & Relatórios"],
+            ["tickets", "Tickets & Filas"],
+            ["templates", "Respostas prontas"],
+            ["articles", "Base de conhecimento"],
+            ["incidents", "Incidentes"],
+            ["config", "Equipe, SLA & Horários"],
+          ] as Array<[AdminTab, string]>
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? "button button-primary" : "button button-secondary"}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {feedback ? (
+        <p className={feedback.kind === "err" ? "feedback-error" : "panel"} role="status" style={{ margin: 0, padding: "12px 14px" }}>
+          {feedback.text}
+        </p>
+      ) : null}
+
+      {/* ABA 1: VISÃO GERAL & DASHBOARD REAL */}
+      {tab === "overview" ? (
+        <div style={{ display: "grid", gap: "16px" }}>
+          {dashboardError ? (
+            <div className="panel">
+              <p className="feedback-error" role="alert">{dashboardError}</p>
+              <button type="button" className="button button-secondary" onClick={() => void loadDashboard()}>
+                Tentar novamente
+              </button>
+            </div>
+          ) : null}
+
+          {incidentSuggestion?.suggested ? (
+            <section className="panel" style={{ borderColor: "#f59e0b" }}>
+              <SectionHeading
+                id="alerta-incidente"
+                title="Sugestão assistiva de incidente"
+                aside={<span className="muted">requer confirmação humana</span>}
+              />
+              <p className="row-meta" style={{ margin: "0 0 10px" }}>
+                Foram detectados <strong>{incidentSuggestion.distinctCustomers}</strong> clientes distintos relatando ocorrências na categoria{" "}
+                <strong>{incidentSuggestion.categorySlug}</strong> nas últimas 2 horas.
+              </p>
+              <button type="button" className="button button-primary" onClick={() => setTab("incidents")}>
+                Avaliar e abrir incidente
+              </button>
+            </section>
+          ) : null}
+
+          <section className="panel" aria-labelledby="kpis-suporte">
+            <SectionHeading
+              id="kpis-suporte"
+              title="Indicadores operacionais (dados reais)"
+              aside={
+                <button type="button" className="button button-secondary" onClick={() => void loadDashboard()}>
+                  Atualizar
+                </button>
+              }
+            />
+            {metrics ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "12px" }}>
+                {[
+                  ["Total de tickets", String(metrics.total)],
+                  ["Abertos", String(metrics.open)],
+                  ["Aguardando suporte", String(metrics.waiting_support)],
+                  ["Em análise", String(metrics.in_analysis)],
+                  ["Em andamento", String(metrics.in_progress)],
+                  ["Aguardando cliente", String(metrics.waiting_customer)],
+                  ["Resolvidos", String(metrics.resolved)],
+                  ["Encerrados", String(metrics.closed)],
+                  ["Em atraso (SLA)", String(metrics.overdue)],
+                  ["Urgentes ativos", String(metrics.urgent)],
+                  ["Sem responsável", String(metrics.unassigned)],
+                  ["Reabertos", String(metrics.reopened)],
+                  ["Média 1ª resposta", fmtMinutes(metrics.avg_first_response_minutes)],
+                  ["Média resolução", fmtMinutes(metrics.avg_resolution_minutes)],
+                  ["Cumprimento SLA", metrics.sla_compliance_percent !== null ? `${metrics.sla_compliance_percent}%` : "—"],
+                  ["Satisfação (CSAT)", metrics.avg_csat !== null ? `${metrics.avg_csat} / 5 (${metrics.csat_count})` : "—"],
+                ].map(([label, value]) => (
+                  <div key={label} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                    <div className="row-meta" style={{ fontSize: "11px" }}>{label}</div>
+                    <div style={{ fontSize: "20px", fontWeight: 700, marginTop: "4px", fontVariantNumeric: "tabular-nums" }}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted">Carregando indicadores reais do banco...</p>
+            )}
+          </section>
+
+          {metrics ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
+              <section className="panel">
+                <SectionHeading id="vol-cat" title="Volume por categoria" />
+                {metrics.by_category.length === 0 ? (
+                  <p className="muted">Nenhum ticket registrado ainda.</p>
+                ) : (
+                  <ul className="rows">
+                    {metrics.by_category.map((c) => (
+                      <li key={c.category_slug} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+                        <span>{c.category_slug}</span>
+                        <strong>{c.count}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <section className="panel">
+                <SectionHeading id="vol-canal" title="Volume por canal" />
+                {metrics.by_channel.length === 0 ? (
+                  <p className="muted">Nenhum ticket registrado ainda.</p>
+                ) : (
+                  <ul className="rows">
+                    {metrics.by_channel.map((c) => (
+                      <li key={c.channel} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+                        <span>{SUPPORT_CHANNEL_LABEL[c.channel as SupportChannel] || c.channel}</span>
+                        <strong>{c.count}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ABA 2: TICKETS, FILAS E DETALHE COMPLETO */}
+      {tab === "tickets" ? (
+        <div style={{ display: "grid", gap: "16px" }}>
+          <section className="panel">
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "14px" }}>
+              {(
+                [
+                  ["all", "Todos os tickets"],
+                  ["mine", "Minha fila"],
+                  ["unassigned", "Sem responsável"],
+                  ["urgent", "Urgentes"],
+                  ["overdue", "Em atraso"],
+                ] as Array<[TicketView, string]>
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={view === v ? "button button-primary" : "button button-secondary"}
+                  onClick={() => {
+                    setView(v);
+                    setPage(1);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "14px" }}>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Buscar protocolo, cliente, e-mail ou pedido..."
+                style={{ minWidth: "240px", flex: 1 }}
+              />
+              <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+                <option value="">Todos os status</option>
+                {TICKET_STATUSES.map((s) => (
+                  <option key={s} value={s}>{TICKET_STATUS_LABEL[s]}</option>
+                ))}
+              </select>
+              <select value={priorityFilter} onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}>
+                <option value="">Todas prioridades</option>
+                {TICKET_PRIORITIES.map((p) => (
+                  <option key={p} value={p}>{TICKET_PRIORITY_LABEL[p]}</option>
+                ))}
+              </select>
+              <select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}>
+                <option value="">Todas categorias</option>
+                {(resources?.categories ?? []).map((c) => (
+                  <option key={c.slug} value={c.slug}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <DataTable
+              caption="Fila de tickets da Central de Suporte"
+              columns={columns}
+              rows={tickets}
+              rowKey={(r) => r.id}
+              status={ticketsStatus}
+              errorMessage={ticketsError}
+              onRetry={() => void loadTickets()}
+              empty={{
+                title: "Nenhum ticket encontrado neste filtro",
+                description: "Quando um cliente abrir um chamado na Central de Suporte da loja, ele aparecerá aqui imediatamente.",
+              }}
+              footer={
+                ticketsTotal > 20 ? (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px" }}>
+                    <span className="row-meta">Total: {ticketsTotal} ticket(s)</span>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button type="button" className="button button-secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                        Anterior
+                      </button>
+                      <button type="button" className="button button-secondary" disabled={page * 20 >= ticketsTotal} onClick={() => setPage((p) => p + 1)}>
+                        Próxima
+                      </button>
+                    </div>
+                  </div>
+                ) : null
+              }
+            />
+          </section>
+
+          {/* DETALHE DO TICKET SELECIONADO */}
+          {selectedTicketId ? (
+            <section className="panel" aria-labelledby="ticket-detalhe-titulo">
+              {detailLoading || !detail ? (
+                <p className="muted">Carregando conversa, perfil do cliente e linha do tempo...</p>
+              ) : (
+                <div style={{ display: "grid", gap: "18px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: "12px", flexWrap: "wrap" }}>
+                    <div>
+                      <p className="row-meta" style={{ margin: 0 }}>
+                        {detail.ticket.protocol} · Canal: {SUPPORT_CHANNEL_LABEL[detail.ticket.channel]} · Versão v{detail.ticket.version}
+                      </p>
+                      <h2 id="ticket-detalhe-titulo" style={{ margin: "4px 0" }}>{detail.ticket.subject}</h2>
+                      <p className="row-meta" style={{ margin: 0 }}>
+                        Cliente: <strong>{detail.customerProfile.name}</strong> ({detail.customerProfile.email})
+                        {detail.ticket.order_code ? ` · Pedido: ${detail.ticket.order_code}` : ""}
+                      </p>
+                    </div>
+                    <button type="button" className="button button-secondary" onClick={() => { setSelectedTicketId(null); setDetail(null); }}>
+                      Fechar detalhe
+                    </button>
+                  </div>
+
+                  {detail.otherViewerActive ? (
+                    <p className="feedback-error" role="alert" style={{ margin: 0 }}>
+                      Atenção: outro atendente visualizou este ticket nos últimos 5 minutos. O controle de concorrência otimista protege contra sobrescrita.
+                    </p>
+                  ) : null}
+
+                  {/* Controles rápidos de gestão */}
+                  {canWrite ? (
+                    <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                      <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
+                        Status
+                        <select
+                          disabled={busyAction}
+                          value={detail.ticket.status}
+                          onChange={(e) => void patchSelectedTicket({ status: e.target.value })}
+                        >
+                          {TICKET_STATUSES.map((s) => (
+                            <option key={s} value={s}>{TICKET_STATUS_LABEL[s]}</option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
+                        Prioridade
+                        <select
+                          disabled={busyAction}
+                          value={detail.ticket.priority}
+                          onChange={(e) => void patchSelectedTicket({ priority: e.target.value })}
+                        >
+                          {TICKET_PRIORITIES.map((p) => (
+                            <option key={p} value={p}>{TICKET_PRIORITY_LABEL[p]}</option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
+                        Escalonamento
+                        <select
+                          disabled={busyAction}
+                          value={String(detail.ticket.escalated_level)}
+                          onChange={(e) => void patchSelectedTicket({ escalated_level: Number(e.target.value) })}
+                        >
+                          <option value="0">Nível 0 — Atendente</option>
+                          <option value="1">Nível 1 — Supervisor</option>
+                          <option value="2">Nível 2 — Administrador</option>
+                        </select>
+                      </label>
+
+                      {detail.ticket.assigned_to !== currentUserId ? (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={busyAction}
+                          onClick={() => void patchSelectedTicket({ assigned_to: currentUserId })}
+                        >
+                          Assumir ticket
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* Triagem assistiva + duplicidades + escalonamento */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px" }}>
+                    <div style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                      <strong style={{ fontSize: "12px" }}>Triagem assistiva (revisão humana)</strong>
+                      <p className="row-meta" style={{ margin: "6px 0 0" }}>
+                        Sugestão: categoria <strong>{detail.assistive.triage.suggestedCategorySlug}</strong> · prioridade{" "}
+                        <strong>{TICKET_PRIORITY_LABEL[detail.assistive.triage.suggestedPriority]}</strong> ({detail.assistive.triage.confidence})
+                      </p>
+                      <p className="row-meta" style={{ margin: "4px 0 0" }}>
+                        {detail.assistive.triage.reasons.join("; ")}
+                      </p>
+                      {detail.assistive.duplicates.length > 0 ? (
+                        <p className="row-meta" style={{ color: "#f59e0b", margin: "6px 0 0" }}>
+                          Possível duplicidade: {detail.assistive.duplicates.map((d) => `${d.protocol} (${d.reason})`).join(", ")}
+                        </p>
+                      ) : null}
+                      {detail.assistive.escalation.shouldEscalate ? (
+                        <p className="row-meta" style={{ color: "#ef4444", margin: "6px 0 0" }}>
+                          Recomendação de escalonamento: nível {detail.assistive.escalation.targetLevel} ({detail.assistive.escalation.reason})
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {/* Perfil contextual do cliente (sem dados de pagamento) */}
+                    <div style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                      <strong style={{ fontSize: "12px" }}>Perfil & Histórico do Cliente</strong>
+                      <p className="row-meta" style={{ margin: "6px 0 0" }}>
+                        Tickets anteriores: {detail.customerProfile.ticketHistory.length} · Pedidos recentes: {detail.customerProfile.recentOrders.length}
+                      </p>
+                      {detail.customerProfile.recentOrders.slice(0, 3).map((o) => (
+                        <div key={o.order_code} className="row-meta" style={{ marginTop: "4px" }}>
+                          Pedido {o.order_code} — {o.status} ({o.payment_status})
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Conversa pública */}
+                  <div>
+                    <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Conversa com o cliente</h3>
+                    <div style={{ display: "grid", gap: "8px", maxHeight: "340px", overflowY: "auto", padding: "8px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                      {detail.messages.map((m) => (
+                        <div
+                          key={m.id}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: "8px",
+                            background: m.sender_type === "agent" ? "rgba(110, 168, 254, 0.1)" : "rgba(255, 255, 255, 0.04)",
+                            border: "1px solid var(--border)",
+                          }}
+                        >
+                          <div className="row-meta" style={{ marginBottom: "4px" }}>
+                            <strong>{m.sender_name}</strong> ({m.sender_type === "agent" ? "Equipe" : "Cliente"}) · {fmtDate(m.created_at)}
+                          </div>
+                          <div style={{ whiteSpace: "pre-wrap", fontSize: "13px" }}>{m.body}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Anexos privados com URL assinada */}
+                  {detail.attachments.length > 0 ? (
+                    <div>
+                      <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Anexos privados</h3>
+                      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                        {detail.attachments.map((att) => (
+                          <div key={att.id} style={{ padding: "8px 12px", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "12px" }}>
+                            <span>{att.file_name} ({Math.round(att.size_bytes / 1024)} KB)</span>
+                            {att.signed_url ? (
+                              <>
+                                {" · "}
+                                <a className="link" href={att.signed_url} target="_blank" rel="noopener noreferrer">
+                                  Abrir (link temporário 5 min)
+                                </a>
+                              </>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Formulário de resposta oficial + Respostas prontas */}
+                  {canWrite ? (
+                    <form onSubmit={sendAgentReply} style={{ display: "grid", gap: "10px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                        <strong style={{ fontSize: "13px" }}>Responder cliente</strong>
+                        {(resources?.templates ?? []).length > 0 ? (
+                          <select
+                            defaultValue=""
+                            onChange={(e) => {
+                              const tpl = resources?.templates.find((t) => t.id === e.target.value);
+                              if (!tpl) return;
+                              const rendered = renderSupportTemplate(tpl.body, {
+                                cliente: detail.ticket.customer_name,
+                                protocolo: detail.ticket.protocol,
+                                pedido: detail.ticket.order_code,
+                                prazo_estimado: `${resources?.settings.first_response_target_business_days ?? 1} dia útil`,
+                              });
+                              setReplyText((prev) => (prev ? `${prev}\n\n${rendered}` : rendered));
+                              e.target.value = "";
+                            }}
+                          >
+                            <option value="">Inserir resposta pronta...</option>
+                            {(resources?.templates ?? []).map((t) => (
+                              <option key={t.id} value={t.id}>[{t.category}] {t.title}</option>
+                            ))}
+                          </select>
+                        ) : null}
+                      </div>
+                      <textarea
+                        rows={4}
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        placeholder="Escreva a resposta oficial para o cliente..."
+                        required
+                      />
+                      <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                        <select value={replyNextStatus} onChange={(e) => setReplyNextStatus(e.target.value as TicketStatus)}>
+                          <option value="waiting_customer">Após envio: Aguardando cliente</option>
+                          <option value="in_progress">Após envio: Em andamento</option>
+                          <option value="resolved">Após envio: Marcar como Resolvido</option>
+                        </select>
+                        <button type="submit" className="button button-primary" disabled={busyAction || !replyText.trim()}>
+                          Enviar resposta ao cliente
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+
+                  {/* Notas internas (isoladas — jamais exibidas ao cliente) */}
+                  <div style={{ padding: "12px", border: "1px dashed #f59e0b", borderRadius: "10px" }}>
+                    <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Notas internas & Controle de qualidade (invisível ao cliente)</h3>
+                    {detail.internalNotes.length === 0 ? (
+                      <p className="row-meta">Nenhuma nota interna registrada.</p>
+                    ) : (
+                      <div style={{ display: "grid", gap: "6px", marginBottom: "10px" }}>
+                        {detail.internalNotes.map((n) => (
+                          <div key={n.id} style={{ padding: "8px", border: "1px solid var(--border)", borderRadius: "6px", fontSize: "12px" }}>
+                            <div className="row-meta">
+                              <strong>{n.author_name}</strong> [{n.note_type}] · {fmtDate(n.created_at)}
+                            </div>
+                            <div style={{ marginTop: "4px", whiteSpace: "pre-wrap" }}>{n.body}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {canWrite ? (
+                      <form onSubmit={sendInternalNote} style={{ display: "grid", gap: "8px" }}>
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                          <select value={noteType} onChange={(e) => setNoteType(e.target.value as "internal" | "qa_review" | "escalation")}>
+                            <option value="internal">Nota interna</option>
+                            <option value="qa_review">Revisão de qualidade (QA)</option>
+                            <option value="escalation">Justificativa de escalonamento</option>
+                          </select>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={noteText}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          placeholder="Observação interna para a equipe ou supervisão..."
+                        />
+                        <button type="submit" className="button button-secondary" disabled={busyAction || !noteText.trim()}>
+                          Adicionar nota interna
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+
+                  {/* Linha do tempo imutável */}
+                  <details>
+                    <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
+                      Linha do tempo e auditoria ({detail.events.length} eventos imutáveis)
+                    </summary>
+                    <ul className="rows" style={{ marginTop: "8px" }}>
+                      {detail.events.map((ev) => (
+                        <li key={ev.id} className="row-meta" style={{ padding: "4px 0" }}>
+                          {fmtDate(ev.created_at)} · <strong>{ev.event_type}</strong> · {ev.actor_name} ({ev.actor_type})
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+              )}
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ABA 3: RESPOSTAS PRONTAS */}
+      {tab === "templates" ? (
+        <section className="panel">
+          <SectionHeading id="tpl-titulo" title="Biblioteca de respostas prontas" aside={<span className="muted">variáveis seguras: &#123;&#123;cliente&#125;&#125;, &#123;&#123;protocolo&#125;&#125;, &#123;&#123;pedido&#125;&#125;</span>} />
+          {canManage ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void createResource(
+                  { resource: "template", title: newTplTitle, category: newTplCat, body: newTplBody },
+                  () => {
+                    setNewTplTitle("");
+                    setNewTplBody("");
+                  },
+                );
+              }}
+              style={{ display: "grid", gap: "10px", marginBottom: "18px" }}
+            >
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <input value={newTplTitle} onChange={(e) => setNewTplTitle(e.target.value)} placeholder="Título do modelo" required style={{ flex: 1 }} />
+                <input value={newTplCat} onChange={(e) => setNewTplCat(e.target.value)} placeholder="Categoria (ex.: pedidos)" required />
+              </div>
+              <textarea
+                rows={3}
+                value={newTplBody}
+                onChange={(e) => setNewTplBody(e.target.value)}
+                placeholder="Olá, {{cliente}}! Recebemos seu protocolo {{protocolo}} referente ao pedido {{pedido}}..."
+                required
+              />
+              <button type="submit" className="button button-primary" disabled={busyAction}>
+                Criar resposta pronta
+              </button>
+            </form>
+          ) : null}
+
+          <div style={{ display: "grid", gap: "10px" }}>
+            {(resources?.templates ?? []).length === 0 ? (
+              <p className="muted">Nenhuma resposta pronta cadastrada ainda.</p>
+            ) : (
+              (resources?.templates ?? []).map((t) => (
+                <div key={t.id} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong>[{t.category}] {t.title}</strong>
+                    {canManage ? (
+                      <button type="button" className="button button-secondary" onClick={() => void deleteResource("template", t.id)}>
+                        Excluir
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="row-meta" style={{ marginTop: "6px", whiteSpace: "pre-wrap" }}>{t.body}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {/* ABA 4: BASE DE CONHECIMENTO */}
+      {tab === "articles" ? (
+        <section className="panel">
+          <SectionHeading id="kb-titulo" title="Base de conhecimento" aside={<span className="muted">somente publicados aparecem na loja</span>} />
+          {canManage ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void createResource(
+                  { resource: "article", title: newArtTitle, category: newArtCat, summary: newArtSummary, body: newArtBody, status: "published" },
+                  () => {
+                    setNewArtTitle("");
+                    setNewArtSummary("");
+                    setNewArtBody("");
+                  },
+                );
+              }}
+              style={{ display: "grid", gap: "10px", marginBottom: "18px" }}
+            >
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <input value={newArtTitle} onChange={(e) => setNewArtTitle(e.target.value)} placeholder="Título do artigo" required style={{ flex: 1 }} />
+                <input value={newArtCat} onChange={(e) => setNewArtCat(e.target.value)} placeholder="Categoria" required />
+              </div>
+              <input value={newArtSummary} onChange={(e) => setNewArtSummary(e.target.value)} placeholder="Resumo curto (opcional)" />
+              <textarea rows={4} value={newArtBody} onChange={(e) => setNewArtBody(e.target.value)} placeholder="Conteúdo aprovado do artigo..." required />
+              <button type="submit" className="button button-primary" disabled={busyAction}>
+                Publicar artigo aprovado
+              </button>
+            </form>
+          ) : null}
+
+          <div style={{ display: "grid", gap: "10px" }}>
+            {(resources?.articles ?? []).length === 0 ? (
+              <p className="muted">Nenhum artigo cadastrado na base de conhecimento.</p>
+            ) : (
+              (resources?.articles ?? []).map((a) => (
+                <div key={a.id} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <div>
+                      <strong>{a.title}</strong> <span className="pill">{a.status}</span>
+                      <div className="row-meta">Categoria: {a.category}</div>
+                    </div>
+                    {canManage ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          void patchResource(
+                            { resource: "article", id: a.id, status: a.status === "published" ? "archived" : "published" },
+                            "Status do artigo atualizado.",
+                          )
+                        }
+                      >
+                        {a.status === "published" ? "Despublicar" : "Publicar"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {/* ABA 5: GESTÃO DE INCIDENTES */}
+      {tab === "incidents" ? (
+        <section className="panel">
+          <SectionHeading id="inc-titulo" title="Gestão de incidentes" aside={<span className="muted">confirmação humana obrigatória</span>} />
+          {canManage ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void createResource(
+                  { resource: "incident", title: newIncTitle, incident_type: newIncType, severity: newIncSeverity, summary: newIncSummary },
+                  () => {
+                    setNewIncTitle("");
+                    setNewIncSummary("");
+                  },
+                );
+              }}
+              style={{ display: "grid", gap: "10px", marginBottom: "18px" }}
+            >
+              <input value={newIncTitle} onChange={(e) => setNewIncTitle(e.target.value)} placeholder="Título do incidente (ex.: Instabilidade no checkout PIX)" required />
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <select value={newIncType} onChange={(e) => setNewIncType(e.target.value as IncidentType)}>
+                  {Object.entries(INCIDENT_TYPE_LABEL).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+                <select value={newIncSeverity} onChange={(e) => setNewIncSeverity(e.target.value as IncidentSeverity)}>
+                  <option value="low">Severidade: Baixa</option>
+                  <option value="medium">Severidade: Média</option>
+                  <option value="high">Severidade: Alta</option>
+                  <option value="critical">Severidade: Crítica</option>
+                </select>
+              </div>
+              <textarea rows={3} value={newIncSummary} onChange={(e) => setNewIncSummary(e.target.value)} placeholder="Descrição do impacto e sintomas..." />
+              <button type="submit" className="button button-primary" disabled={busyAction}>
+                Registrar incidente confirmado
+              </button>
+            </form>
+          ) : null}
+
+          <div style={{ display: "grid", gap: "10px" }}>
+            {(resources?.incidents ?? []).length === 0 ? (
+              <p className="muted">Nenhum incidente registrado.</p>
+            ) : (
+              (resources?.incidents ?? []).map((inc) => (
+                <div key={inc.id} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                    <div>
+                      <strong>{inc.code} — {inc.title}</strong>
+                      <div className="row-meta">
+                        {INCIDENT_TYPE_LABEL[inc.incident_type]} · Severidade: {inc.severity} · Status: {INCIDENT_STATUS_LABEL[inc.status]}
+                      </div>
+                    </div>
+                    {canManage && inc.status !== "closed" ? (
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() =>
+                          void patchResource(
+                            { resource: "incident", id: inc.id, status: inc.status === "resolved" ? "closed" : "resolved" },
+                            "Incidente atualizado.",
+                          )
+                        }
+                      >
+                        {inc.status === "resolved" ? "Encerrar" : "Marcar resolvido"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      ) : null}
+
+      {/* ABA 6: EQUIPE, HORÁRIOS, SLA E NOTIFICAÇÕES */}
+      {tab === "config" ? (
+        <div style={{ display: "grid", gap: "16px" }}>
+          <section className="panel">
+            <SectionHeading id="cfg-horarios" title="Horário de atendimento, prazos e roteamento" />
+            <div style={{ display: "grid", gap: "12px" }}>
+              <label style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                <input type="checkbox" checked={autoRouting} onChange={(e) => setAutoRouting(e.target.checked)} disabled={!canManage} />
+                <span>Ativar distribuição automática de tickets para atendentes disponíveis</span>
+              </label>
+              <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
+                  Meta de 1ª resposta humana (dias úteis)
+                  <input type="number" min={1} max={10} value={firstRespDays} onChange={(e) => setFirstRespDays(Number(e.target.value))} disabled={!canManage} />
+                </label>
+                <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
+                  Prazo estimado padrão (dias úteis)
+                  <input type="number" min={1} max={30} value={stdEstDays} onChange={(e) => setStdEstDays(Number(e.target.value))} disabled={!canManage} />
+                </label>
+              </div>
+              <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
+                Mensagem fora do expediente
+                <textarea rows={3} value={outOfHoursMsg} onChange={(e) => setOutOfHoursMsg(e.target.value)} disabled={!canManage} />
+              </label>
+              {canManage ? (
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={busyAction}
+                  onClick={() =>
+                    void patchResource(
+                      {
+                        resource: "settings",
+                        auto_routing_enabled: autoRouting,
+                        first_response_target_business_days: firstRespDays,
+                        standard_response_estimate_business_days: stdEstDays,
+                        out_of_hours_message: outOfHoursMsg,
+                      },
+                      "Configurações de horário e roteamento salvas.",
+                    )
+                  }
+                >
+                  Salvar configurações
+                </button>
+              ) : null}
+            </div>
+          </section>
+
+          <section className="panel">
+            <SectionHeading id="cfg-notif" title="Histórico recente de notificações" aside={<span className="muted">últimos 50 envios</span>} />
+            {(resources?.notifications ?? []).length === 0 ? (
+              <p className="muted">Nenhuma notificação registrada ainda.</p>
+            ) : (
+              <ul className="rows">
+                {(resources?.notifications ?? []).slice(0, 15).map((n) => (
+                  <li key={n.id} className="row-meta" style={{ padding: "5px 0" }}>
+                    {fmtDate(n.created_at)} · <strong>{n.event_type}</strong> · {n.recipient_type} ({n.status})
+                    {n.error_detail ? ` · ${n.error_detail}` : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+

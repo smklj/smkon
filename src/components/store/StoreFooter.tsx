@@ -87,6 +87,7 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
                 </a>
               </li>
             )}
+            <li><Link href="/loja/suporte">Central de Suporte</Link></li>
             <li><Link href="/loja/rastrear">Rastrear Pedido</Link></li>
           </ul>
         </div>
