@@ -1,3 +1,7 @@
+<!-- BEGIN:continuity-pointer -->
+> **Continuidade ativa:** Antes de iniciar qualquer tarefa, leia [`docs/CONTINUITY_STATE.md`](docs/CONTINUITY_STATE.md) e [`docs/RESUME_NEXT_PC.md`](docs/RESUME_NEXT_PC.md).
+<!-- END:continuity-pointer -->
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
