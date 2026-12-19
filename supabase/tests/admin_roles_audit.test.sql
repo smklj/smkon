@@ -40,8 +40,8 @@ select tests.throws(
     :'org_b', :'owner_a'),
   'organization_members_role_check', '1b papel fora da lista é recusado');
 
--- 2. Matriz de permissões: semeada e só leitura
-select tests.ok((select count(*) from public.role_permissions) = 29, '2a matriz com 29 pares (espelho do TS)');
+-- 2. Matriz de permissões: semeada e só leitura (29 do Painel A2 + 8 da Central de Suporte OS 01 = 37)
+select tests.ok((select count(*) from public.role_permissions) = 37, '2a matriz com 37 pares (espelho do TS)');
 select tests.ok(
   not exists (select 1 from public.role_permissions where role = 'viewer')
   and not exists (select 1 from public.role_permissions where role = 'admin' and permission = 'members.manage'),
