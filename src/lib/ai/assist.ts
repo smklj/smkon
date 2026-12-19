@@ -20,7 +20,10 @@ export type AssistFeature =
   | "product_brief"
   | "finance_explain"
   | "audience_reply"
-  | "overview_brief";
+  | "overview_brief"
+  | "support_triage"
+  | "support_summary"
+  | "support_reply_draft";
 
 export type AssistErrorCode =
   | "ai_not_configured"

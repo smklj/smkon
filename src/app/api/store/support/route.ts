@@ -1,187 +1,236 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getStoreSettings, listStoreProducts } from "@/lib/store/repository";
-import { checkStoreRateLimit, getClientIp, safeOrderCode } from "@/lib/security/store-security";
+import { createServiceClient } from "@/lib/supabase/service";
+import { getStoreSettings } from "@/lib/store/repository";
+import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
+import { describeSupportAvailability, DEFAULT_BUSINESS_HOURS, type BusinessHoursConfig } from "@/lib/support/sla-engine";
+import { INITIAL_SUPPORT_CATEGORIES } from "@/lib/support/types";
+import { log } from "@/lib/observability/log";
 
-type SupportRequestBody = {
-  message?: string;
-};
+export const dynamic = "force-dynamic";
 
-function formatBRL(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
+async function resolveDefaultOrgId(supabase: NonNullable<ReturnType<typeof createServiceClient>>): Promise<string | null> {
+  const { data } = await supabase
+    .from("store_settings")
+    .select("organization_id")
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (data?.organization_id) return data.organization_id;
+
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("id")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return org?.id ?? null;
 }
 
-function buildRuleBasedReply(
-  text: string,
-  opts: {
-    storeName: string;
-    whatsapp: string | null;
-    email: string | null;
-    productMatches: Array<{ name: string; price_cents: number; fulfillment_mode: string; slug: string }>;
-  },
-): { reply: string; suggestions: string[]; links?: Array<{ label: string; href: string }> } {
-  const q = text.toLowerCase();
+/**
+ * GET /api/store/support
+ * Retorna disponibilidade real da equipe humana (horário comercial + atendentes online),
+ * categorias oficiais, avisos de incidentes públicos ativos e artigos públicos da Base de Conhecimento.
+ */
+export async function GET(request: NextRequest) {
+  try {
+    const clientIp = getClientIp(request);
+    const rate = checkStoreRateLimit(`support-info:${clientIp}`, 60, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Muitas consultas em sequência. Aguarde instantes.", code: "rate_limited" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+      );
+    }
 
-  if (q.includes("orçamento") || q.includes("orcamento") || q.includes("site") || q.includes("api") || q.includes("desenvolv") || q.includes("program") || q.includes("bot")) {
-    return {
-      reply:
-        "A SMKON Engineering desenvolve sites, lojas virtuais, APIs, sistemas SaaS e bots sob medida! Você pode calcular o investimento, prazo e escopo técnico na hora pelo nosso Simulador Automático de Orçamentos.",
-      suggestions: ["Como funciona a entrega digital?", "Falar com atendimento humano"],
-      links: [{ label: "Simular Orçamento de Software", href: "/loja/orcamentos" }],
-    };
+    const q = (request.nextUrl.searchParams.get("q") || "").trim().slice(0, 120);
+    const supabase = createServiceClient();
+    const settings = await getStoreSettings();
+
+    if (!supabase) {
+      return NextResponse.json({
+        availability: describeSupportAvailability({
+          onlineAgentCount: 0,
+          customHoursLabel: settings.support_hours_label,
+        }),
+        categories: INITIAL_SUPPORT_CATEGORIES,
+        incidents: [],
+        articles: [],
+      });
+    }
+
+    const orgId = await resolveDefaultOrgId(supabase);
+    if (!orgId) {
+      return NextResponse.json({
+        availability: describeSupportAvailability({
+          onlineAgentCount: 0,
+          customHoursLabel: settings.support_hours_label,
+        }),
+        categories: INITIAL_SUPPORT_CATEGORIES,
+        incidents: [],
+        articles: [],
+      });
+    }
+
+    const [agentsRes, slaRes, incidentsRes, kbRes] = await Promise.all([
+      supabase
+        .from("support_agents")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("is_active", true)
+        .eq("availability_status", "online"),
+      supabase
+        .from("support_sla_config")
+        .select("*")
+        .eq("organization_id", orgId)
+        .maybeSingle(),
+      supabase
+        .from("support_incidents")
+        .select("id, title, severity, status, public_notice, affected_category_slug, updated_at")
+        .eq("organization_id", orgId)
+        .eq("show_public_banner", true)
+        .neq("status", "resolved")
+        .order("created_at", { ascending: false })
+        .limit(3),
+      (() => {
+        let kbQuery = supabase
+          .from("support_kb_articles")
+          .select("id, slug, title, category_slug, body, helpful_yes, helpful_no, updated_at")
+          .eq("organization_id", orgId)
+          .eq("visibility", "public")
+          .eq("is_published", true);
+        if (q) {
+          const safe = q.replace(/[%_,()]/g, "");
+          if (safe) kbQuery = kbQuery.or(`title.ilike.%${safe}%,body.ilike.%${safe}%`);
+        }
+        return kbQuery.order("helpful_yes", { ascending: false }).limit(12);
+      })(),
+    ]);
+
+    const slaRow = slaRes.data;
+    const cfg: BusinessHoursConfig = slaRow
+      ? {
+          businessDays: Array.isArray(slaRow.business_days) ? slaRow.business_days : DEFAULT_BUSINESS_HOURS.businessDays,
+          startHour: Number(slaRow.start_hour ?? 9),
+          endHour: Number(slaRow.end_hour ?? 18),
+          utcOffsetMinutes: -180,
+          holidays: Array.isArray(slaRow.holidays) ? slaRow.holidays.map(String) : [],
+          firstResponseBusinessHours: Number(slaRow.first_response_business_hours ?? 9),
+          resolutionBusinessHours: Number(slaRow.resolution_business_hours ?? 27),
+        }
+      : DEFAULT_BUSINESS_HOURS;
+
+    const onlineAgentCount = agentsRes.error ? 0 : (agentsRes.data?.length ?? 0);
+    const availability = describeSupportAvailability({
+      onlineAgentCount,
+      cfg,
+      customHoursLabel: settings.support_hours_label,
+    });
+
+    return NextResponse.json({
+      availability,
+      categories: INITIAL_SUPPORT_CATEGORIES,
+      incidents: incidentsRes.error ? [] : (incidentsRes.data ?? []),
+      articles: kbRes.error ? [] : (kbRes.data ?? []),
+    });
+  } catch (err) {
+    log("error", "store.support.info_failed", { error: err instanceof Error ? err.message : String(err) });
+    return NextResponse.json(
+      { error: "Não foi possível carregar as informações da Central de Suporte.", code: "support_unavailable" },
+      { status: 500 },
+    );
   }
-
-  if (q.includes("digital") || q.includes("infoproduto") || q.includes("ebook") || q.includes("sistema") || q.includes("planilha")) {
-    return {
-      reply:
-        "Nossos infoprodutos, planilhas e sistemas digitais têm liberação automática assim que o pagamento (PIX ou cartão) é confirmado. O link seguro e as instruções aparecem na página do seu pedido e também podem ser acessados a qualquer momento pelo código SMK.",
-      suggestions: ["Ver infoprodutos", "Formas de pagamento", "Falar com suporte"],
-      links: [{ label: "Explorar Infoprodutos & Digitais", href: "/loja/produtos?tipo=digital" }],
-    };
-  }
-
-  if (q.includes("shopee") || q.includes("afiliado") || q.includes("achado")) {
-    return {
-      reply:
-        "Os itens marcados como 'Shopee Oficial' são achados selecionados pela curadoria SMKON. Ao clicar em 'Comprar na Shopee', você é direcionado com segurança para finalizar a compra diretamente no site/app oficial da Shopee.",
-      suggestions: ["Ver achados Shopee", "Produtos próprios SMKON"],
-      links: [{ label: "Ver Achados da Shopee", href: "/loja/produtos?tipo=shopee" }],
-    };
-  }
-
-  if (q.includes("frete") || q.includes("envio") || q.includes("prazo") || q.includes("entrega") || q.includes("correio")) {
-    return {
-      reply:
-        "Para produtos físicos próprios, você pode calcular o frete e o prazo exato informando seu CEP no carrinho ou no checkout (integramos com Correios e transportadoras via Melhor Envio). Já os infoprodutos digitais têm frete grátis e entrega imediata!",
-      suggestions: ["Ir para o carrinho", "Rastrear meu pedido"],
-      links: [{ label: "Abrir Carrinho", href: "/loja/carrinho" }],
-    };
-  }
-
-  if (q.includes("pix") || q.includes("pagamento") || q.includes("cart") || q.includes("parcel") || q.includes("boleto")) {
-    return {
-      reply:
-        "Aceitamos PIX com aprovação instantânea (QR Code e Copia e Cola) e Cartão de Crédito via Mercado Pago. Assim que o pagamento é aprovado, seu pedido avança automaticamente.",
-      suggestions: ["Como funciona a entrega digital?", "Prazo e frete"],
-    };
-  }
-
-  if (q.includes("rastrear") || q.includes("rastreio") || q.includes("pedido") || q.includes("acompanhar")) {
-    return {
-      reply:
-        "Para acompanhar um pedido ou acessar seus downloads digitais, basta me enviar aqui o código do seu pedido (ex: SMK-261125-1234) ou abrir o link recebido na confirmação da compra.",
-      suggestions: ["Formas de pagamento", "Falar com atendimento humano"],
-    };
-  }
-
-  if (q.includes("humano") || q.includes("whatsapp") || q.includes("atendente") || q.includes("suporte") || q.includes("ajuda")) {
-    const contactParts = [];
-    if (opts.whatsapp) contactParts.push(`WhatsApp: ${opts.whatsapp}`);
-    if (opts.email) contactParts.push(`E-mail: ${opts.email}`);
-    const contactText = contactParts.length > 0 ? contactParts.join(" · ") : "nosso canal oficial no rodapé da loja";
-
-    return {
-      reply: `Claro! Se precisar de atendimento humano para um pedido específico, você pode falar com a equipe ${opts.storeName} através de ${contactText}.`,
-      suggestions: ["Rastrear meu pedido", "Ver catálogo completo"],
-      links: [{ label: "Ver Produtos", href: "/loja/produtos" }],
-    };
-  }
-
-  if (opts.productMatches.length > 0) {
-    const summary = opts.productMatches
-      .slice(0, 3)
-      .map((p) => `• ${p.name} (${formatBRL(p.price_cents)})`)
-      .join("\n");
-    return {
-      reply: `Encontrei estes itens no catálogo relacionados à sua dúvida:\n${summary}\n\nClique em qualquer link abaixo para ver detalhes completos.`,
-      suggestions: ["Formas de pagamento", "Prazo e frete"],
-      links: opts.productMatches.slice(0, 3).map((p) => ({
-        label: p.name,
-        href: `/loja/produtos/${p.slug}`,
-      })),
-    };
-  }
-
-  return {
-    reply: `Olá! Sou o assistente virtual da ${opts.storeName}. Posso te ajudar com produtos físicos, infoprodutos e digitais, achados da Shopee, cálculo de frete, pagamento via PIX/cartão ou status do seu pedido (basta enviar o código SMK-...).`,
-    suggestions: [
-      "Como funciona a entrega digital?",
-      "Prazo e frete",
-      "Produtos da Shopee",
-      "Rastrear meu pedido",
-    ],
-  };
 }
 
+/**
+ * POST /api/store/support
+ * Triagem inicial do chat da loja: busca artigos reais na Base de Conhecimento, informa
+ * disponibilidade real da equipe humana e oferece encaminhamento direto para abertura de ticket.
+ * Nunca simula atendente humano e nunca mascara erros com HTTP 200.
+ */
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request);
-    const rate = checkStoreRateLimit(`support:${clientIp}`, 30, 60 * 1000);
+    const rate = checkStoreRateLimit(`support-chat:${clientIp}`, 30, 5 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
-        {
-          reply: "Muitas mensagens em sequência. Aguarde alguns segundos e tente novamente.",
-          suggestions: ["Ver catálogo", "Prazo e frete"],
-        },
-        { status: 429 },
+        { error: "Muitas mensagens em sequência. Aguarde instantes.", code: "rate_limited" },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as SupportRequestBody;
-    const message = String(body.message || "").trim();
-
-    if (!message || message.length > 500) {
-      return NextResponse.json(
-        { error: "Envie uma mensagem válida de até 500 caracteres." },
-        { status: 400 },
-      );
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const message = typeof body?.message === "string" ? body.message.trim().slice(0, 1000) : "";
+    if (!message) {
+      return NextResponse.json({ error: "Escreva sua dúvida ou solicitação.", code: "empty_message" }, { status: 400 });
     }
 
+    const supabase = createServiceClient();
     const settings = await getStoreSettings();
+    let onlineAgentCount = 0;
+    let matchedArticles: Array<{ id: string; slug: string; title: string; category_slug: string; excerpt: string }> = [];
 
-    // 1. Direciona consultas de código SMK para a central com verificação por e-mail (proteção contra IDOR/LGPD)
-    const orderMatch = message.toUpperCase().match(/\bSMK-[A-Z0-9-]{4,24}\b/);
-    if (orderMatch) {
-      const orderCode = safeOrderCode(orderMatch[0]);
-      if (orderCode) {
-        return NextResponse.json({
-          reply: `Para proteger seus dados pessoais e endereço de entrega, o status completo do pedido ${orderCode} deve ser consultado na Central de Rastreamento informando o e-mail usado na compra.`,
-          suggestions: ["Formas de pagamento", "Prazo e frete"],
-          links: [{ label: `Consultar ${orderCode} com e-mail`, href: `/loja/rastrear?codigo=${encodeURIComponent(orderCode)}` }],
-        });
+    if (supabase) {
+      const orgId = await resolveDefaultOrgId(supabase);
+      if (orgId) {
+        const [agentsRes, kbRes] = await Promise.all([
+          supabase
+            .from("support_agents")
+            .select("id")
+            .eq("organization_id", orgId)
+            .eq("is_active", true)
+            .eq("availability_status", "online"),
+          (() => {
+            const terms = message
+              .replace(/[%_,()]/g, " ")
+              .split(/\s+/)
+              .filter((w) => w.length >= 4)
+              .slice(0, 2);
+            if (terms.length === 0) return Promise.resolve({ data: [], error: null });
+            const filter = terms.map((t) => `title.ilike.%${t}%,body.ilike.%${t}%`).join(",");
+            return supabase
+              .from("support_kb_articles")
+              .select("id, slug, title, category_slug, body")
+              .eq("organization_id", orgId)
+              .eq("visibility", "public")
+              .eq("is_published", true)
+              .or(filter)
+              .limit(3);
+          })(),
+        ]);
+        onlineAgentCount = agentsRes.error ? 0 : (agentsRes.data?.length ?? 0);
+        if (!kbRes.error && Array.isArray(kbRes.data)) {
+          matchedArticles = kbRes.data.map((a) => ({
+            id: a.id,
+            slug: a.slug,
+            title: a.title,
+            category_slug: a.category_slug,
+            excerpt: a.body.slice(0, 200),
+          }));
+        }
       }
     }
 
-    // 2. Busca produtos relevantes caso o usuário mencione algum termo
-    const searchKeywords = message
-      .replace(/[^\p{L}\p{N}\s]/gu, " ")
-      .split(/\s+/)
-      .filter((w) => w.length >= 4)
-      .slice(0, 2);
-
-    let productMatches: Array<{ name: string; price_cents: number; fulfillment_mode: string; slug: string }> = [];
-    if (searchKeywords.length > 0) {
-      const res = await listStoreProducts({ search: searchKeywords[0], limit: 3 });
-      productMatches = res.products;
-    }
-
-    const response = buildRuleBasedReply(message, {
-      storeName: settings.store_name,
-      whatsapp: settings.support_whatsapp,
-      email: settings.support_email,
-      productMatches,
+    const availability = describeSupportAvailability({
+      onlineAgentCount,
+      customHoursLabel: settings.support_hours_label,
     });
 
-    return NextResponse.json(response);
-  } catch {
+    const reply =
+      matchedArticles.length > 0
+        ? `Encontrei ${matchedArticles.length} artigo(s) na nossa Base de Conhecimento que podem ajudar. ${availability.detail}`
+        : `${availability.headline}. ${availability.detail} Para atendimento com protocolo e histórico salvo, abra um chamado abaixo.`;
+
+    return NextResponse.json({
+      reply,
+      availability,
+      articles: matchedArticles,
+      canOpenTicket: true,
+    });
+  } catch (err) {
+    log("error", "store.support.chat_failed", { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json(
-      {
-        reply: "Tive uma instabilidade momentânea, mas você pode navegar pelo catálogo ou tentar novamente em alguns segundos.",
-        suggestions: ["Ver produtos", "Infoprodutos"],
-      },
-      { status: 200 },
+      { error: "Falha de comunicação com a Central de Suporte. Tente novamente.", code: "support_error" },
+      { status: 500 },
     );
   }
 }

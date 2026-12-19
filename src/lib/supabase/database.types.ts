@@ -2756,6 +2756,605 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      support_agents: {
+        Row: {
+          availability_status: string
+          created_at: string
+          department_slugs: string[]
+          display_name: string
+          id: string
+          is_active: boolean
+          last_seen_at: string | null
+          max_concurrent_tickets: number
+          organization_id: string
+          specialties: string[]
+          support_role: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          availability_status?: string
+          created_at?: string
+          department_slugs?: string[]
+          display_name: string
+          id?: string
+          is_active?: boolean
+          last_seen_at?: string | null
+          max_concurrent_tickets?: number
+          organization_id: string
+          specialties?: string[]
+          support_role?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          availability_status?: string
+          created_at?: string
+          department_slugs?: string[]
+          display_name?: string
+          id?: string
+          is_active?: boolean
+          last_seen_at?: string | null
+          max_concurrent_tickets?: number
+          organization_id?: string
+          specialties?: string[]
+          support_role?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      support_attachments: {
+        Row: {
+          created_at: string
+          file_name: string
+          id: string
+          message_id: string | null
+          mime_type: string
+          organization_id: string
+          size_bytes: number
+          storage_path: string
+          ticket_id: string
+          uploaded_by_type: string
+        }
+        Insert: {
+          created_at?: string
+          file_name: string
+          id?: string
+          message_id?: string | null
+          mime_type: string
+          organization_id: string
+          size_bytes: number
+          storage_path: string
+          ticket_id: string
+          uploaded_by_type: string
+        }
+        Update: {
+          created_at?: string
+          file_name?: string
+          id?: string
+          message_id?: string | null
+          mime_type?: string
+          organization_id?: string
+          size_bytes?: number
+          storage_path?: string
+          ticket_id?: string
+          uploaded_by_type?: string
+        }
+        Relationships: []
+      }
+      support_canned_responses: {
+        Row: {
+          body: string
+          category_slug: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          organization_id: string
+          shortcut: string | null
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          body: string
+          category_slug?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          organization_id: string
+          shortcut?: string | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          category_slug?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          organization_id?: string
+          shortcut?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      support_categories: {
+        Row: {
+          captures_diagnostics: boolean
+          created_at: string
+          default_priority: string
+          department_id: string | null
+          id: string
+          is_active: boolean
+          name: string
+          organization_id: string
+          position: number
+          requires_order_code: boolean
+          slug: string
+        }
+        Insert: {
+          captures_diagnostics?: boolean
+          created_at?: string
+          default_priority?: string
+          department_id?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          organization_id: string
+          position?: number
+          requires_order_code?: boolean
+          slug: string
+        }
+        Update: {
+          captures_diagnostics?: boolean
+          created_at?: string
+          default_priority?: string
+          department_id?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          organization_id?: string
+          position?: number
+          requires_order_code?: boolean
+          slug?: string
+        }
+        Relationships: []
+      }
+      support_csat_ratings: {
+        Row: {
+          comment: string | null
+          created_at: string
+          id: string
+          organization_id: string
+          rating: number
+          ticket_id: string
+        }
+        Insert: {
+          comment?: string | null
+          created_at?: string
+          id?: string
+          organization_id: string
+          rating: number
+          ticket_id: string
+        }
+        Update: {
+          comment?: string | null
+          created_at?: string
+          id?: string
+          organization_id?: string
+          rating?: number
+          ticket_id?: string
+        }
+        Relationships: []
+      }
+      support_departments: {
+        Row: {
+          created_at: string
+          description: string | null
+          id: string
+          is_active: boolean
+          name: string
+          organization_id: string
+          slug: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          organization_id: string
+          slug: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          organization_id?: string
+          slug?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      support_incidents: {
+        Row: {
+          affected_category_slug: string | null
+          created_at: string
+          created_by: string | null
+          description: string
+          id: string
+          organization_id: string
+          public_notice: string | null
+          resolved_at: string | null
+          severity: string
+          show_public_banner: boolean
+          status: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          affected_category_slug?: string | null
+          created_at?: string
+          created_by?: string | null
+          description: string
+          id?: string
+          organization_id: string
+          public_notice?: string | null
+          resolved_at?: string | null
+          severity?: string
+          show_public_banner?: boolean
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          affected_category_slug?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          organization_id?: string
+          public_notice?: string | null
+          resolved_at?: string | null
+          severity?: string
+          show_public_banner?: boolean
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      support_kb_articles: {
+        Row: {
+          body: string
+          category_slug: string
+          created_at: string
+          helpful_no: number
+          helpful_yes: number
+          id: string
+          is_published: boolean
+          organization_id: string
+          slug: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+          visibility: string
+        }
+        Insert: {
+          body: string
+          category_slug?: string
+          created_at?: string
+          helpful_no?: number
+          helpful_yes?: number
+          id?: string
+          is_published?: boolean
+          organization_id: string
+          slug: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+          visibility?: string
+        }
+        Update: {
+          body?: string
+          category_slug?: string
+          created_at?: string
+          helpful_no?: number
+          helpful_yes?: number
+          id?: string
+          is_published?: boolean
+          organization_id?: string
+          slug?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+          visibility?: string
+        }
+        Relationships: []
+      }
+      support_messages: {
+        Row: {
+          body: string
+          channel: string
+          created_at: string
+          id: string
+          is_internal_note: boolean
+          organization_id: string
+          sender_name: string
+          sender_type: string
+          sender_user_id: string | null
+          ticket_id: string
+        }
+        Insert: {
+          body: string
+          channel?: string
+          created_at?: string
+          id?: string
+          is_internal_note?: boolean
+          organization_id: string
+          sender_name: string
+          sender_type: string
+          sender_user_id?: string | null
+          ticket_id: string
+        }
+        Update: {
+          body?: string
+          channel?: string
+          created_at?: string
+          id?: string
+          is_internal_note?: boolean
+          organization_id?: string
+          sender_name?: string
+          sender_type?: string
+          sender_user_id?: string | null
+          ticket_id?: string
+        }
+        Relationships: []
+      }
+      support_qa_reviews: {
+        Row: {
+          checklist: Json
+          created_at: string
+          id: string
+          notes: string | null
+          organization_id: string
+          reviewer_id: string
+          score: number
+          ticket_id: string
+        }
+        Insert: {
+          checklist?: Json
+          created_at?: string
+          id?: string
+          notes?: string | null
+          organization_id: string
+          reviewer_id: string
+          score: number
+          ticket_id: string
+        }
+        Update: {
+          checklist?: Json
+          created_at?: string
+          id?: string
+          notes?: string | null
+          organization_id?: string
+          reviewer_id?: string
+          score?: number
+          ticket_id?: string
+        }
+        Relationships: []
+      }
+      support_sla_config: {
+        Row: {
+          allow_customer_reopen_days: number
+          auto_assign_enabled: boolean
+          business_days: number[]
+          created_at: string
+          end_hour: number
+          first_response_business_hours: number
+          holidays: Json
+          organization_id: string
+          resolution_business_hours: number
+          start_hour: number
+          timezone: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          allow_customer_reopen_days?: number
+          auto_assign_enabled?: boolean
+          business_days?: number[]
+          created_at?: string
+          end_hour?: number
+          first_response_business_hours?: number
+          holidays?: Json
+          organization_id: string
+          resolution_business_hours?: number
+          start_hour?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          allow_customer_reopen_days?: number
+          auto_assign_enabled?: boolean
+          business_days?: number[]
+          created_at?: string
+          end_hour?: number
+          first_response_business_hours?: number
+          holidays?: Json
+          organization_id?: string
+          resolution_business_hours?: number
+          start_hour?: number
+          timezone?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      support_ticket_events: {
+        Row: {
+          actor_name: string
+          actor_type: string
+          actor_user_id: string | null
+          created_at: string
+          detail: Json
+          event_type: string
+          id: number
+          organization_id: string
+          ticket_id: string
+        }
+        Insert: {
+          actor_name: string
+          actor_type: string
+          actor_user_id?: string | null
+          created_at?: string
+          detail?: Json
+          event_type: string
+          id?: never
+          organization_id: string
+          ticket_id: string
+        }
+        Update: never
+        Relationships: []
+      }
+      support_ticket_presence: {
+        Row: {
+          agent_name: string
+          last_ping_at: string
+          mode: string
+          organization_id: string
+          ticket_id: string
+          user_id: string
+        }
+        Insert: {
+          agent_name: string
+          last_ping_at?: string
+          mode?: string
+          organization_id: string
+          ticket_id: string
+          user_id: string
+        }
+        Update: {
+          agent_name?: string
+          last_ping_at?: string
+          mode?: string
+          organization_id?: string
+          ticket_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      support_tickets: {
+        Row: {
+          access_token_hash: string
+          assigned_agent_id: string | null
+          category_slug: string
+          channel: string
+          closed_at: string | null
+          created_at: string
+          customer_email: string
+          customer_name: string
+          customer_phone: string | null
+          customer_user_id: string | null
+          department_id: string | null
+          description: string
+          diagnostic_payload: Json | null
+          first_human_response_at: string | null
+          id: string
+          incident_id: string | null
+          order_code: string | null
+          order_id: string | null
+          organization_id: string
+          priority: string
+          protocol: string
+          related_ticket_id: string | null
+          reopened_count: number
+          resolved_at: string | null
+          sla_first_response_due_at: string
+          sla_paused_at: string | null
+          sla_paused_seconds: number
+          sla_resolution_due_at: string
+          status: string
+          subject: string
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          access_token_hash: string
+          assigned_agent_id?: string | null
+          category_slug?: string
+          channel?: string
+          closed_at?: string | null
+          created_at?: string
+          customer_email: string
+          customer_name: string
+          customer_phone?: string | null
+          customer_user_id?: string | null
+          department_id?: string | null
+          description: string
+          diagnostic_payload?: Json | null
+          first_human_response_at?: string | null
+          id?: string
+          incident_id?: string | null
+          order_code?: string | null
+          order_id?: string | null
+          organization_id: string
+          priority?: string
+          protocol: string
+          related_ticket_id?: string | null
+          reopened_count?: number
+          resolved_at?: string | null
+          sla_first_response_due_at: string
+          sla_paused_at?: string | null
+          sla_paused_seconds?: number
+          sla_resolution_due_at: string
+          status?: string
+          subject: string
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          access_token_hash?: string
+          assigned_agent_id?: string | null
+          category_slug?: string
+          channel?: string
+          closed_at?: string | null
+          created_at?: string
+          customer_email?: string
+          customer_name?: string
+          customer_phone?: string | null
+          customer_user_id?: string | null
+          department_id?: string | null
+          description?: string
+          diagnostic_payload?: Json | null
+          first_human_response_at?: string | null
+          id?: string
+          incident_id?: string | null
+          order_code?: string | null
+          order_id?: string | null
+          organization_id?: string
+          priority?: string
+          protocol?: string
+          related_ticket_id?: string | null
+          reopened_count?: number
+          resolved_at?: string | null
+          sla_first_response_due_at?: string
+          sla_paused_at?: string | null
+          sla_paused_seconds?: number
+          sla_resolution_due_at?: string
+          status?: string
+          subject?: string
+          updated_at?: string
+          version?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       affiliate_commission_summary: {
@@ -3113,6 +3712,10 @@ export type Database = {
           p_title?: string | null
         }
         Returns: Json
+      }
+      support_bootstrap_workspace: {
+        Args: { p_organization_id: string }
+        Returns: undefined
       }
       ensure_workspace: {
         Args: never
