@@ -286,7 +286,7 @@ export default async function OverviewPage() {
           <div className="metrics" aria-label="Indicadores da loja virtual">
             <Metric
               label="Receita aprovada"
-              value={formatBRL(overview.storeSummary.approvedRevenueCents)}
+              value={formatBRL(overview.storeSummary.approvedRevenueCents ?? 0)}
               hint={`${integer.format(overview.storeSummary.approvedOrders)} pedido(s) pago(s)`}
             />
             <Metric
@@ -301,7 +301,7 @@ export default async function OverviewPage() {
             />
             <Metric
               label="Ticket médio aprovado"
-              value={formatBRL(overview.storeSummary.approvedAverageTicketCents)}
+              value={formatBRL(overview.storeSummary.approvedAverageTicketCents ?? 0)}
               hint={
                 overview.storeSummary.cancelledOrders + overview.storeSummary.refundedOrders > 0
                   ? `${overview.storeSummary.cancelledOrders} cancelado(s) · ${overview.storeSummary.refundedOrders} estornado(s)`
