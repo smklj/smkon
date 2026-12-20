@@ -438,49 +438,20 @@ html:has(.store-body) body {
 }
 
 .store-mobile-nav-brand {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
   min-width: 0;
-}
-
-/* O monograma morfado permanece visível ao lado do wordmark no drawer.
-   Não encolhe nem desaparece: é a continuidade visual do hambúrguer original. */
-.store-mobile-menu-transition-copy {
-  --btn-size: 40px;
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
-  flex: 0 0 40px;
-  justify-content: flex-start;
-  pointer-events: none;
-  opacity: 1;
-}
-
-.store-mobile-menu-transition-copy .smk-menu-icon {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  transform-origin: center;
+  width: min(210px, calc(100% - 60px));
 }
 
 .store-drawer-logo {
-  height: 24px;
-  width: auto;
   display: block;
-  opacity: 0;
-  transform: translate3d(-5px, 0, 0);
-  transition:
-    opacity 240ms ease,
-    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.store-mobile-nav-drawer.is-open .store-drawer-logo {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  transition-delay: 180ms, 180ms;
+  width: 100%;
+  height: auto;
+  max-height: 42px;
+  object-fit: contain;
+  object-position: left center;
 }
 
 /* Barra de Busca Ampla */
@@ -5840,6 +5811,36 @@ span.store-variant-label { display: block; }
   }
 }
 
+
+/* Ícone hambúrguer simples: não tenta deformar três linhas em um símbolo de geometria diferente. */
+.smk-menu-icon-line {
+  fill: none;
+  stroke: var(--gold-primary, #BD9B58);
+  stroke-width: 5.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity 180ms ease,
+    transform 260ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+.smk-menu-icon-line-top { transform: translateY(0) rotate(0); }
+.smk-menu-icon-line-middle { opacity: 1; }
+.smk-menu-icon-line-bottom { transform: translateY(0) rotate(0); }
+
+.smk-menu-btn.is-open .smk-menu-icon-line-top {
+  transform: translateY(14px) rotate(45deg);
+}
+.smk-menu-btn.is-open .smk-menu-icon-line-middle { opacity: 0; }
+.smk-menu-btn.is-open .smk-menu-icon-line-bottom {
+  transform: translateY(-14px) rotate(-45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smk-menu-icon-line { transition: none !important; }
+}
 
 /* Ajustes de suavidade: o GSAP controla deslocamento e opacidade sem transições concorrentes. */
 @media (max-width: 960px) {
