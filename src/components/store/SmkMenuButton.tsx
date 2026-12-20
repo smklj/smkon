@@ -38,7 +38,7 @@ const PATHS: Record<"top" | "middle" | "bottom", MorphPathPair> = {
 
 const COLOR_CLOSED: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
 const COLOR_OPEN: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
-const DURATION_MS = 380;
+const DURATION_MS = 640;
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -128,7 +128,7 @@ export const SmkMenuButton = forwardRef<HTMLButtonElement, SmkMenuButtonProps>(
     };
 
     const strokeColor = interpolateColor(COLOR_CLOSED, COLOR_OPEN, progress);
-    const lineCap: "butt" | "round" = progress > 0.5 ? "butt" : "round";
+    const lineCap: "round" = "round";
 
     return (
       <button

@@ -94,7 +94,6 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const drawerRef = useRef<HTMLElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuTimelineRef = useRef<gsap.core.Timeline | null>(null);
-  const mobileMenuControlTweenRef = useRef<gsap.core.Tween | null>(null);
 
   useEffect(() => {
     const drawer = drawerRef.current;
@@ -107,55 +106,44 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     const links = drawer.querySelectorAll(".store-mobile-nav-link");
     const footer = drawer.querySelector(".store-mobile-nav-foot");
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const duration = reduceMotion ? 0 : 1;
 
     if (!mobileMenuTimelineRef.current) {
       gsap.set(overlay, { autoAlpha: 0 });
-      gsap.set(drawer, { xPercent: -100, autoAlpha: 0 });
+      gsap.set(drawer, { xPercent: -100, autoAlpha: 0, force3D: true });
       gsap.set([brand, closeButton, ...Array.from(labels), ...Array.from(links), footer].filter(Boolean), {
         autoAlpha: 0,
         x: 0,
-        y: 10,
+        y: 4,
       });
 
+      // Uma única timeline e uma única curva de movimento para abertura e fechamento.
+      // Os elementos entram com deslocamento mínimo para evitar a sensação de "peças empurradas".
       const timeline = gsap.timeline({ paused: true });
       timeline
-        .to(overlay, { autoAlpha: 1, duration: 0.3 * duration, ease: "power1.out" }, 0)
-        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.58 * duration, ease: "expo.out" }, 0)
-        .to(brand, { autoAlpha: 1, y: 0, duration: 0.38 * duration, ease: "power3.out" }, 0.14 * duration)
-        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.28 * duration, ease: "power2.out" }, 0.2 * duration)
-        .to(labels, { autoAlpha: 1, y: 0, duration: 0.3 * duration, stagger: 0.055 * duration, ease: "power2.out" }, 0.28 * duration)
-        .to(links, { autoAlpha: 1, x: 0, y: 0, duration: 0.34 * duration, stagger: 0.045 * duration, ease: "power3.out" }, 0.34 * duration)
-        .to(footer, { autoAlpha: 1, y: 0, duration: 0.32 * duration, ease: "power2.out" }, 0.48 * duration);
+        .to(overlay, { autoAlpha: 1, duration: 0.56, ease: "power1.out" }, 0)
+        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.64, ease: "power3.inOut" }, 0)
+        .to(brand, { autoAlpha: 1, y: 0, duration: 0.34, ease: "power2.out" }, 0.1)
+        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.24, ease: "power2.out" }, 0.16)
+        .to(labels, { autoAlpha: 1, y: 0, duration: 0.2, stagger: 0.025, ease: "power2.out" }, 0.2)
+        .to(links, { autoAlpha: 1, x: 0, y: 0, duration: 0.24, stagger: 0.008, ease: "power2.out" }, 0.26)
+        .to(footer, { autoAlpha: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.4);
       mobileMenuTimelineRef.current = timeline;
     }
 
     const timeline = mobileMenuTimelineRef.current;
     if (!timeline) return;
 
-    // Interrompe qualquer controle anterior para que toques rápidos não
-    // disputem o playhead da mesma timeline.
-    mobileMenuControlTweenRef.current?.kill();
-    mobileMenuControlTweenRef.current = null;
-
     if (reduceMotion) {
-      timeline.progress(mobileMenuOpen ? 1 : 0);
+      timeline.progress(mobileMenuOpen ? 1 : 0).pause();
       return;
     }
 
+    // play/reverse usam o mesmo playhead: toques rápidos invertem o movimento
+    // no ponto atual, sem criar um segundo tween de controle concorrente.
     if (mobileMenuOpen) {
       timeline.play();
     } else {
-      // No reverse() puro, o GSAP espera os staggered links/footer saírem
-      // antes de mover o painel. tweenTo recolhe painel, conteúdo e overlay
-      // juntos, mantendo o ícone livre para morphar no mesmo instante.
-      mobileMenuControlTweenRef.current = timeline.tweenTo(0, {
-        duration: 0.42,
-        ease: "power2.inOut",
-        onComplete: () => {
-          mobileMenuControlTweenRef.current = null;
-        },
-      });
+      timeline.reverse();
     }
   }, [mobileMenuOpen]);
 
