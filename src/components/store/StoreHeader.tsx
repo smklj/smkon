@@ -101,6 +101,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     if (!drawer || !overlay) return;
 
     const brand = drawer.querySelector(".store-mobile-nav-brand");
+    const menuIcon = menuBtnRef.current?.querySelector(".smk-menu-icon");
     const closeButton = drawer.querySelector(".store-mobile-nav-close");
     const links = drawer.querySelector(".store-mobile-nav-links");
     const footer = drawer.querySelector(".store-mobile-nav-foot");
@@ -109,16 +110,44 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     if (!mobileMenuTimelineRef.current) {
       gsap.set(overlay, { autoAlpha: 0 });
       gsap.set(drawer, { xPercent: -100, autoAlpha: 0, force3D: true });
-      gsap.set(brand, { autoAlpha: 0, x: 0, scale: 0.985, transformOrigin: "left center" });
+      // Abertura em duas etapas conectadas: o ícone sai de cena enquanto a
+      // marca oficial entra a partir da mesma direção visual. Não deformamos o SVG.
+      gsap.set(brand, {
+        autoAlpha: 0,
+        x: -22,
+        scale: 0.78,
+        rotation: -3,
+        transformOrigin: "left center",
+      });
+      gsap.set(menuIcon, {
+        autoAlpha: 1,
+        x: 0,
+        scale: 1,
+        rotation: 0,
+        transformOrigin: "center center",
+      });
       gsap.set([closeButton, links, footer].filter(Boolean), { autoAlpha: 0, y: 4 });
 
-      // A marca não é deformada: a composição vetorial oficial é revelada inteira.
-      // O hambúrguer deixa de tentar imitar os caminhos do símbolo SMKON.
       const timeline = gsap.timeline({ paused: true });
       timeline
         .to(overlay, { autoAlpha: 1, duration: 0.34, ease: "power1.out" }, 0)
         .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.48, ease: "power3.out" }, 0)
-        .to(brand, { autoAlpha: 1, scale: 1, duration: 0.34, ease: "power2.out" }, 0.13)
+        .to(menuIcon, {
+          autoAlpha: 0,
+          x: 18,
+          scale: 0.62,
+          rotation: 8,
+          duration: 0.28,
+          ease: "power2.in",
+        }, 0.04)
+        .to(brand, {
+          autoAlpha: 1,
+          x: 0,
+          scale: 1,
+          rotation: 0,
+          duration: 0.42,
+          ease: "power3.out",
+        }, 0.13)
         .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.16)
         .to(links, { autoAlpha: 1, y: 0, duration: 0.26, ease: "power2.out" }, 0.2)
         .to(footer, { autoAlpha: 1, y: 0, duration: 0.22, ease: "power2.out" }, 0.27);
