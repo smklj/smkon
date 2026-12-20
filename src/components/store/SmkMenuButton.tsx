@@ -56,7 +56,7 @@ const PATHS: Record<"top" | "middle" | "bottom", MorphPathPair> = {
   },
 };
 
-const COLOR_CLOSED: RgbColor = [26, 24, 21]; // #1A1815 (grafite)
+const COLOR_CLOSED: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
 const COLOR_OPEN: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
 const DURATION_MS = 520;
 
@@ -157,6 +157,7 @@ export const SmkMenuButton = forwardRef<HTMLButtonElement, SmkMenuButtonProps>(
         className={`smk-menu-btn ${isOpen ? "is-open" : ""} ${className}`.trim()}
         onClick={handleClick}
         aria-expanded={isOpen}
+        aria-haspopup="dialog"
         aria-controls={controlsId}
         aria-label={isOpen ? "Fechar menu de navegação" : "Abrir menu de navegação"}
       >
