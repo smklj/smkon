@@ -2,6 +2,7 @@
 
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { gsap } from "gsap";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
@@ -92,6 +93,45 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const mobileInputRef = useRef<HTMLInputElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMenuTimelineRef = useRef<gsap.core.Timeline | null>(null);
+
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    const overlay = drawer?.parentElement;
+    if (!drawer || !overlay) return;
+
+    const brand = drawer.querySelector(".store-mobile-nav-brand");
+    const closeButton = drawer.querySelector(".store-mobile-nav-close");
+    const labels = drawer.querySelectorAll(".store-mobile-nav-section-label");
+    const links = drawer.querySelectorAll(".store-mobile-nav-link");
+    const footer = drawer.querySelector(".store-mobile-nav-foot");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const duration = reduceMotion ? 0 : 1;
+
+    if (!mobileMenuTimelineRef.current) {
+      gsap.set(overlay, { autoAlpha: 0 });
+      gsap.set(drawer, { xPercent: -100, autoAlpha: 0 });
+      gsap.set([brand, closeButton, ...Array.from(labels), ...Array.from(links), footer].filter(Boolean), {
+        autoAlpha: 0,
+        x: 0,
+        y: 10,
+      });
+
+      const timeline = gsap.timeline({ paused: true });
+      timeline
+        .to(overlay, { autoAlpha: 1, duration: 0.3 * duration, ease: "power1.out" }, 0)
+        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.58 * duration, ease: "expo.out" }, 0)
+        .to(brand, { autoAlpha: 1, y: 0, duration: 0.38 * duration, ease: "power3.out" }, 0.14 * duration)
+        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.28 * duration, ease: "power2.out" }, 0.2 * duration)
+        .to(labels, { autoAlpha: 1, y: 0, duration: 0.3 * duration, stagger: 0.055 * duration, ease: "power2.out" }, 0.28 * duration)
+        .to(links, { autoAlpha: 1, x: 0, y: 0, duration: 0.34 * duration, stagger: 0.045 * duration, ease: "power3.out" }, 0.34 * duration)
+        .to(footer, { autoAlpha: 1, y: 0, duration: 0.32 * duration, ease: "power2.out" }, 0.48 * duration);
+      mobileMenuTimelineRef.current = timeline;
+    }
+
+    if (mobileMenuOpen) mobileMenuTimelineRef.current.play();
+    else mobileMenuTimelineRef.current.reverse();
+  }, [mobileMenuOpen]);
 
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
 
