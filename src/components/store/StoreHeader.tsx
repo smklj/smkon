@@ -2,7 +2,6 @@
 
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { gsap } from "gsap";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
@@ -12,7 +11,7 @@ import { useWishlist } from "@/lib/store/wishlist-context";
 import { Logo } from "@/components/brand/Logo";
 import { formatBRL } from "@/lib/commerce/pricing";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
-import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
+import { useOverlayDialog } from "./useOverlayManager";
 import { SmkMenuButton } from "./SmkMenuButton";
 import {
   IconArrowUpRight,
@@ -93,98 +92,29 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const mobileInputRef = useRef<HTMLInputElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
-  const mobileMenuTimelineRef = useRef<gsap.core.Timeline | null>(null);
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+
+  const routeKey = `${pathname}?${searchParams.toString()}`;
+  const previousRouteKeyRef = useRef(routeKey);
 
   useEffect(() => {
-    const drawer = drawerRef.current;
-    const overlay = drawer?.parentElement;
-    if (!drawer || !overlay) return;
-
-    const brand = drawer.querySelector(".store-mobile-nav-brand");
-    const menuIcon = menuBtnRef.current?.querySelector(".smk-menu-icon");
-    const closeButton = drawer.querySelector(".store-mobile-nav-close");
-    const links = drawer.querySelector(".store-mobile-nav-links");
-    const footer = drawer.querySelector(".store-mobile-nav-foot");
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (!brand || !menuIcon) return;
-
-    if (!mobileMenuTimelineRef.current) {
-      gsap.set(overlay, { autoAlpha: 0 });
-      gsap.set(drawer, { xPercent: -100, autoAlpha: 0, force3D: true });
-
-      // FLIP: a marca começa exatamente no centro do botão e termina no
-      // cabeçalho do drawer. O painel e a marca percorrem a mesma abertura.
-      const menuButton = menuBtnRef.current;
-      const menuRect = menuButton?.getBoundingClientRect();
-      const brandRect = brand?.getBoundingClientRect();
-      const startX = menuRect && brandRect
-        ? menuRect.left + menuRect.width / 2 - (brandRect.left + brandRect.width / 2)
-        : 0;
-      const startY = menuRect && brandRect
-        ? menuRect.top + menuRect.height / 2 - (brandRect.top + brandRect.height / 2)
-        : 0;
-      const startScale = menuRect && brandRect && brandRect.width > 0 && brandRect.height > 0
-        ? Math.min(menuRect.width / brandRect.width, menuRect.height / brandRect.height) * 0.9
-        : 0.3;
-
-      gsap.set(brand, {
-        autoAlpha: 0,
-        x: startX,
-        y: startY,
-        scale: startScale,
-        rotation: 0,
-        transformOrigin: "center center",
-        force3D: true,
-      });
-      gsap.set(menuIcon, {
-        autoAlpha: 1,
-        x: 0,
-        y: 0,
-        scale: 1,
-        rotation: 0,
-        transformOrigin: "center center",
-      });
-      gsap.set([closeButton, links, footer].filter(Boolean), { autoAlpha: 0, y: 4 });
-
-      const timeline = gsap.timeline({ paused: true });
-      timeline
-        .to(overlay, { autoAlpha: 1, duration: 0.42, ease: "power1.out" }, 0)
-        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.58, ease: "power3.inOut" }, 0)
-        .to(menuIcon, {
-          autoAlpha: 0,
-          scale: 0.82,
-          duration: 0.2,
-          ease: "power1.out",
-        }, 0.08)
-        .to(brand, {
-          autoAlpha: 1,
-          x: 0,
-          y: 0,
-          scale: 1,
-          rotation: 0,
-          duration: 0.58,
-          ease: "power3.inOut",
-        }, 0)
-        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.22, ease: "power2.out" }, 0.32)
-        .to(links, { autoAlpha: 1, y: 0, duration: 0.28, ease: "power2.out" }, 0.38)
-        .to(footer, { autoAlpha: 1, y: 0, duration: 0.24, ease: "power2.out" }, 0.46);
-      mobileMenuTimelineRef.current = timeline;
+    if (previousRouteKeyRef.current !== routeKey) {
+      previousRouteKeyRef.current = routeKey;
+      setMobileMenuOpen(false);
     }
+  }, [routeKey]);
 
-    const timeline = mobileMenuTimelineRef.current;
-    if (!timeline) return;
-
-    if (reduceMotion) {
-      timeline.progress(mobileMenuOpen ? 1 : 0).pause();
-      return;
-    }
-
-    if (mobileMenuOpen) timeline.play();
-    else timeline.reverse();
-  }, [mobileMenuOpen]);
-
-  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+  useEffect(() => {
+    const closeForHistoryNavigation = () => setMobileMenuOpen(false);
+    window.addEventListener("popstate", closeForHistoryNavigation);
+    window.addEventListener("hashchange", closeForHistoryNavigation);
+    window.addEventListener("pageshow", closeForHistoryNavigation);
+    return () => {
+      window.removeEventListener("popstate", closeForHistoryNavigation);
+      window.removeEventListener("hashchange", closeForHistoryNavigation);
+      window.removeEventListener("pageshow", closeForHistoryNavigation);
+    };
+  }, []);
 
   useOverlayDialog({
     id: "mobile-nav-drawer",
@@ -192,13 +122,6 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     panelRef: drawerRef,
     onClose: closeMobileMenu,
     returnFocusRef: menuBtnRef,
-  });
-
-  useSheetDrag({
-    sheetRef: drawerRef,
-    enabled: mobileMenuOpen,
-    direction: "left",
-    onClose: closeMobileMenu,
   });
 
   useEffect(() => {
@@ -695,6 +618,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
               aria-modal={mobileMenuOpen ? "true" : undefined}
               aria-label="Menu da loja"
               aria-hidden={!mobileMenuOpen}
+              inert={!mobileMenuOpen}
               tabIndex={-1}
               onClick={(e) => e.stopPropagation()}
             >
