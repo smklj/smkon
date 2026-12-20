@@ -102,31 +102,26 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
     const brand = drawer.querySelector(".store-mobile-nav-brand");
     const closeButton = drawer.querySelector(".store-mobile-nav-close");
-    const labels = drawer.querySelectorAll(".store-mobile-nav-section-label");
-    const links = drawer.querySelectorAll(".store-mobile-nav-link");
+    const links = drawer.querySelector(".store-mobile-nav-links");
     const footer = drawer.querySelector(".store-mobile-nav-foot");
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     if (!mobileMenuTimelineRef.current) {
       gsap.set(overlay, { autoAlpha: 0 });
       gsap.set(drawer, { xPercent: -100, autoAlpha: 0, force3D: true });
-      gsap.set([brand, closeButton, ...Array.from(labels), ...Array.from(links), footer].filter(Boolean), {
-        autoAlpha: 0,
-        x: 0,
-        y: 4,
-      });
+      gsap.set(brand, { autoAlpha: 0, x: 0, scale: 0.985, transformOrigin: "left center" });
+      gsap.set([closeButton, links, footer].filter(Boolean), { autoAlpha: 0, y: 4 });
 
-      // Uma única timeline e uma única curva de movimento para abertura e fechamento.
-      // Os elementos entram com deslocamento mínimo para evitar a sensação de "peças empurradas".
+      // A marca não é deformada: a composição vetorial oficial é revelada inteira.
+      // O hambúrguer deixa de tentar imitar os caminhos do símbolo SMKON.
       const timeline = gsap.timeline({ paused: true });
       timeline
-        .to(overlay, { autoAlpha: 1, duration: 0.56, ease: "power1.out" }, 0)
-        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.64, ease: "power3.inOut" }, 0)
-        .to(brand, { autoAlpha: 1, y: 0, duration: 0.34, ease: "power2.out" }, 0.1)
-        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.24, ease: "power2.out" }, 0.16)
-        .to(labels, { autoAlpha: 1, y: 0, duration: 0.2, stagger: 0.025, ease: "power2.out" }, 0.2)
-        .to(links, { autoAlpha: 1, x: 0, y: 0, duration: 0.24, stagger: 0.008, ease: "power2.out" }, 0.26)
-        .to(footer, { autoAlpha: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.4);
+        .to(overlay, { autoAlpha: 1, duration: 0.34, ease: "power1.out" }, 0)
+        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.48, ease: "power3.out" }, 0)
+        .to(brand, { autoAlpha: 1, scale: 1, duration: 0.34, ease: "power2.out" }, 0.13)
+        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.16)
+        .to(links, { autoAlpha: 1, y: 0, duration: 0.26, ease: "power2.out" }, 0.2)
+        .to(footer, { autoAlpha: 1, y: 0, duration: 0.22, ease: "power2.out" }, 0.27);
       mobileMenuTimelineRef.current = timeline;
     }
 
@@ -138,13 +133,8 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
       return;
     }
 
-    // play/reverse usam o mesmo playhead: toques rápidos invertem o movimento
-    // no ponto atual, sem criar um segundo tween de controle concorrente.
-    if (mobileMenuOpen) {
-      timeline.play();
-    } else {
-      timeline.reverse();
-    }
+    if (mobileMenuOpen) timeline.play();
+    else timeline.reverse();
   }, [mobileMenuOpen]);
 
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
@@ -663,13 +653,8 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
             >
               <div className="store-mobile-nav-head" data-sheet-drag-handle="true">
                 <div className="store-mobile-nav-brand">
-                  <SmkMenuButton
-                    isOpen={mobileMenuOpen}
-                    decorative
-                    className="store-mobile-menu-transition-copy"
-                  />
                   <Logo
-                    variant="wordmark-matte"
+                    variant="horizontal-matte"
                     className="store-drawer-logo"
                     title="SMKON"
                   />
