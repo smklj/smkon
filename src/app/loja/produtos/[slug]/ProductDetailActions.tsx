@@ -37,7 +37,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
   const [quote, setQuote] = useState<QuoteState>({ status: "idle" });
   const [stickyVisible, setStickyVisible] = useState(false);
   const addedTimerRef = useRef<number | null>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
+  const ctaRef = useRef<HTMLDivElement>(null);
   const cepId = useId();
 
   const { addItem, setShippingOption } = useCart();
@@ -64,24 +64,32 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
   }, [product.id]);
 
   useEffect(() => {
-    const el = actionsRef.current;
+    const el = ctaRef.current;
     if (!el) return;
+    const sync = () => setStickyVisible(el.getBoundingClientRect().bottom < 0);
     if (typeof IntersectionObserver !== "function") {
-      const check = () => setStickyVisible(el.getBoundingClientRect().bottom < 0);
-      window.addEventListener("scroll", check, { passive: true });
-      check();
-      return () => window.removeEventListener("scroll", check);
+      window.addEventListener("scroll", sync, { passive: true });
+      sync();
+      return () => window.removeEventListener("scroll", sync);
     }
+    // Estende a borda inferior da raiz em 20000px para garantir que o botão comece
+    // em interseção abaixo da dobra e dispare o observer mesmo em saltos rápidos.
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
         setStickyVisible(!entry.isIntersecting && entry.boundingClientRect.bottom < 0);
       },
-      { threshold: 0 },
+      { rootMargin: "0px 0px 20000px 0px", threshold: 0 },
     );
     observer.observe(el);
-    return () => observer.disconnect();
+    window.addEventListener("scrollend", sync, { passive: true });
+    window.addEventListener("resize", sync, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scrollend", sync);
+      window.removeEventListener("resize", sync);
+    };
   }, []);
 
   const safeQty = Math.min(Math.max(1, quantity), Math.max(1, stock.maxQuantity));
@@ -210,7 +218,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
 
   return (
     <>
-      <div ref={actionsRef} className="pdp-actions">
+      <div className="pdp-actions">
         {isPhysical && (
           <div className="pdp-shipping">
             <form onSubmit={handleQuote} className="pdp-shipping-form" noValidate>
@@ -296,7 +304,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
           </div>
         )}
 
-        <div className="pdp-cta-row">
+        <div ref={ctaRef} className="pdp-cta-row">
           <button type="button" disabled={!buyEnabled} onClick={handleBuyNow} className="pdp-btn pdp-btn-buy">
             {buyLabel}
           </button>

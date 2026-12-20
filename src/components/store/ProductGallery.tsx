@@ -4,13 +4,14 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { IconChevronLeft, IconChevronRight, IconClose } from "@/components/store/StoreIcons";
 import { galleryImages, wrapIndex, zoomOrigin } from "@/lib/store/gallery";
 
+const SWIPE_THRESHOLD_PX = 40;
 const HOVER_ZOOM_SCALE = 2;
 
 /**
- * Galeria da PDP: scroll-snap nativo no mobile (com pontos indicadores),
- * miniaturas + lupa no hover no desktop, tela cheia com zoom acessível e
- * carregamento tardio das fotos secundárias após o LCP da foto principal.
- * Mantém exatamente 1 `.pdp-gallery-open` e 1 `.pdp-gallery-image` ativos no DOM.
+ * Galeria da PDP: deslize touch suave via ref (sem useState por frame) com
+ * pontos indicadores no mobile, miniaturas com scroll-snap horizontal,
+ * lupa no hover no desktop, tela cheia com zoom acessível e carregamento tardio
+ * das miniaturas após o LCP da foto principal.
  */
 export function ProductGallery({ images, productName }: { images: string[]; productName: string }) {
   const list = galleryImages(images);
@@ -18,12 +19,13 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
   const [hoverOrigin, setHoverOrigin] = useState<{ x: number; y: number } | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxZoomed, setLightboxZoomed] = useState(false);
+  const swipeStartX = useRef<number | null>(null);
+  const swipeStartY = useRef<number | null>(null);
+  const swipeDeltaX = useRef(0);
+  const movedRef = useRef(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const zoomScrollRef = useRef<HTMLDivElement>(null);
   const stageImgRef = useRef<HTMLImageElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const scrollRafRef = useRef(0);
-  const syncingScrollRef = useRef(false);
   const [thumbsReady, setThumbsReady] = useState(false);
 
   const count = list.length;
@@ -32,48 +34,14 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
   useEffect(() => {
     const img = stageImgRef.current;
     if (img?.complete) setThumbsReady(true);
-    return () => {
-      if (scrollRafRef.current) window.cancelAnimationFrame(scrollRafRef.current);
-    };
   }, []);
-
-  const scrollToSlide = useCallback((targetIndex: number, smooth = true) => {
-    const track = trackRef.current;
-    if (!track || track.clientWidth <= 0) return;
-    syncingScrollRef.current = true;
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const isMobile = typeof window !== "undefined" && window.matchMedia("(max-width: 780px)").matches;
-    track.scrollTo({
-      left: targetIndex * track.clientWidth,
-      behavior: smooth && isMobile && !prefersReduced ? "smooth" : "auto",
-    });
-    window.setTimeout(() => {
-      syncingScrollRef.current = false;
-    }, smooth && isMobile ? 280 : 60);
-  }, []);
-
-  const selectIndex = useCallback(
-    (nextIndex: number) => {
-      if (count <= 0) return;
-      const wrapped = wrapIndex(nextIndex, count);
-      setIndex(wrapped);
-      scrollToSlide(wrapped, true);
-    },
-    [count, scrollToSlide],
-  );
 
   const go = useCallback(
     (delta: number) => {
       if (count <= 0) return;
-      setIndex((i) => {
-        const next = wrapIndex(i + delta, count);
-        scrollToSlide(next, true);
-        return next;
-      });
+      setIndex((i) => wrapIndex(i + delta, count));
     },
-    [count, scrollToSlide],
+    [count],
   );
 
   useEffect(() => {
@@ -95,24 +63,71 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
 
   const active = list[activeIdx];
 
-  const onTrackScroll = () => {
-    if (syncingScrollRef.current) return;
-    if (scrollRafRef.current) return;
-    scrollRafRef.current = window.requestAnimationFrame(() => {
-      scrollRafRef.current = 0;
-      const track = trackRef.current;
-      if (!track || track.clientWidth <= 0) return;
-      const next = wrapIndex(Math.round(track.scrollLeft / track.clientWidth), count);
-      setIndex((prev) => (prev === next ? prev : next));
-    });
+  const resetSwipeTransform = () => {
+    const img = stageImgRef.current;
+    if (!img) return;
+    img.style.transition = "";
+    img.style.transform = "";
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    movedRef.current = false;
+    swipeDeltaX.current = 0;
+    if (e.pointerType !== "mouse" && count > 1) {
+      swipeStartX.current = e.clientX;
+      swipeStartY.current = e.clientY;
+      const img = stageImgRef.current;
+      if (img) img.style.transition = "none";
+    }
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== "mouse") return;
-    setHoverOrigin(zoomOrigin(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()));
+    if (e.pointerType === "mouse") {
+      setHoverOrigin(zoomOrigin(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()));
+      return;
+    }
+    if (swipeStartX.current === null || swipeStartY.current === null) return;
+    const dx = e.clientX - swipeStartX.current;
+    const dy = e.clientY - swipeStartY.current;
+    if (Math.abs(dy) > Math.abs(dx) && Math.abs(swipeDeltaX.current) === 0) {
+      swipeStartX.current = null;
+      swipeStartY.current = null;
+      resetSwipeTransform();
+      return;
+    }
+    swipeDeltaX.current = dx;
+    if (Math.abs(dx) > 8) movedRef.current = true;
+    const img = stageImgRef.current;
+    if (img) {
+      img.style.transform = `translate3d(${Math.max(-96, Math.min(96, dx * 0.45))}px, 0, 0)`;
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" || swipeStartX.current === null) return;
+    const delta = e.clientX - swipeStartX.current;
+    swipeStartX.current = null;
+    swipeStartY.current = null;
+    swipeDeltaX.current = 0;
+    resetSwipeTransform();
+    if (count > 1 && Math.abs(delta) >= SWIPE_THRESHOLD_PX) {
+      movedRef.current = true;
+      go(delta < 0 ? 1 : -1);
+    }
+  };
+
+  const onPointerCancel = () => {
+    swipeStartX.current = null;
+    swipeStartY.current = null;
+    swipeDeltaX.current = 0;
+    resetSwipeTransform();
   };
 
   const openLightbox = () => {
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
     setLightboxZoomed(false);
     setLightboxOpen(true);
   };
@@ -148,85 +163,43 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
     <div className="pdp-gallery">
       <div
         className={`pdp-gallery-stage${hoverOrigin ? " is-hover-zoom" : ""}`}
+        onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => setHoverOrigin(null)}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onPointerLeave={() => {
+          setHoverOrigin(null);
+          onPointerCancel();
+        }}
       >
-        {count === 1 ? (
-          <button
-            type="button"
-            className="pdp-gallery-open"
-            onClick={openLightbox}
-            aria-label={`Ampliar foto de ${productName}`}
-          >
-            {/* Fotos podem vir do Supabase Storage ou de CDN externa; <img> com dimensões evita CLS. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              ref={stageImgRef}
-              src={active}
-              onLoad={() => setThumbsReady(true)}
-              onError={() => setThumbsReady(true)}
-              alt={productName}
-              width={800}
-              height={800}
-              draggable={false}
-              fetchPriority="high"
-              decoding="async"
-              className="pdp-gallery-image"
-              style={
-                hoverOrigin
-                  ? { transform: `scale(${HOVER_ZOOM_SCALE})`, transformOrigin: `${hoverOrigin.x}% ${hoverOrigin.y}%` }
-                  : undefined
-              }
-            />
-          </button>
-        ) : (
-          <div
-            ref={trackRef}
-            className="pdp-gallery-snap-track"
-            onScroll={onTrackScroll}
-            aria-label={`Galeria de ${productName}`}
-          >
-            {list.map((url, i) => {
-              const isActive = i === activeIdx;
-              const canRenderImg = i === 0 || thumbsReady;
-              return (
-                <div key={url} className="pdp-gallery-snap-slide">
-                  <button
-                    type="button"
-                    className={isActive ? "pdp-gallery-open" : "pdp-gallery-snap-btn"}
-                    onClick={openLightbox}
-                    aria-label={`Ampliar foto ${i + 1} de ${count} de ${productName}`}
-                  >
-                    {canRenderImg ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        ref={i === 0 ? stageImgRef : undefined}
-                        src={url}
-                        onLoad={i === 0 ? () => setThumbsReady(true) : undefined}
-                        onError={i === 0 ? () => setThumbsReady(true) : undefined}
-                        alt={`${productName}, foto ${i + 1} de ${count}`}
-                        width={800}
-                        height={800}
-                        draggable={false}
-                        fetchPriority={i === 0 ? "high" : "low"}
-                        loading={i === 0 ? undefined : "lazy"}
-                        decoding="async"
-                        className={isActive ? "pdp-gallery-image" : "pdp-gallery-slide-image"}
-                        style={
-                          isActive && hoverOrigin
-                            ? { transform: `scale(${HOVER_ZOOM_SCALE})`, transformOrigin: `${hoverOrigin.x}% ${hoverOrigin.y}%` }
-                            : undefined
-                        }
-                      />
-                    ) : (
-                      <span className="pdp-gallery-thumb-wait" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <button
+          type="button"
+          className="pdp-gallery-open"
+          onClick={openLightbox}
+          aria-label={`Ampliar foto ${activeIdx + 1} de ${count} de ${productName}`}
+        >
+          {/* Fotos podem vir do Supabase Storage ou de CDN externa; <img> com dimensões evita CLS. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            ref={stageImgRef}
+            key={active}
+            src={active}
+            onLoad={() => setThumbsReady(true)}
+            onError={() => setThumbsReady(true)}
+            alt={count > 1 ? `${productName}, foto ${activeIdx + 1} de ${count}` : productName}
+            width={800}
+            height={800}
+            draggable={false}
+            fetchPriority={activeIdx === 0 ? "high" : "auto"}
+            decoding="async"
+            className="pdp-gallery-image"
+            style={
+              hoverOrigin
+                ? { transform: `scale(${HOVER_ZOOM_SCALE})`, transformOrigin: `${hoverOrigin.x}% ${hoverOrigin.y}%` }
+                : undefined
+            }
+          />
+        </button>
 
         {count > 1 && (
           <>
@@ -250,7 +223,7 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
               <button
                 key={url}
                 type="button"
-                onClick={() => selectIndex(i)}
+                onClick={() => setIndex(i)}
                 aria-label={`Ir para foto ${i + 1} de ${count}`}
                 aria-current={i === activeIdx ? "true" : undefined}
                 className={`pdp-gallery-dot${i === activeIdx ? " is-active" : ""}`}
@@ -265,7 +238,7 @@ export function ProductGallery({ images, productName }: { images: string[]; prod
                 <li key={url}>
                   <button
                     type="button"
-                    onClick={() => selectIndex(i)}
+                    onClick={() => setIndex(i)}
                     aria-label={`Ver foto ${i + 1} de ${count}`}
                     aria-current={isActive ? "true" : undefined}
                     className={`pdp-gallery-thumb${isActive ? " is-active" : ""}`}
