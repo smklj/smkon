@@ -94,6 +94,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const drawerRef = useRef<HTMLElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuTimelineRef = useRef<gsap.core.Timeline | null>(null);
+  const mobileMenuControlTweenRef = useRef<gsap.core.Tween | null>(null);
 
   useEffect(() => {
     const drawer = drawerRef.current;
@@ -129,8 +130,33 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
       mobileMenuTimelineRef.current = timeline;
     }
 
-    if (mobileMenuOpen) mobileMenuTimelineRef.current.play();
-    else mobileMenuTimelineRef.current.reverse();
+    const timeline = mobileMenuTimelineRef.current;
+    if (!timeline) return;
+
+    // Interrompe qualquer controle anterior para que toques rápidos não
+    // disputem o playhead da mesma timeline.
+    mobileMenuControlTweenRef.current?.kill();
+    mobileMenuControlTweenRef.current = null;
+
+    if (reduceMotion) {
+      timeline.progress(mobileMenuOpen ? 1 : 0);
+      return;
+    }
+
+    if (mobileMenuOpen) {
+      timeline.play();
+    } else {
+      // No reverse() puro, o GSAP espera os staggered links/footer saírem
+      // antes de mover o painel. tweenTo recolhe painel, conteúdo e overlay
+      // juntos, mantendo o ícone livre para morphar no mesmo instante.
+      mobileMenuControlTweenRef.current = timeline.tweenTo(0, {
+        duration: 0.42,
+        ease: "power2.inOut",
+        onComplete: () => {
+          mobileMenuControlTweenRef.current = null;
+        },
+      });
+    }
   }, [mobileMenuOpen]);
 
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
