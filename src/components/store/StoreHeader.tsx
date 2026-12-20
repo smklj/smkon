@@ -110,18 +110,35 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     if (!mobileMenuTimelineRef.current) {
       gsap.set(overlay, { autoAlpha: 0 });
       gsap.set(drawer, { xPercent: -100, autoAlpha: 0, force3D: true });
-      // Abertura em duas etapas conectadas: o ícone sai de cena enquanto a
-      // marca oficial entra a partir da mesma direção visual. Não deformamos o SVG.
+
+      // FLIP: a marca começa exatamente no centro do botão e termina no
+      // cabeçalho do drawer. O painel e a marca percorrem a mesma abertura.
+      const menuButton = menuBtnRef.current;
+      const menuRect = menuButton?.getBoundingClientRect();
+      const brandRect = brand?.getBoundingClientRect();
+      const startX = menuRect && brandRect
+        ? menuRect.left + menuRect.width / 2 - (brandRect.left + brandRect.width / 2)
+        : 0;
+      const startY = menuRect && brandRect
+        ? menuRect.top + menuRect.height / 2 - (brandRect.top + brandRect.height / 2)
+        : 0;
+      const startScale = menuRect && brandRect && brandRect.width > 0 && brandRect.height > 0
+        ? Math.min(menuRect.width / brandRect.width, menuRect.height / brandRect.height) * 0.9
+        : 0.3;
+
       gsap.set(brand, {
         autoAlpha: 0,
-        x: -22,
-        scale: 0.78,
-        rotation: -3,
-        transformOrigin: "left center",
+        x: startX,
+        y: startY,
+        scale: startScale,
+        rotation: 0,
+        transformOrigin: "center center",
+        force3D: true,
       });
       gsap.set(menuIcon, {
         autoAlpha: 1,
         x: 0,
+        y: 0,
         scale: 1,
         rotation: 0,
         transformOrigin: "center center",
@@ -130,27 +147,26 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
       const timeline = gsap.timeline({ paused: true });
       timeline
-        .to(overlay, { autoAlpha: 1, duration: 0.34, ease: "power1.out" }, 0)
-        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.48, ease: "power3.out" }, 0)
+        .to(overlay, { autoAlpha: 1, duration: 0.42, ease: "power1.out" }, 0)
+        .to(drawer, { xPercent: 0, autoAlpha: 1, duration: 0.58, ease: "power3.inOut" }, 0)
         .to(menuIcon, {
           autoAlpha: 0,
-          x: 18,
-          scale: 0.62,
-          rotation: 8,
-          duration: 0.28,
-          ease: "power2.in",
-        }, 0.04)
+          scale: 0.82,
+          duration: 0.2,
+          ease: "power1.out",
+        }, 0.08)
         .to(brand, {
           autoAlpha: 1,
           x: 0,
+          y: 0,
           scale: 1,
           rotation: 0,
-          duration: 0.42,
-          ease: "power3.out",
-        }, 0.13)
-        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.16)
-        .to(links, { autoAlpha: 1, y: 0, duration: 0.26, ease: "power2.out" }, 0.2)
-        .to(footer, { autoAlpha: 1, y: 0, duration: 0.22, ease: "power2.out" }, 0.27);
+          duration: 0.58,
+          ease: "power3.inOut",
+        }, 0)
+        .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.22, ease: "power2.out" }, 0.32)
+        .to(links, { autoAlpha: 1, y: 0, duration: 0.28, ease: "power2.out" }, 0.38)
+        .to(footer, { autoAlpha: 1, y: 0, duration: 0.24, ease: "power2.out" }, 0.46);
       mobileMenuTimelineRef.current = timeline;
     }
 
