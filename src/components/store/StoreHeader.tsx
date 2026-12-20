@@ -608,11 +608,18 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="store-mobile-nav-head" data-sheet-drag-handle="true">
-                <Logo
-                  variant="horizontal-matte"
-                  className="store-drawer-logo"
-                  title="SMKON"
-                />
+                <div className="store-mobile-nav-brand">
+                  <SmkMenuButton
+                    isOpen={mobileMenuOpen}
+                    decorative
+                    className="store-mobile-menu-transition-copy"
+                  />
+                  <Logo
+                    variant="wordmark-matte"
+                    className="store-drawer-logo"
+                    title="SMKON"
+                  />
+                </div>
                 <button
                   type="button"
                   data-autofocus

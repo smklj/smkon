@@ -12,6 +12,7 @@ export interface SmkMenuButtonProps {
   onToggle?: (nextOpen: boolean) => void;
   controlsId?: string;
   className?: string;
+  decorative?: boolean;
 }
 
 type RgbColor = [number, number, number];
@@ -19,40 +20,19 @@ type RgbColor = [number, number, number];
 // Coordenadas em viewBox 0 0 100 100
 // Formato: [M x, y,  C x1, y1, x2, y2, x, y, ...]
 const PATHS: Record<"top" | "middle" | "bottom", MorphPathPair> = {
-  // Linha superior -> "S"
+  // Cada linha do hambúrguer converge para um traço real do símbolo oficial SMKON.
+  // Coordenadas normalizadas a partir do viewBox 45 35 755 730 do Logo.tsx.
   top: {
-    closed: [
-      70, 35,
-      60, 35, 50, 35, 44, 35,
-      39, 35, 35, 35, 33, 35,
-      32, 35, 31, 35, 30, 35,
-    ],
-    open: [
-      67, 22,
-      57, 22, 47, 22, 38, 22,
-      25, 22, 25, 40, 38, 40,
-      46, 40, 50, 42, 53, 49,
-    ],
+    closed: [70,35,60,35,50,35,44,35,39,35,35,35,33,35,32,35,31,35,30,35],
+    open: [24.77,4.79,9.40,4.79,9.40,33.56,24.77,33.56,33.77,33.56,40.40,33.56,45.03,33.56,50.86,33.56,54.70,38.49,54.70,49.04],
   },
-  // Linha do meio -> "M" + diagonal superior do "K"
   middle: {
-    closed: [
-      30, 50,
-      34, 50, 38, 50, 42, 50,
-      47, 50, 52, 50, 56, 50,
-      61, 50, 66, 50, 70, 50,
-    ],
-    open: [
-      25, 78,
-      25, 68, 25, 58, 25, 48,
-      31.7, 54.7, 38.3, 61.3, 45, 68,
-      54.3, 58.7, 63.7, 49.3, 73, 40,
-    ],
+    closed: [30,50,34,50,38,50,42,50,47,50,52,50,56,50,61,50,66,50,70,50],
+    open: [4.64,95.89,4.64,77.40,4.64,58.90,4.64,40.41,13.63,53.20,22.52,65.99,40.40,78.77,58.81,62.43,77.22,46.08,95.63,29.73],
   },
-  // Linha inferior -> perna inferior do "K"
   bottom: {
-    closed: [30, 65, 43.3, 65, 56.7, 65, 70, 65],
-    open: [60, 65, 64.33, 69.33, 68.67, 73.67, 73, 78],
+    closed: [30,65,43.3,65,56.7,65,70,65],
+    open: [68.87,70.27,78.00,78.49,87.00,86.71,96.03,94.93],
   },
 };
 
@@ -85,7 +65,7 @@ function interpolateColor(c1: RgbColor, c2: RgbColor, t: number): string {
 
 export const SmkMenuButton = forwardRef<HTMLButtonElement, SmkMenuButtonProps>(
   function SmkMenuButton(
-    { isOpen: controlledOpen, onToggle, controlsId, className = "" },
+    { isOpen: controlledOpen, onToggle, controlsId, className = "", decorative = false },
     ref,
   ) {
     const [internalOpen, setInternalOpen] = useState(false);
@@ -154,8 +134,11 @@ export const SmkMenuButton = forwardRef<HTMLButtonElement, SmkMenuButtonProps>(
       <button
         ref={ref}
         type="button"
-        className={`smk-menu-btn ${isOpen ? "is-open" : ""} ${className}`.trim()}
-        onClick={handleClick}
+        className={`smk-menu-btn ${isOpen ? "is-open" : ""} ${decorative ? "smk-menu-btn--transition-copy" : ""} ${className}`.trim()}
+        onClick={decorative ? undefined : handleClick}
+        disabled={decorative}
+        tabIndex={decorative ? -1 : undefined}
+        aria-hidden={decorative ? true : undefined}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         aria-controls={controlsId}
@@ -190,6 +173,12 @@ export const SmkMenuButton = forwardRef<HTMLButtonElement, SmkMenuButtonProps>(
             strokeLinecap={lineCap}
             strokeLinejoin="miter"
             strokeMiterlimit="6"
+          />
+          <path
+            className="smk-menu-symbol-cap"
+            d="M 24.0 1.37 L 81.1 1.37 L 73.9 8.22 L 24.0 8.22 Z"
+            fill={strokeColor}
+            opacity={Math.max(0, Math.min(1, (progress - 0.58) / 0.3))}
           />
         </svg>
       </button>
