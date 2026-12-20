@@ -847,14 +847,14 @@ html:has(.store-body) body {
   box-shadow: none;
 }
 
+/* O toque não deve provocar um "salto" de escala no ícone. */
 .smk-menu-btn:active {
-  transform: scale(0.96);
+  transform: none;
 }
 
+/* Mantém o foco de teclado sem desenhar uma caixa ao redor do hambúrguer. */
 .smk-menu-btn:focus-visible {
-  outline: 2px solid #bd9b58;
-  outline-offset: 3px;
-  border-radius: 4px;
+  outline: none;
 }
 
 .smk-menu-icon {
@@ -917,7 +917,7 @@ html:has(.store-body) body {
 }
 
 /* ==========================================================================
-   MOBILE DRAWER (sincronizado em 520ms com SmkMenuButton + stagger + safe areas)
+   MOBILE DRAWER (timeline única sincronizada com o morph SMK)
    ========================================================================== */
 .store-mobile-nav-overlay {
   position: fixed;
@@ -1099,7 +1099,7 @@ html:has(.store-body) body {
 }
 
 .store-mobile-nav-foot {
-  padding: 12px 14px;
+  padding: 12px 14px max(12px, env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border-default);
   background: var(--surface-primary);
   flex: 0 0 auto;
@@ -5840,6 +5840,45 @@ span.store-variant-label { display: block; }
   }
 }
 
+
+/* Ajustes de suavidade: o GSAP controla deslocamento e opacidade sem transições concorrentes. */
+@media (max-width: 960px) {
+  .store-mobile-nav-overlay,
+  .store-mobile-nav-drawer,
+  .store-mobile-nav-brand,
+  .store-mobile-nav-close,
+  .store-mobile-nav-section-label,
+  .store-mobile-nav-foot,
+  .store-mobile-nav-link,
+  .store-drawer-logo {
+    transition-property: background-color, border-color, color !important;
+  }
+
+  .store-mobile-nav-overlay,
+  .store-mobile-nav-drawer,
+  .store-mobile-nav-brand,
+  .store-mobile-nav-close,
+  .store-mobile-nav-section-label,
+  .store-mobile-nav-foot,
+  .store-mobile-nav-link,
+  .store-drawer-logo {
+    will-change: transform, opacity;
+  }
+
+  .store-mobile-nav-drawer {
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .store-mobile-nav-links {
+    min-height: 0;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
 
 /* Motion orchestration: GSAP owns the full mobile drawer timeline.
    Disable competing CSS transitions so panel, brand and navigation move as one system. */
