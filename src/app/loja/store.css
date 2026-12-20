@@ -368,7 +368,20 @@ html:has(.store-body) body {
 }
 
 .store-header.is-menu-open {
-  z-index: 1001;
+  z-index: 45;
+}
+
+.store-header-container,
+.store-mobile-search-bar {
+  transition: opacity 160ms ease, visibility 0s linear 160ms;
+}
+
+.store-header.is-menu-open .store-header-container,
+.store-header.is-menu-open .store-mobile-search-bar {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 140ms ease, visibility 0s;
 }
 
 .store-header-container {
@@ -757,21 +770,24 @@ html:has(.store-body) body {
   color: var(--text-primary);
 }
 
-/* Botão Hambúrguer Animado SMK (Squircle + Morph Bézier para monograma SMK) */
+/* Hambúrguer SMK: ícone dourado sem moldura, fundo ou relevo. */
 .smk-menu-btn {
-  --btn-size: 46px;
-  --btn-bg: #f5efe4;
-  --btn-border: #d5ccb9;
-  --btn-border-open: #c9ae77;
+  --btn-size: 44px;
 
   position: relative;
-  z-index: 1002;
+  z-index: 1;
   width: var(--btn-size);
   height: var(--btn-size);
-  padding: 5px;
-  border-radius: 30%;
-  border: 1.5px solid var(--btn-border);
-  background-color: var(--btn-bg);
+  min-width: var(--btn-size);
+  min-height: var(--btn-size);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
 
   display: inline-flex;
   align-items: center;
@@ -780,29 +796,25 @@ html:has(.store-body) body {
   flex-shrink: 0;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-
-  transition:
-    transform 180ms ease,
-    border-color 450ms ease,
-    box-shadow 450ms ease;
+  transition: transform 180ms ease;
 }
 
-.smk-menu-btn:hover {
-  border-color: var(--btn-border-open);
+.smk-menu-btn:hover,
+.smk-menu-btn:active,
+.smk-menu-btn.is-open {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .smk-menu-btn:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 
 .smk-menu-btn:focus-visible {
   outline: 2px solid #bd9b58;
   outline-offset: 3px;
-}
-
-.smk-menu-btn.is-open {
-  border-color: var(--btn-border-open);
-  box-shadow: 0 4px 16px rgba(189, 155, 88, 0.22);
+  border-radius: 4px;
 }
 
 .smk-menu-icon {
@@ -870,7 +882,11 @@ html:has(.store-body) body {
 .store-mobile-nav-overlay {
   position: fixed;
   inset: 0;
-  z-index: 999;
+  z-index: 1100;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: rgba(26, 24, 21, 0.38);
   display: flex;
   justify-content: flex-start;
@@ -890,10 +906,16 @@ html:has(.store-body) body {
 
 .store-mobile-nav-drawer {
   position: relative;
-  z-index: 1000;
-  width: min(340px, 86vw);
+  z-index: 1;
+  box-sizing: border-box;
+  width: min(340px, 100%);
+  height: 100vh;
   height: 100dvh;
+  max-height: 100vh;
   max-height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: #F5EFE4;
   color: var(--text-primary);
   border-right: 1px solid #D5CCB9;
@@ -901,6 +923,7 @@ html:has(.store-body) body {
   display: flex;
   flex-direction: column;
   padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   transform: translate3d(-100%, 0, 0);
   visibility: hidden;
   transition:
@@ -949,21 +972,30 @@ html:has(.store-body) body {
 .store-mobile-nav-close {
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
-  background: var(--surface-secondary);
+  min-width: 44px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: var(--text-primary);
   display: inline-grid;
   place-items: center;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.store-mobile-nav-close:focus-visible {
+  outline: 2px solid var(--gold-dark);
+  outline-offset: 2px;
 }
 
 .store-mobile-nav-links {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px 14px 20px;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px max(20px, env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1028,10 +1060,10 @@ html:has(.store-body) body {
 }
 
 .store-mobile-nav-foot {
-  padding: 12px 14px;
+  padding: 12px 14px max(12px, env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border-default);
   background: var(--surface-primary);
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 
 /* ==========================================================================
