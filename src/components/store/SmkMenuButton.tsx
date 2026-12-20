@@ -38,7 +38,7 @@ const PATHS: Record<"top" | "middle" | "bottom", MorphPathPair> = {
 
 const COLOR_CLOSED: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
 const COLOR_OPEN: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
-const DURATION_MS = 520;
+const DURATION_MS = 380;
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
