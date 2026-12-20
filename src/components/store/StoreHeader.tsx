@@ -107,6 +107,8 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     const footer = drawer.querySelector(".store-mobile-nav-foot");
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    if (!brand || !menuIcon) return;
+
     if (!mobileMenuTimelineRef.current) {
       gsap.set(overlay, { autoAlpha: 0 });
       gsap.set(drawer, { xPercent: -100, autoAlpha: 0, force3D: true });
