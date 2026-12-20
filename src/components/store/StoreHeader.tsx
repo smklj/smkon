@@ -144,14 +144,20 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     }
 
     if (mobileMenuOpen) {
-      timeline.play();
+      // Um único deslocamento temporal para o painel inteiro. A mesma
+      // duração/curva é usada pelo morph do botão para evitar sensação mecânica.
+      mobileMenuControlTweenRef.current = timeline.tweenTo(1, {
+        duration: 0.62,
+        ease: "power3.out",
+        onComplete: () => {
+          mobileMenuControlTweenRef.current = null;
+        },
+      });
     } else {
-      // No reverse() puro, o GSAP espera os staggered links/footer saírem
-      // antes de mover o painel. tweenTo recolhe painel, conteúdo e overlay
-      // juntos, mantendo o ícone livre para morphar no mesmo instante.
+      // Fecha em um movimento contínuo, sem aguardar o stagger dos links.
       mobileMenuControlTweenRef.current = timeline.tweenTo(0, {
-        duration: 0.42,
-        ease: "power2.inOut",
+        duration: 0.62,
+        ease: "power3.inOut",
         onComplete: () => {
           mobileMenuControlTweenRef.current = null;
         },
