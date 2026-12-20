@@ -38,7 +38,11 @@ const PATHS: Record<"top" | "middle" | "bottom", MorphPathPair> = {
 
 const COLOR_CLOSED: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
 const COLOR_OPEN: RgbColor = [189, 155, 88]; // #BD9B58 (dourado SMK)
-const DURATION_MS = 380;
+const DURATION_MS = 620;
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -101,7 +105,8 @@ export const SmkMenuButton = forwardRef<HTMLButtonElement, SmkMenuButtonProps>(
       const animate = (now: number) => {
         const elapsed = now - startTime;
         const rawT = Math.min(elapsed / duration, 1);
-        const current = startValue + (target - startValue) * easeInOutCubic(rawT);
+        const eased = target > startValue ? easeOutCubic(rawT) : easeInOutCubic(rawT);
+        const current = startValue + (target - startValue) * eased;
 
         progressRef.current = current;
         setProgress(current);
