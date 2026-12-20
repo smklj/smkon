@@ -5839,3 +5839,19 @@ span.store-variant-label { display: block; }
     transform: none;
   }
 }
+
+
+/* Motion orchestration: GSAP owns the full mobile drawer timeline.
+   Disable competing CSS transitions so panel, brand and navigation move as one system. */
+@media (max-width: 960px) {
+  .store-mobile-nav-overlay,
+  .store-mobile-nav-drawer,
+  .store-mobile-nav-brand,
+  .store-mobile-nav-close,
+  .store-mobile-nav-section-label,
+  .store-mobile-nav-link,
+  .store-mobile-nav-foot,
+  .store-drawer-logo {
+    transition: none !important;
+  }
+}
