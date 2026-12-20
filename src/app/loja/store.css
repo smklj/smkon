@@ -373,7 +373,7 @@ html:has(.store-body) body {
 
 .store-header-container,
 .store-mobile-search-bar {
-  transition: opacity 160ms ease, visibility 0s linear 160ms;
+  transition: opacity 160ms ease;
 }
 
 .store-header.is-menu-open .store-header-container,
@@ -923,7 +923,6 @@ html:has(.store-body) body {
   display: flex;
   flex-direction: column;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
   transform: translate3d(-100%, 0, 0);
   visibility: hidden;
   transition:
@@ -1060,7 +1059,7 @@ html:has(.store-body) body {
 }
 
 .store-mobile-nav-foot {
-  padding: 12px 14px max(12px, env(safe-area-inset-bottom, 0px));
+  padding: 12px 14px;
   border-top: 1px solid var(--border-default);
   background: var(--surface-primary);
   flex: 0 0 auto;
