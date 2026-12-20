@@ -615,7 +615,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                     className="store-mobile-menu-transition-copy"
                   />
                   <Logo
-                    variant="horizontal-matte"
+                    variant="wordmark-matte"
                     className="store-drawer-logo"
                     title="SMKON"
                   />
