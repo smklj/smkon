@@ -125,7 +125,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
         .to(brand, { autoAlpha: 1, y: 0, duration: 0.34, ease: "power2.out" }, 0.1)
         .to(closeButton, { autoAlpha: 1, y: 0, duration: 0.24, ease: "power2.out" }, 0.16)
         .to(labels, { autoAlpha: 1, y: 0, duration: 0.2, stagger: 0.025, ease: "power2.out" }, 0.2)
-        .to(links, { autoAlpha: 1, x: 0, y: 0, duration: 0.24, stagger: 0.012, ease: "power2.out" }, 0.26)
+        .to(links, { autoAlpha: 1, x: 0, y: 0, duration: 0.24, stagger: 0.008, ease: "power2.out" }, 0.26)
         .to(footer, { autoAlpha: 1, y: 0, duration: 0.2, ease: "power2.out" }, 0.4);
       mobileMenuTimelineRef.current = timeline;
     }
