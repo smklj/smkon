@@ -1,7 +1,7 @@
 "use client";
 
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
@@ -12,6 +12,7 @@ import { Logo } from "@/components/brand/Logo";
 import { formatBRL } from "@/lib/commerce/pricing";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
 import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
+import { SmkMenuButton } from "./SmkMenuButton";
 import {
   IconArrowUpRight,
   IconBag,
@@ -21,7 +22,6 @@ import {
   IconCpu,
   IconHeart,
   IconHistory,
-  IconMenu,
   IconMessage,
   IconPackage,
   IconSearch,
@@ -29,6 +29,10 @@ import {
   IconTruck,
   IconZap,
 } from "./StoreIcons";
+
+const noopSubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 const RECENT_SEARCHES_KEY = "smkon_recent_searches_v1";
 
@@ -426,22 +430,20 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     { key: "rastrear", label: "Rastrear pedido", href: "/loja/rastrear", icon: <IconTruck size={18} /> },
   ];
 
+  const isClient = useSyncExternalStore(noopSubscribe, getClientSnapshot, getServerSnapshot);
+
   return (
-    <header ref={headerRef} className="store-header">
+    <header ref={headerRef} className={`store-header${mobileMenuOpen ? " is-menu-open" : ""}`}>
       <div className="store-header-container">
-        {/* Esquerda: Hambúrguer (mobile) + Logo (Wordmark exclusivo no desktop; horizontal no mobile) */}
+        {/* Esquerda: Hambúrguer animado SMK (mobile) + Logo */}
         <div className="store-header-left">
-          <button
+          <SmkMenuButton
             ref={menuBtnRef}
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
+            isOpen={mobileMenuOpen}
+            onToggle={(nextOpen) => setMobileMenuOpen(nextOpen)}
+            controlsId="store-mobile-nav-drawer"
             className="store-mobile-menu-btn"
-            aria-label="Abrir menu de navegação"
-            aria-expanded={mobileMenuOpen}
-            aria-controls="store-mobile-nav-drawer"
-          >
-            <IconMenu size={20} />
-          </button>
+          />
 
           <Link href="/" className="store-logo" aria-label={settings.store_name}>
             {isDefaultLogo || !settings.logo_url ? (
@@ -584,23 +586,24 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
         {searchFocused && renderDropdown(mobileListboxId)}
       </div>
 
-      {/* Drawer Mobile de Navegação */}
-      {mobileMenuOpen &&
-        typeof document !== "undefined" &&
+      {/* Drawer Mobile de Navegação sincronizado (520ms) */}
+      {isClient &&
         createPortal(
           <div
-            className="store-mobile-nav-overlay"
+            className={`store-mobile-nav-overlay${mobileMenuOpen ? " is-open" : ""}`}
             data-store-portal="true"
             role="presentation"
+            aria-hidden={!mobileMenuOpen}
             onClick={closeMobileMenu}
           >
             <nav
               id="store-mobile-nav-drawer"
               ref={drawerRef}
-              className="store-mobile-nav-drawer"
+              className={`store-mobile-nav-drawer${mobileMenuOpen ? " is-open" : ""}`}
               role="dialog"
-              aria-modal="true"
+              aria-modal={mobileMenuOpen ? "true" : undefined}
               aria-label="Menu da loja"
+              aria-hidden={!mobileMenuOpen}
               tabIndex={-1}
               onClick={(e) => e.stopPropagation()}
             >
@@ -616,6 +619,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                   onClick={closeMobileMenu}
                   className="store-mobile-nav-close"
                   aria-label="Fechar menu"
+                  tabIndex={mobileMenuOpen ? 0 : -1}
                 >
                   <IconClose size={20} />
                 </button>
@@ -630,8 +634,9 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                       key={item.key}
                       href={item.href}
                       onClick={closeMobileMenu}
-                      className={`store-mobile-nav-link ${isActive ? "active" : ""}`}
+                      className={`store-mobile-nav-link store-mobile-nav-stagger ${isActive ? "active" : ""}`}
                       aria-current={isActive ? "page" : undefined}
+                      tabIndex={mobileMenuOpen ? 0 : -1}
                     >
                       <span className="store-mobile-nav-link-left">
                         <span className="store-mobile-nav-link-icon" aria-hidden="true">{item.icon}</span>
@@ -651,6 +656,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                         href={`/loja/produtos?categoria=${encodeURIComponent(cat.slug)}`}
                         onClick={closeMobileMenu}
                         className="store-mobile-nav-link is-sub"
+                        tabIndex={mobileMenuOpen ? 0 : -1}
                       >
                         <span>{cat.name}</span>
                         <IconChevronRight size={15} />
@@ -663,6 +669,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                 <button
                   type="button"
                   className="store-mobile-nav-link"
+                  tabIndex={mobileMenuOpen ? 0 : -1}
                   onClick={() => {
                     closeMobileMenu();
                     openWishlist();
@@ -681,6 +688,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                   href="/loja/suporte"
                   onClick={closeMobileMenu}
                   className={`store-mobile-nav-link ${activeKey === "suporte" ? "active" : ""}`}
+                  tabIndex={mobileMenuOpen ? 0 : -1}
                 >
                   <span className="store-mobile-nav-link-left">
                     <span className="store-mobile-nav-link-icon" aria-hidden="true">
@@ -697,6 +705,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                   href="/loja/carrinho"
                   onClick={closeMobileMenu}
                   className="store-btn store-btn-primary store-btn-block"
+                  tabIndex={mobileMenuOpen ? 0 : -1}
                 >
                   <IconBag size={16} />
                   <span>Ir para Sacola ({itemCount})</span>

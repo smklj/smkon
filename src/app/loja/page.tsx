@@ -5,7 +5,7 @@ import { HeroBanner } from "@/components/store/HeroBanner";
 import { ProductCard } from "@/components/store/ProductCard";
 import { SmartDiscoveryShelf } from "@/components/store/SmartDiscoveryShelf";
 import { CatalogStatusNotice } from "@/components/store/CatalogStatusNotice";
-import { IconArrowUpRight } from "@/components/store/StoreIcons";
+import { IconArrowUpRight, IconPackage, IconShield, IconTruck } from "@/components/store/StoreIcons";
 import { formatBRL } from "@/lib/commerce/pricing";
 import { JsonLd } from "@/components/store/JsonLd";
 import { organizationJsonLd, storeHomeTitle, storeSiteUrl, websiteJsonLd } from "@/lib/store/seo";
@@ -64,12 +64,38 @@ export default async function LojaHomePage() {
 
       {/* 2. Fatos da loja: só o que existe e pode ser conferido (L2, P1-9/P2-4). */}
       <ul className="home-facts" aria-label="Como a loja funciona">
-        {freeShipping && <li>Frete grátis acima de {freeShipping}</li>}
-        <li>
-          <Link href="/loja/trocas">Devolução em até 7 dias após o recebimento</Link>
+        {freeShipping && (
+          <li className="home-fact-item">
+            <span className="home-fact-icon" aria-hidden="true">
+              <IconTruck size={18} />
+            </span>
+            <span className="home-fact-text">
+              <strong>Frete grátis acima de {freeShipping}</strong>
+              <span>Envio rastreado para todo o Brasil</span>
+            </span>
+          </li>
+        )}
+        <li className="home-fact-item">
+          <Link href="/loja/trocas" className="home-fact-link">
+            <span className="home-fact-icon" aria-hidden="true">
+              <IconShield size={18} />
+            </span>
+            <span className="home-fact-text">
+              <strong>Devolução em até 7 dias após o recebimento</strong>
+              <span>Consulte nossa política de trocas</span>
+            </span>
+          </Link>
         </li>
-        <li>
-          <Link href="/loja/rastrear">Acompanhe o pedido pelo código</Link>
+        <li className="home-fact-item">
+          <Link href="/loja/rastrear" className="home-fact-link">
+            <span className="home-fact-icon" aria-hidden="true">
+              <IconPackage size={18} />
+            </span>
+            <span className="home-fact-text">
+              <strong>Acompanhe o pedido pelo código</strong>
+              <span>Status atualizado em tempo real</span>
+            </span>
+          </Link>
         </li>
       </ul>
 

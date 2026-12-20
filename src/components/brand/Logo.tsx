@@ -22,7 +22,6 @@ type LogoProps = {
 };
 
 const MATTE_GOLD = "#B8964A";
-const INK_PRIMARY = "#141414";
 
 function Symbol({ fill = "currentColor", stroke = "currentColor" }: { fill?: string; stroke?: string }) {
   return (
@@ -160,7 +159,7 @@ export function Logo({
         <g
           transform="translate(315 76) scale(1.22)"
           fill="none"
-          stroke={INK_PRIMARY}
+          stroke={MATTE_GOLD}
           strokeWidth="10.5"
           strokeLinejoin="miter"
           strokeMiterlimit="10"
