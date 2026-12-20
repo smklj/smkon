@@ -6,7 +6,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
-import { IconArrowUpRight, IconClose } from "./StoreIcons";
+import { IconArrowUpRight, IconClose, IconRefresh } from "./StoreIcons";
 import { useOverlayDialog, useVisualViewportOffset } from "./useOverlayManager";
 
 type BotMessage = {
@@ -125,6 +125,17 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
     return `${prefix}-${msgCounterRef.current}`;
   };
 
+  const resetChat = () => {
+    lastFailedTextRef.current = null;
+    setMessages([INITIAL_MESSAGE]);
+    setInput("");
+    try {
+      window.sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignora
+    }
+  };
+
   const sendMessage = async (textToSend: string) => {
     const isRetry = textToSend === RETRY_SUGGESTION && Boolean(lastFailedTextRef.current);
     const trimmed = (isRetry ? lastFailedTextRef.current || "" : textToSend).trim();
@@ -204,14 +215,17 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
           >
             <header className="store-support-head">
               <div className="store-support-head-info">
-                <Image
-                  src="/brand/mascote-suporte.webp"
-                  alt="Mascote de atendimento Suporte SMKON"
-                  width={38}
-                  height={38}
-                  className="store-support-bot-mascot"
-                />
-                <div>
+                <span className="store-support-avatar-ring">
+                  <Image
+                    src="/brand/mascote-suporte.webp"
+                    alt="Mascote de atendimento Suporte SMKON"
+                    width={42}
+                    height={42}
+                    className="store-support-bot-mascot"
+                  />
+                  <span className="store-support-online-dot" aria-hidden="true" />
+                </span>
+                <div className="store-support-head-text">
                   <div className="store-support-head-title">Suporte SMKON</div>
                   <div className="store-support-head-sub">
                     Assistente virtual · Tickets 24h
@@ -219,15 +233,28 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                aria-label="Fechar suporte"
-                className="store-support-close"
-                data-autofocus
-              >
-                <IconClose size={18} />
-              </button>
+              <div className="store-support-head-actions">
+                {messages.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={resetChat}
+                    aria-label="Reiniciar conversa"
+                    title="Reiniciar conversa"
+                    className="store-support-icon-btn"
+                  >
+                    <IconRefresh size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  aria-label="Fechar suporte"
+                  className="store-support-close"
+                  data-autofocus
+                >
+                  <IconClose size={18} />
+                </button>
+              </div>
             </header>
 
             <div className="store-support-messages" aria-live="polite">
@@ -236,8 +263,23 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
                   key={msg.id}
                   className={`store-support-msg ${msg.role === "user" ? "is-user" : "is-bot"}`}
                 >
-                  <div className="store-support-bubble" role={msg.isError ? "alert" : undefined}>
-                    {msg.text}
+                  <div className="store-support-msg-row">
+                    {msg.role === "bot" && (
+                      <Image
+                        src="/brand/mascote-suporte.webp"
+                        alt=""
+                        width={26}
+                        height={26}
+                        className="store-support-msg-avatar"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div
+                      className={`store-support-bubble${msg.isError ? " is-error" : ""}`}
+                      role={msg.isError ? "alert" : undefined}
+                    >
+                      {msg.text}
+                    </div>
                   </div>
 
                   {msg.links && msg.links.length > 0 && (
@@ -265,7 +307,8 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
                           onClick={() => void sendMessage(sug)}
                           className="store-support-sug-chip"
                         >
-                          {sug}
+                          <span>{sug}</span>
+                          <span className="store-support-sug-arrow" aria-hidden="true">→</span>
                         </button>
                       ))}
                     </div>
@@ -275,39 +318,69 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
 
               {loading && (
                 <div className="store-support-msg is-bot">
-                  <div className="store-support-bubble">Digitando…</div>
+                  <div className="store-support-msg-row">
+                    <Image
+                      src="/brand/mascote-suporte.webp"
+                      alt=""
+                      width={26}
+                      height={26}
+                      className="store-support-msg-avatar"
+                      aria-hidden="true"
+                    />
+                    <div className="store-support-bubble store-support-typing" aria-label="Digitando">
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                  </div>
                 </div>
               )}
               <div ref={endRef} />
             </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void sendMessage(input);
-              }}
-              className="store-support-form"
-            >
-              <label htmlFor="smkon-support-input" className="sr-only">
-                Mensagem para o Suporte SMKON
-              </label>
-              <input
-                id="smkon-support-input"
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Pergunte sobre produtos, frete ou pedido…"
-                className="store-support-input"
-                autoComplete="off"
-              />
-              <button
-                type="submit"
-                disabled={loading || !input.trim()}
-                className="store-btn store-btn-primary store-support-send"
+            <div className="store-support-foot">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendMessage(input);
+                }}
+                className="store-support-form"
               >
-                Enviar
-              </button>
-            </form>
+                <div className="store-support-composer">
+                  <label htmlFor="smkon-support-input" className="sr-only">
+                    Mensagem para o Suporte SMKON
+                  </label>
+                  <input
+                    id="smkon-support-input"
+                    type="text"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder="Escreva sua dúvida ou nº do pedido…"
+                    className="store-support-input"
+                    autoComplete="off"
+                  />
+                  <button
+                    type="submit"
+                    disabled={loading || !input.trim()}
+                    className="store-btn store-btn-primary store-support-send"
+                  >
+                    Enviar
+                  </button>
+                </div>
+              </form>
+
+              <div className="store-support-ticket-bar">
+                <span>Precisa de atendimento humano?</span>
+                <Link
+                  href="/loja/suporte"
+                  onClick={() => setIsOpen(false)}
+                  className="store-support-ticket-link"
+                >
+                  Abrir ticket
+                  <IconArrowUpRight size={12} />
+                </Link>
+              </div>
+            </div>
           </div>
         </>
       )}
