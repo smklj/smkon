@@ -42,6 +42,16 @@ function releaseScrollLock(id: string) {
   }
 }
 
+function forceReleaseAllScrollLocks() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (overlayStack.length > 0) {
+    overlayStack.length = 0;
+    document.body.style.overflow = prevBodyOverflow;
+    document.body.style.paddingRight = prevBodyPaddingRight;
+  }
+  delete document.documentElement.dataset.overlayOpen;
+}
+
 function isTopOverlay(id: string): boolean {
   return overlayStack.length > 0 && overlayStack[overlayStack.length - 1] === id;
 }
@@ -93,6 +103,12 @@ export function useOverlayDialog({
       }
     }, 0);
 
+    const handleHistoryNavigation = () => onCloseRef.current();
+    const handlePageShow = () => {
+      forceReleaseAllScrollLocks();
+      onCloseRef.current();
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (lockScroll && !isTopOverlay(id)) return;
       if (e.key === "Escape") {
@@ -119,9 +135,15 @@ export function useOverlayDialog({
     };
 
     document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("popstate", handleHistoryNavigation);
+    window.addEventListener("hashchange", handleHistoryNavigation);
+    window.addEventListener("pageshow", handlePageShow);
     return () => {
       window.clearTimeout(focusTimer);
       document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("popstate", handleHistoryNavigation);
+      window.removeEventListener("hashchange", handleHistoryNavigation);
+      window.removeEventListener("pageshow", handlePageShow);
       if (lockScroll) releaseScrollLock(id);
       const target = returnTarget ?? lastFocusedRef.current;
       if (target && document.contains(target)) {

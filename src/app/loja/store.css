@@ -5904,3 +5904,117 @@ span.store-variant-label { display: block; }
     will-change: transform, opacity;
   }
 }
+
+
+/* ==========================================================================
+   MOBILE DRAWER — ciclo de vida e movimento CSS determinísticos (Safari iOS)
+   O painel anima exclusivamente transform; o conteúdo interno permanece opaco.
+   ========================================================================== */
+@media (max-width: 960px) {
+  .store-mobile-nav-overlay {
+    z-index: 1200;
+    background: rgba(26, 24, 21, 0.38);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 260ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s linear 260ms;
+    -webkit-backface-visibility: hidden;
+  }
+
+  .store-mobile-nav-overlay.is-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0s;
+  }
+
+  .store-mobile-nav-drawer,
+  .store-mobile-nav-drawer.is-open {
+    position: relative;
+    width: min(86vw, 380px);
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    isolation: isolate;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    background: #F5EFE4;
+    opacity: 1 !important;
+    transform: translate3d(-100%, 0, 0);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s linear 260ms;
+    will-change: transform;
+  }
+
+  .store-mobile-nav-drawer.is-open {
+    transform: translate3d(0, 0, 0);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0s;
+  }
+
+  .store-mobile-nav-links {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Nenhum filho desaparece durante o fechamento do painel. */
+  .store-mobile-nav-brand,
+  .store-mobile-nav-close,
+  .store-mobile-nav-links,
+  .store-mobile-nav-section-label,
+  .store-mobile-nav-stagger,
+  .store-mobile-nav-foot,
+  .store-mobile-nav-link {
+    opacity: 1 !important;
+    transition-property: background-color, border-color, color, transform !important;
+    transition-delay: 0ms !important;
+  }
+
+  .store-mobile-nav-brand,
+  .store-mobile-nav-links,
+  .store-mobile-nav-section-label,
+  .store-mobile-nav-stagger,
+  .store-mobile-nav-foot {
+    transform: none !important;
+  }
+
+  .store-mobile-nav-close {
+    transform: rotate(0deg);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+
+  .store-mobile-nav-drawer.is-open .store-mobile-nav-close {
+    transform: rotate(90deg);
+  }
+
+  .store-mobile-nav-close:active,
+  .smk-menu-btn:active {
+    transform: scale(0.92);
+  }
+
+  .smk-menu-btn {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-mobile-nav-overlay,
+  .store-mobile-nav-drawer,
+  .store-mobile-nav-drawer.is-open,
+  .store-mobile-nav-close,
+  .smk-menu-btn,
+  .smk-menu-icon-line {
+    transition: none !important;
+  }
+}
