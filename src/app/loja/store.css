@@ -5849,9 +5849,18 @@ span.store-variant-label { display: block; }
   .store-mobile-nav-brand,
   .store-mobile-nav-close,
   .store-mobile-nav-section-label,
-  .store-mobile-nav-link,
+  .store-mobile-nav-link {
+    transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease !important;
+  }
+
+  .store-mobile-nav-overlay,
+  .store-mobile-nav-drawer,
+  .store-mobile-nav-brand,
+  .store-mobile-nav-close,
+  .store-mobile-nav-section-label,
   .store-mobile-nav-foot,
   .store-drawer-logo {
     transition: none !important;
+    will-change: transform, opacity;
   }
 }
