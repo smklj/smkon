@@ -12,7 +12,7 @@ import { Logo } from "@/components/brand/Logo";
 import { formatBRL } from "@/lib/commerce/pricing";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
 import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
-import { SmkMenuButton } from "./SmkMenuButton";
+import { SmkDrawerBrand, SmkMenuButton } from "./SmkMenuButton";
 import {
   IconArrowUpRight,
   IconBag,
@@ -608,11 +608,28 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="store-mobile-nav-head" data-sheet-drag-handle="true">
-                <Logo
-                  variant="horizontal-matte"
-                  className="store-drawer-logo"
-                  title="SMKON"
-                />
+                <Link
+                  href="/"
+                  onClick={closeMobileMenu}
+                  className="store-mobile-nav-brand"
+                  aria-label={settings.store_name}
+                  tabIndex={mobileMenuOpen ? 0 : -1}
+                >
+                  {isDefaultLogo || !settings.logo_url ? (
+                    <SmkDrawerBrand
+                      isOpen={mobileMenuOpen}
+                      className="store-drawer-logo"
+                    />
+                  ) : (
+                    <Image
+                      src={settings.logo_url}
+                      alt={settings.store_name}
+                      width={132}
+                      height={28}
+                      className="store-header-custom-logo"
+                    />
+                  )}
+                </Link>
                 <button
                   type="button"
                   data-autofocus
