@@ -70,13 +70,13 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
               ))
             ) : (
               <>
-                <li><Link href="/loja/produtos?tipo=fisico">Hardware & Periféricos</Link></li>
-                <li><Link href="/loja/produtos?tipo=digital">Infoprodutos & Sistemas</Link></li>
-                <li><Link href="/loja/produtos?tipo=shopee">Achados da Shopee</Link></li>
-                <li><Link href="/loja/orcamentos">Sites, APIs & Orçamentos</Link></li>
+                <li><Link href="/loja/produtos?tipo=fisico">Produtos Físicos</Link></li>
+                <li><Link href="/loja/produtos?tipo=digital">Infoprodutos</Link></li>
+                <li><Link href="/loja/produtos?tipo=afiliado">Achados da Shopee</Link></li>
               </>
             )}
-            <li><Link href="/loja/produtos">Catálogo Completo</Link></li>
+            <li><Link href="/loja/produtos">Catálogos</Link></li>
+            <li><Link href="/loja/orcamentos">Sites & APIs</Link></li>
           </ul>
         </div>
 
