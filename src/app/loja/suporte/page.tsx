@@ -292,7 +292,7 @@ export default function LojaSuportePage() {
             className="store-ticket-mascot"
           />
           <div>
-            <span className="store-hero-badge">
+            <span className="store-section-kicker">
               Central de Suporte SMKON
             </span>
 
@@ -472,7 +472,7 @@ export default function LojaSuportePage() {
                     </div>
                     <h2 style={{ fontSize: "18px", fontWeight: 700, margin: "4px 0" }}>{ticketView.ticket.subject}</h2>
                   </div>
-                  <span className="store-hero-badge">
+                  <span className="store-ticket-status-pill">
                     {TICKET_STATUS_LABEL[ticketView.ticket.status]}
                   </span>
                 </div>

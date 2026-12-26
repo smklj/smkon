@@ -435,7 +435,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   return (
     <header ref={headerRef} className={`store-header${mobileMenuOpen ? " is-menu-open" : ""}`}>
       <div className="store-header-container">
-        {/* Esquerda: Hambúrguer animado SMK (mobile) + Logo */}
+        {/* Esquerda: Hambúrguer animado SMK (mobile) + Wordmark limpo (desktop) / Horizontal (mobile) */}
         <div className="store-header-left">
           <SmkMenuButton
             ref={menuBtnRef}
@@ -471,11 +471,11 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
           </Link>
         </div>
 
-        {/* Centro Desktop: Busca ampla permanente */}
-        <div className="store-search-desktop-wrap">
+        {/* Centro Desktop: Busca minimalista em pílula */}
+        <div className={`store-search-desktop-wrap${searchFocused ? " is-focused" : ""}`}>
           <form onSubmit={handleSearch} className="store-search-bar" role="search">
             <span className="store-search-bar-icon" aria-hidden="true">
-              <IconSearch size={18} />
+              <IconSearch size={16} />
             </span>
             <input
               ref={desktopInputRef}
@@ -505,25 +505,15 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                 className="store-search-bar-clear"
                 aria-label="Limpar busca"
               >
-                <IconClose size={16} />
+                <IconClose size={15} />
               </button>
             )}
           </form>
           {searchFocused && renderDropdown(listboxId)}
         </div>
 
-        {/* Direita: Rastrear (desktop), Favoritos, Sacola */}
+        {/* Direita: Favoritos e Sacola (navegação principal na barra vertical) */}
         <div className="store-header-tools">
-          <Link
-            href="/loja/rastrear"
-            className="store-tool-btn store-hide-mobile"
-            title="Rastrear pedido"
-            aria-label="Rastrear pedido"
-          >
-            <IconTruck size={19} />
-            <span className="store-tool-label">Rastrear</span>
-          </Link>
-
           <button
             type="button"
             onClick={openWishlist}
@@ -531,7 +521,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
             title="Favoritos e vistos recentemente"
             aria-label="Abrir favoritos e histórico recente"
           >
-            <IconHeart size={19} filled={favorites.length > 0} />
+            <IconHeart size={18} filled={favorites.length > 0} />
             {favorites.length > 0 && <span className="store-tool-count">{favorites.length}</span>}
           </button>
 
@@ -542,7 +532,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
             aria-label={`Abrir sacola de compras${itemCount > 0 ? `, ${itemCount} itens` : ""}`}
             title="Abrir carrinho"
           >
-            <IconBag size={19} />
+            <IconBag size={18} />
             {itemCount > 0 && <span className="store-tool-bag-count">{itemCount}</span>}
           </button>
         </div>

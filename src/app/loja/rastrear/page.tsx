@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { IconArrowUpRight } from "@/components/store/StoreIcons";
 
 export default function RastrearPedidoPage() {
   const router = useRouter();
@@ -56,69 +57,48 @@ export default function RastrearPedidoPage() {
   };
 
   return (
-    <div style={{ maxWidth: "620px", margin: "40px auto", padding: "0 8px" }}>
-      <div
-        style={{
-          background: "var(--store-surface)",
-          border: "1px solid var(--store-border-strong)",
-          borderRadius: "20px",
-          padding: "36px 28px",
-          boxShadow: "0 16px 40px rgba(9, 9, 11, 0.08)",
-        }}
-      >
-        <span className="store-hero-badge" style={{ marginBottom: "14px", display: "inline-block" }}>
-          Central de Rastreamento & Downloads
-        </span>
+    <div className="store-track-shell">
+      <div className="store-track-card">
+        <span className="store-section-kicker">Rastreamento & Downloads</span>
 
-        <h1 style={{ fontSize: "28px", fontWeight: 800, color: "var(--store-text)", marginBottom: "10px" }}>
-          Rastrear Pedido ou Acessar Infoproduto
-        </h1>
-        <p style={{ fontSize: "14px", color: "var(--store-muted)", lineHeight: "1.6", marginBottom: "24px" }}>
-          Digite o código do seu pedido (ex: <code style={{ color: "var(--store-accent)" }}>SMK-261125-1234</code>) para acompanhar o envio via transportadora, consultar o status do PIX ou baixar seus produtos digitais.
+        <h1 className="store-track-title">Acompanhe seu pedido</h1>
+        <p className="store-track-sub">
+          Informe o código do pedido (ex: <code>SMK-261125-1234</code>) para acompanhar o envio, consultar o status do PIX ou acessar seus produtos digitais.
         </p>
 
-        <form onSubmit={handleTrack} style={{ display: "grid", gap: "16px" }}>
-          <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--store-text)", marginBottom: "6px" }}>
+        <form onSubmit={handleTrack} className="store-track-form">
+          <div className="store-track-field">
+            <label htmlFor="track-code" className="store-flow-label">
               Código do Pedido *
             </label>
             <input
+              id="track-code"
               type="text"
               value={orderCode}
               onChange={(e) => setOrderCode(e.target.value.toUpperCase())}
               placeholder="SMK-261125-1234"
               required
-              className="store-search-input"
-              style={{ borderRadius: "10px", height: "44px", padding: "0 14px" }}
+              className="store-flow-input"
             />
           </div>
 
-          <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--store-text)", marginBottom: "6px" }}>
+          <div className="store-track-field">
+            <label htmlFor="track-email" className="store-flow-label">
               E-mail da Compra *
             </label>
             <input
+              id="track-email"
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="seu@email.com"
-              className="store-search-input"
-              style={{ borderRadius: "10px", height: "44px", padding: "0 14px" }}
+              className="store-flow-input"
             />
           </div>
 
           {error && (
-            <div
-              style={{
-                padding: "10px 14px",
-                borderRadius: "8px",
-                background: "rgba(239, 68, 68, 0.08)",
-                border: "1px solid rgba(239, 68, 68, 0.28)",
-                color: "#b91c1c",
-                fontSize: "13px",
-              }}
-            >
+            <div className="store-track-error" role="alert">
               {error}
             </div>
           )}
@@ -126,30 +106,18 @@ export default function RastrearPedidoPage() {
           <button
             type="submit"
             disabled={loading}
-            className="store-btn store-btn-primary"
-            style={{ height: "46px", fontSize: "15px", width: "100%" }}
+            className="store-btn store-btn-primary store-btn-block"
           >
-            {loading ? "Consultando pedido..." : "Consultar Pedido ↗"}
+            <span>{loading ? "Consultando pedido..." : "Consultar Pedido"}</span>
+            {!loading && <IconArrowUpRight size={15} />}
           </button>
         </form>
 
-        <div
-          style={{
-            marginTop: "24px",
-            paddingTop: "20px",
-            borderTop: "1px solid var(--store-border)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "12px",
-            fontSize: "12px",
-            color: "var(--store-muted)",
-          }}
-        >
-          <span>Não lembra o código? Fale com nosso assistente no canto inferior direito.</span>
-          <Link href="/loja/produtos" style={{ color: "var(--store-accent)", textDecoration: "none", fontWeight: 600 }}>
-            Voltar ao catálogo →
+        <div className="store-track-foot">
+          <span>Não lembra o código? Fale com nosso suporte no canto inferior direito.</span>
+          <Link href="/loja/produtos" className="store-section-link">
+            <span>Voltar ao catálogo</span>
+            <IconArrowUpRight size={13} />
           </Link>
         </div>
       </div>

@@ -8,13 +8,9 @@ import { useWishlist } from "@/lib/store/wishlist-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { ProductCard } from "./ProductCard";
 import {
-  IconBag,
-  IconCpu,
   IconHeart,
   IconHistory,
   IconSliders,
-  IconStar,
-  IconZap,
 } from "./StoreIcons";
 
 type VitrineTab = "todos" | "fisico" | "digital" | "shopee" | "ofertas" | "trilha";
@@ -34,12 +30,12 @@ function calcDiscountRatio(product: StoreProduct): number {
   return (product.compare_at_price_cents - product.price_cents) / product.compare_at_price_cents;
 }
 
-const TABS: Array<{ key: VitrineTab; label: string; icon: React.ReactNode }> = [
-  { key: "todos", label: "Tudo", icon: <IconStar size={14} /> },
-  { key: "fisico", label: "Físicos", icon: <IconBag size={14} /> },
-  { key: "digital", label: "Digitais", icon: <IconCpu size={14} /> },
-  { key: "shopee", label: "Achados Shopee", icon: <IconBag size={14} /> },
-  { key: "ofertas", label: "Com desconto", icon: <IconZap size={14} /> },
+const TABS: Array<{ key: VitrineTab; label: string }> = [
+  { key: "todos", label: "Tudo" },
+  { key: "fisico", label: "Físicos" },
+  { key: "digital", label: "Digitais" },
+  { key: "shopee", label: "Achados Shopee" },
+  { key: "ofertas", label: "Com desconto" },
 ];
 
 export function SmartDiscoveryShelf({
@@ -107,7 +103,6 @@ export function SmartDiscoveryShelf({
                 onClick={() => setActiveTab(t.key)}
                 className={activeTab === t.key ? "store-pill-tab active" : "store-pill-tab"}
               >
-                {t.icon}
                 <span>{t.label}</span>
               </button>
             ))}

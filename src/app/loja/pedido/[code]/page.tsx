@@ -132,7 +132,7 @@ export default async function OrderPage({ params }: Props) {
   const emailReady = getStoreEmailStatus().configured;
 
   return (
-    <div className="store-container" style={{ paddingTop: "2rem", paddingBottom: "4.5rem" }}>
+    <div style={{ paddingTop: "0.5rem", paddingBottom: "2.5rem" }}>
       <CheckoutStepper currentStep={isPaid ? 4 : 3} />
 
       {/* Banner de Status */}
@@ -188,7 +188,7 @@ export default async function OrderPage({ params }: Props) {
               >
                 PEDIDO {order.order_code}
               </span>
-              <h1 style={{ fontSize: "1.45rem", fontWeight: 800, color: "var(--text-primary)", margin: "0.15rem 0 0.2rem" }}>
+              <h1 style={{ fontSize: "1.4rem", fontWeight: 600, letterSpacing: "-0.02em", color: "var(--text-primary)", margin: "0.15rem 0 0.2rem" }}>
                 {isCancelled
                   ? "Pedido Cancelado ou Recusado"
                   : isPaid
@@ -461,7 +461,7 @@ export default async function OrderPage({ params }: Props) {
               }}
             >
               <strong style={{ fontSize: "1rem", color: "var(--text-primary)" }}>Total</strong>
-              <strong style={{ fontSize: "1.35rem", color: "var(--gold-dark)" }}>
+              <strong style={{ fontSize: "1.35rem", fontWeight: 600, color: "var(--text-primary)" }}>
                 {formatMoney(order.total_amount_cents)}
               </strong>
             </div>
