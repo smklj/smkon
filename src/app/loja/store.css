@@ -438,11 +438,18 @@ html:has(.store-body) body {
 .store-header {
   position: sticky;
   top: 0;
-  z-index: 45;
+  z-index: 65;
+  margin-left: calc(-1 * var(--store-sidebar-compact));
+  width: calc(100% + var(--store-sidebar-compact));
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Mantém o painel expandido acima do cabeçalho; no estado compacto, a marca ocupa a faixa livre sobre a lateral. */
+.store-shell.sidebar-expanded .store-header {
+  z-index: 50;
 }
 
 /* Oculta a marca e o botão da barra inferior durante a abertura do drawer para eliminar qualquer duplicidade */
@@ -1036,6 +1043,12 @@ html:has(.store-body) body {
 @media (max-width: 960px) {
   .store-shell {
     padding-left: 0;
+  }
+
+  .store-header {
+    margin-left: 0;
+    width: 100%;
+    z-index: 45;
   }
 
   .store-sidebar,
