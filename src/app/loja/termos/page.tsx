@@ -16,7 +16,7 @@ export default function TermosPage() {
       sections={[
         {
           heading: "1. Objeto e Catálogo",
-          body: "A loja oficial SMKON comercializa hardware, periféricos de tecnologia, produtos digitais com liberação automática e recomendações curadas em marketplaces parceiros oficiais (identificados como Shopee Oficial).",
+          body: "A loja oficial SMKON comercializa produtos físicos, periféricos de tecnologia, infoprodutos com liberação automática e recomendações curadas em marketplaces parceiros oficiais (identificados como Shopee Oficial).",
         },
         {
           heading: "2. Preços, Pagamentos e Estoque",
