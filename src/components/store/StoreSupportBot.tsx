@@ -403,7 +403,7 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
             aria-hidden="true"
           />
           <span className="store-support-bot-label">
-            {isOpen ? "Fechar" : "Suporte SMKON"}
+            {isOpen ? "Fechar" : "Suporte"}
           </span>
         </button>
       )}

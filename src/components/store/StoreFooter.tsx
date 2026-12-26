@@ -18,14 +18,14 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
   return (
     <footer className="store-footer">
       <div className="store-footer-container">
-        <div className="store-footer-col" style={{ maxWidth: "340px" }}>
+        <div className="store-footer-col store-footer-brand">
           {customLogoUrl ? (
             <Image
               src={customLogoUrl}
               alt={settings.store_name}
               width={156}
               height={36}
-              style={{ height: 34, width: "auto", objectFit: "contain", marginBottom: "16px" }}
+              className="store-footer-custom-logo"
             />
           ) : (
             <Logo
@@ -34,24 +34,24 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
               title="SMKON"
             />
           )}
-          <p style={{ lineHeight: "1.65", color: "var(--store-muted)", fontSize: "13px" }}>
+          <p className="store-footer-tagline">
             {settings.store_tagline || "Achados inteligentes. Escolhas melhores."} Tecnologia, periféricos selecionados, infoprodutos digitais e engenharia de software em um único ecossistema.
           </p>
-          <div style={{ display: "flex", gap: "14px", marginTop: "16px", fontSize: "12px" }}>
+          <div className="store-footer-socials">
             {safeHttpUrl(settings.social_links.instagram) && (
-              <a href={safeHttpUrl(settings.social_links.instagram)!} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+              <a href={safeHttpUrl(settings.social_links.instagram)!} target="_blank" rel="noopener noreferrer" className="store-footer-social-link">
                 <span>Instagram</span>
                 <IconArrowUpRight size={12} />
               </a>
             )}
             {safeHttpUrl(settings.social_links.tiktok) && (
-              <a href={safeHttpUrl(settings.social_links.tiktok)!} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+              <a href={safeHttpUrl(settings.social_links.tiktok)!} target="_blank" rel="noopener noreferrer" className="store-footer-social-link">
                 <span>TikTok</span>
                 <IconArrowUpRight size={12} />
               </a>
             )}
             {safeHttpUrl(settings.social_links.youtube) && (
-              <a href={safeHttpUrl(settings.social_links.youtube)!} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+              <a href={safeHttpUrl(settings.social_links.youtube)!} target="_blank" rel="noopener noreferrer" className="store-footer-social-link">
                 <span>YouTube</span>
                 <IconArrowUpRight size={12} />
               </a>
@@ -81,43 +81,41 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
         </div>
 
         <div className="store-footer-col">
-          <h5>Atendimento & Ajuda</h5>
+          <h5>Atendimento</h5>
           <ul>
             <li><Link href="/loja/suporte">Central de Suporte & Protocolos</Link></li>
             <li><Link href="/loja/rastrear">Rastrear Pedido</Link></li>
             {settings.support_email && (
               <li>
-                <span>E-mail: </span>
                 <a href={`mailto:${settings.support_email}`}>{settings.support_email}</a>
               </li>
             )}
             {settings.support_whatsapp && (
               <li>
-                <span>WhatsApp: </span>
                 <a href={`https://wa.me/${settings.support_whatsapp.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer">
-                  Atendimento Direto
+                  Atendimento Direto via WhatsApp
                 </a>
               </li>
             )}
             {settings.support_hours_label && (
-              <li style={{ fontSize: "12px", color: "var(--store-muted)" }}>{settings.support_hours_label}</li>
+              <li className="store-footer-note">{settings.support_hours_label}</li>
             )}
           </ul>
         </div>
 
         <div className="store-footer-col">
-          <h5>Segurança & Pagamento</h5>
-          <div style={{ display: "flex", flexDirection: "column", gap: "11px", fontSize: "12px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
-              <span style={{ color: "var(--store-accent)" }}><IconShield size={15} /></span>
+          <h5>Segurança</h5>
+          <div className="store-footer-trust">
+            <div className="store-footer-trust-item">
+              <span className="store-footer-trust-icon" aria-hidden="true"><IconShield size={15} /></span>
               <span>Ambiente protegido por HTTPS/TLS</span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
-              <span style={{ color: "var(--store-accent)" }}><IconZap size={15} /></span>
+            <div className="store-footer-trust-item">
+              <span className="store-footer-trust-icon" aria-hidden="true"><IconZap size={15} /></span>
               <span>Checkout verificado e acompanhamento por protocolo</span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--store-text)" }}>
-              <span style={{ color: "var(--store-accent)" }}><IconPackage size={15} /></span>
+            <div className="store-footer-trust-item">
+              <span className="store-footer-trust-icon" aria-hidden="true"><IconPackage size={15} /></span>
               <span>Entrega digital e envio rastreado para itens físicos</span>
             </div>
           </div>
@@ -130,7 +128,7 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
           {settings.legal_document ? ` CNPJ/CPF: ${settings.legal_document}.` : ""}
           {settings.legal_address ? ` ${settings.legal_address}.` : ""} Todos os direitos reservados.
         </div>
-        <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
+        <div className="store-footer-legal">
           <Link href="/loja/termos">Termos de Uso</Link>
           <Link href="/loja/privacidade">Privacidade (LGPD)</Link>
           <CookiePreferencesLink />
@@ -141,13 +139,7 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
             prefetch={false}
             aria-label="Acesso restrito"
             title="Acesso restrito"
-            style={{
-              opacity: 0.22,
-              color: "inherit",
-              display: "inline-flex",
-              alignItems: "center",
-              padding: "2px",
-            }}
+            className="store-footer-admin-lock"
           >
             <IconLock size={11} />
           </Link>
