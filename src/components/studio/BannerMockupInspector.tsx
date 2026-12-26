@@ -574,7 +574,7 @@ export function BannerMockupInspector({
                     <option value="headphone">🎧 Headphone / Áudio</option>
                     <option value="discount">🏷️ Porcentagem % Desconto</option>
                     <option value="verified">✓ Selo Aprovado</option>
-                    <option value="tech">💻 Hardware / Monitor</option>
+                    <option value="tech">💻 Produtos físicos / Monitor</option>
                     <option value="speaker">🔊 Speaker / Gadget</option>
                   </select>
                 )}
