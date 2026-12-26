@@ -95,18 +95,7 @@ export function StoreShell({
         aria-label={`${settings.store_name} — navegação principal`}
         data-expanded={expanded ? "true" : "false"}
       >
-        <div className="store-sidebar-top">
-          <button
-            type="button"
-            className="store-sidebar-toggle"
-            onClick={() => setExpanded((current) => !current)}
-            aria-expanded={expanded}
-            aria-label={expanded ? "Recolher menu lateral" : "Expandir menu lateral"}
-            title={expanded ? "Recolher" : "Expandir"}
-          >
-            {expanded ? <IconChevronLeft size={15} /> : <IconChevronRight size={15} />}
-          </button>
-        </div>
+        <div className="store-sidebar-top" aria-hidden="true" />
 
         <nav className="store-sidebar-nav" aria-label="Seções da loja">
           {expanded && <span className="store-sidebar-section-label">Loja</span>}
@@ -155,6 +144,20 @@ export function StoreShell({
             })}
           </ul>
 
+          <button
+            type="button"
+            className="store-sidebar-expand-rail"
+            onClick={() => setExpanded((current) => !current)}
+            aria-expanded={expanded}
+            aria-label={expanded ? "Recolher menu lateral" : "Expandir menu lateral"}
+            title={expanded ? "Recolher menu" : "Expandir menu"}
+            data-tooltip={expanded ? undefined : "Expandir menu"}
+          >
+            <span className="store-sidebar-icon" aria-hidden="true">
+              {expanded ? <IconChevronLeft size={16} /> : <IconChevronRight size={16} />}
+            </span>
+            {expanded && <span className="store-sidebar-label">Recolher menu</span>}
+          </button>
         </div>
       </aside>
 
