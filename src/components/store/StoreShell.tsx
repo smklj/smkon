@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
 import {
   IconBag,
@@ -93,44 +92,20 @@ export function StoreShell({
       {/* Sidebar vertical arquitetônica (Desktop) */}
       <aside
         className="store-sidebar"
-        aria-label="Navegação principal da loja"
+        aria-label={`${settings.store_name} — navegação principal`}
         data-expanded={expanded ? "true" : "false"}
       >
         <div className="store-sidebar-top">
-          <Link
-            href="/"
-            draggable={false}
-            className="store-sidebar-brand"
-            aria-label={settings.store_name}
-            onClick={() => setExpanded(false)}
+          <button
+            type="button"
+            className="store-sidebar-toggle"
+            onClick={() => setExpanded((current) => !current)}
+            aria-expanded={expanded}
+            aria-label={expanded ? "Recolher menu lateral" : "Expandir menu lateral"}
+            title={expanded ? "Recolher" : "Expandir"}
           >
-            {expanded ? (
-              <Logo
-                variant="horizontal-matte"
-                className="store-sidebar-brand-full"
-                title="SMKON"
-              />
-            ) : (
-              <Logo
-                variant="symbol-matte"
-                className="store-sidebar-monogram"
-                title="SMKON"
-              />
-            )}
-          </Link>
-
-          {expanded && (
-            <button
-              type="button"
-              className="store-sidebar-toggle"
-              onClick={() => setExpanded(false)}
-              aria-expanded={true}
-              aria-label="Recolher menu lateral"
-              title="Recolher"
-            >
-              <IconChevronLeft size={15} />
-            </button>
-          )}
+            {expanded ? <IconChevronLeft size={15} /> : <IconChevronRight size={15} />}
+          </button>
         </div>
 
         <nav className="store-sidebar-nav" aria-label="Seções da loja">
@@ -180,18 +155,6 @@ export function StoreShell({
             })}
           </ul>
 
-          {!expanded && (
-            <button
-              type="button"
-              className="store-sidebar-expand-rail"
-              onClick={() => setExpanded(true)}
-              aria-expanded={false}
-              aria-label="Expandir menu lateral"
-              data-tooltip="Expandir menu"
-            >
-              <IconChevronRight size={15} />
-            </button>
-          )}
         </div>
       </aside>
 

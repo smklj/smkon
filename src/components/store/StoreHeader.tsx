@@ -469,18 +469,11 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
           <Link href="/" className="store-logo" aria-label={settings.store_name}>
             {isDefaultLogo || !settings.logo_url ? (
-              <>
-                <Logo
-                  variant="wordmark-matte"
-                  className="store-header-wordmark-desktop"
-                  title="SMKON"
-                />
-                <Logo
-                  variant="horizontal-matte"
-                  className="store-header-official-mobile"
-                  title="SMKON"
-                />
-              </>
+              <Logo
+                variant="horizontal-matte"
+                className="store-header-official"
+                title="SMKON"
+              />
             ) : (
               <Image
                 src={settings.logo_url}
