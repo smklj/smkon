@@ -116,7 +116,7 @@ html:has(.store-body) body {
 
 .store-body :focus-visible,
 [data-store-portal="true"] :focus-visible {
-  outline: 2px solid var(--ink-primary);
+  outline: 2px solid rgba(184, 150, 74, 0.58);
   outline-offset: 2px;
 }
 
@@ -166,17 +166,15 @@ html:has(.store-body) body {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(250, 248, 242, 0.96));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 8px 0 26px -22px rgba(72, 56, 25, 0.2);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   overflow: visible;
-  transition: width 240ms var(--ease-ios), box-shadow 240ms ease, background-color 240ms ease;
+  transition: width 240ms var(--ease-ios), background-color 240ms ease;
 }
 
 .store-sidebar[data-expanded="true"] {
   width: var(--store-sidebar-expanded);
-  box-shadow: 18px 0 42px -18px rgba(72, 56, 25, 0.16);
   overflow: hidden;
 }
 
@@ -459,7 +457,6 @@ html:has(.store-body) body {
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border-bottom: 1px solid rgba(128, 97, 31, 0.12);
   padding-top: env(safe-area-inset-top, 0px);
 }
 
@@ -2742,8 +2739,8 @@ html:has(.store-body) body {
   height: 40px;
   padding: 0 34px 0 15px;
   border-radius: 999px;
-  border: 1px solid var(--border-default);
-  background-color: var(--surface-primary);
+  border: 0;
+  background-color: #F7F5F0;
   background-image: linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%), linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
   background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px;
   background-size: 5px 5px;
