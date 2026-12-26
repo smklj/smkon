@@ -73,11 +73,13 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const router = useRouter();
   const listboxId = useId();
   const mobileListboxId = useId();
+  const mobileSearchDialogId = useId();
 
   const { itemCount, openCart } = useCart();
   const { favorites, openWishlist, trackView } = useWishlist();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [scope, setScope] = useState<SearchScope>("todos");
@@ -90,10 +92,21 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   const headerRef = useRef<HTMLElement | null>(null);
   const desktopInputRef = useRef<HTMLInputElement | null>(null);
   const mobileInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileSearchDialogRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+  const closeSearch = useCallback(() => {
+    setSearchFocused(false);
+    setMobileSearchOpen(false);
+    setSelectedIndex(-1);
+  }, []);
+  const openMobileSearch = useCallback(() => {
+    setMobileSearchOpen(true);
+    setSearchFocused(true);
+  }, []);
 
   useOverlayDialog({
     id: "mobile-nav-drawer",
@@ -101,6 +114,14 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
     panelRef: drawerRef,
     onClose: closeMobileMenu,
     returnFocusRef: menuBtnRef,
+  });
+
+  useOverlayDialog({
+    id: "mobile-store-search",
+    open: mobileSearchOpen,
+    panelRef: mobileSearchDialogRef,
+    onClose: closeSearch,
+    returnFocusRef: mobileSearchTriggerRef,
   });
 
   useSheetDrag({
@@ -133,31 +154,33 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
         if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
         e.preventDefault();
         const isMobile = window.matchMedia("(max-width: 960px)").matches;
-        const target = isMobile ? mobileInputRef.current : desktopInputRef.current;
-        target?.focus();
-        setSearchFocused(true);
+        if (isMobile) {
+          openMobileSearch();
+        } else {
+          desktopInputRef.current?.focus();
+          setSearchFocused(true);
+        }
       } else if (e.key === "Escape" && searchFocused && !mobileMenuOpen) {
-        setSearchFocused(false);
-        setSelectedIndex(-1);
+        closeSearch();
         desktopInputRef.current?.blur();
         mobileInputRef.current?.blur();
       }
     };
     window.addEventListener("keydown", handleGlobalKey);
     return () => window.removeEventListener("keydown", handleGlobalKey);
-  }, [searchFocused, mobileMenuOpen]);
+  }, [searchFocused, mobileMenuOpen, closeSearch, openMobileSearch]);
 
   // Fecha o dropdown ao clicar fora do cabeçalho
   useEffect(() => {
     if (!searchFocused) return;
     const handleOutside = (e: MouseEvent) => {
-      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
-        setSearchFocused(false);
-      }
+      const target = e.target as Node;
+      if (headerRef.current?.contains(target) || mobileSearchDialogRef.current?.contains(target)) return;
+      closeSearch();
     };
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
-  }, [searchFocused]);
+  }, [searchFocused, closeSearch]);
 
   // Busca preditiva com debounce e estado de erro honesto
   useEffect(() => {
@@ -224,7 +247,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    setSearchFocused(false);
+    closeSearch();
     if (selectedIndex >= 0 && results[selectedIndex]) {
       const chosen = results[selectedIndex];
       trackView(chosen.id);
@@ -239,8 +262,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
-      setSearchFocused(false);
-      setSelectedIndex(-1);
+      closeSearch();
       e.currentTarget.blur();
     } else if (e.key === "ArrowDown" && results.length > 0) {
       e.preventDefault();
@@ -304,7 +326,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                     className="store-search-chip"
                     onClick={() => {
                       setSearchTerm(term);
-                      setSearchFocused(false);
+                      closeSearch();
                       router.push(buildSearchHref(term));
                     }}
                   >
@@ -322,7 +344,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                 key={cat.href}
                 href={cat.href}
                 className="store-search-chip"
-                onClick={() => setSearchFocused(false)}
+                onClick={closeSearch}
               >
                 <span>{cat.label}</span>
                 <IconArrowUpRight size={12} />
@@ -341,7 +363,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
             type="button"
             className="store-search-chip"
             onClick={() => {
-              setSearchFocused(false);
+              closeSearch();
               router.push(buildSearchHref(searchTerm.trim()));
             }}
           >
@@ -364,7 +386,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                 onClick={() => {
                   saveSearchTerm(searchTerm);
                   trackView(prod.id);
-                  setSearchFocused(false);
+                  closeSearch();
                 }}
                 className={idx === selectedIndex ? "store-search-result selected" : "store-search-result"}
               >
@@ -396,7 +418,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
             href={buildSearchHref(searchTerm.trim())}
             onClick={() => {
               saveSearchTerm(searchTerm);
-              setSearchFocused(false);
+              closeSearch();
             }}
             className="store-search-see-all"
           >
@@ -409,7 +431,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
           <span>Nenhum produto encontrado para &ldquo;{searchTerm.trim()}&rdquo;.</span>
           <Link
             href="/loja/orcamentos"
-            onClick={() => setSearchFocused(false)}
+            onClick={closeSearch}
             className="store-search-chip"
           >
             <IconCode size={12} />
@@ -515,6 +537,18 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
         {/* Direita: Favoritos e Sacola (navegação principal na barra vertical) */}
         <div className="store-header-tools">
           <button
+            ref={mobileSearchTriggerRef}
+            type="button"
+            onClick={openMobileSearch}
+            className="store-mobile-search-trigger"
+            aria-label="Buscar produtos"
+            aria-haspopup="dialog"
+            aria-expanded={mobileSearchOpen}
+            aria-controls={mobileSearchDialogId}
+          >
+            <IconSearch size={19} />
+          </button>
+          <button
             type="button"
             onClick={openWishlist}
             className="store-tool-btn"
@@ -538,43 +572,78 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
         </div>
       </div>
 
-      {/* Linha 2 Mobile: Busca ampla sempre acessível */}
-      <div className="store-mobile-search-bar">
-        <form onSubmit={handleSearch} className="store-search-bar is-mobile" role="search">
-          <span className="store-search-bar-icon" aria-hidden="true">
-            <IconSearch size={18} />
-          </span>
-          <input
-            ref={mobileInputRef}
-            type="search"
-            role="combobox"
-            aria-label="Buscar produtos na SMKON"
-            aria-controls={mobileListboxId}
-            aria-expanded={searchFocused}
-            aria-autocomplete="list"
-            placeholder="Buscar produtos, PDV, Shopee..."
-            className="store-search-bar-input"
-            value={searchTerm}
-            onFocus={() => setSearchFocused(true)}
-            onKeyDown={handleKeyDown}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setSearchFocused(true);
-            }}
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => clearSearch(mobileInputRef)}
-              className="store-search-bar-clear"
-              aria-label="Limpar busca"
+      {isClient &&
+        createPortal(
+          <div
+            className={`store-mobile-search-overlay${mobileSearchOpen ? " is-open" : ""}`}
+            data-store-portal="true"
+            role="presentation"
+            aria-hidden={!mobileSearchOpen}
+            onClick={closeSearch}
+          >
+            <div
+              id={mobileSearchDialogId}
+              ref={mobileSearchDialogRef}
+              className="store-mobile-search-panel"
+              role="dialog"
+              aria-modal={mobileSearchOpen ? "true" : undefined}
+              aria-label="Buscar produtos"
+              aria-hidden={!mobileSearchOpen}
+              tabIndex={-1}
+              onClick={(event) => event.stopPropagation()}
             >
-              <IconClose size={16} />
-            </button>
-          )}
-        </form>
-        {searchFocused && renderDropdown(mobileListboxId)}
-      </div>
+              <form onSubmit={handleSearch} className="store-search-bar is-mobile" role="search">
+                <span className="store-search-bar-icon" aria-hidden="true">
+                  <IconSearch size={18} />
+                </span>
+                <input
+                  ref={mobileInputRef}
+                  data-autofocus="true"
+                  type="search"
+                  role="combobox"
+                  aria-label="Buscar produtos na SMKON"
+                  aria-controls={mobileListboxId}
+                  aria-expanded={mobileSearchOpen}
+                  aria-autocomplete="list"
+                  aria-activedescendant={
+                    selectedIndex >= 0 && results[selectedIndex]
+                      ? `${mobileListboxId}-opt-${selectedIndex}`
+                      : undefined
+                  }
+                  placeholder="Buscar produtos, PDV, Shopee..."
+                  className="store-search-bar-input"
+                  value={searchTerm}
+                  onFocus={() => setSearchFocused(true)}
+                  onKeyDown={handleKeyDown}
+                  onChange={(event) => {
+                    setSearchTerm(event.target.value);
+                    setSearchFocused(true);
+                  }}
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => clearSearch(mobileInputRef)}
+                    className="store-search-bar-clear"
+                    aria-label="Limpar busca"
+                  >
+                    <IconClose size={15} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={closeSearch}
+                  className="store-mobile-search-dismiss"
+                  aria-label="Fechar busca"
+                >
+                  <IconClose size={17} />
+                </button>
+              </form>
+              {mobileSearchOpen && renderDropdown(mobileListboxId)}
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* Drawer Mobile de Navegação sincronizado (520ms) */}
       {isClient &&
