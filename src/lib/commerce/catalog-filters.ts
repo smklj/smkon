@@ -47,9 +47,9 @@ export const EMPTY_FILTERS: CatalogFilters = Object.freeze({
 }) as CatalogFilters;
 
 export const KIND_LABELS: Record<CatalogKind, string> = {
-  fisico: "Produtos físicos",
-  digital: "Produtos digitais",
-  afiliado: "Achados Shopee",
+  fisico: "Produtos Físicos",
+  digital: "Infoprodutos",
+  afiliado: "Achados da Shopee",
 };
 
 export const SORT_LABELS: Record<CatalogSort, string> = {
@@ -78,6 +78,7 @@ function read(params: ParamSource, key: string): string | null {
 function parseKind(raw: string | null): CatalogKind | null {
   switch (raw) {
     case "fisico":
+    case "hardware":
       return "fisico";
     case "digital":
       return "digital";
