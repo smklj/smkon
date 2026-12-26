@@ -26,7 +26,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   return (
     <main className="auth-shell">
       <section className="auth-panel">
-        <Logo variant="horizontal" className="auth-logo" />
+        <Logo variant="horizontal-matte" className="auth-logo" />
         <p className="eyebrow">Plataforma de operação digital</p>
         <h1>Acesse sua operação.</h1>
         <p className="auth-copy">

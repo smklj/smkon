@@ -1,14 +1,32 @@
 /* Componentes compartilhados: indicadores, listas, badges, botões, feedback, admin, financeiro, convites. Ordem de cascata: ver src/app/globals.css. */
 /* Indicadores */
-.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
-.metric { padding: 16px 20px; display: grid; gap: 6px; }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm, none);
+  overflow: hidden;
+}
+.metric { padding: 18px 20px; display: grid; gap: 6px; transition: background var(--dur-1) var(--ease-out); }
+.metric:hover { background: var(--surface-2); }
 .metric + .metric { border-left: 1px solid var(--line); }
-.metric span { font-size: 12px; color: var(--muted); }
+.metric span { font-size: 12px; color: var(--muted); font-weight: 500; }
 .metric strong { font: 600 28px/1 var(--font-display-stack); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 
 /* Listas */
 .rows { list-style: none; margin: 0; padding: 0; }
-.row { display: flex; align-items: center; gap: 14px; padding: 12px 4px; border-top: 1px solid var(--line); }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 10px;
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  transition: background var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+}
+.row:hover { background: var(--surface-2); }
 .row:first-child { border-top: 0; }
 .row-top { align-items: flex-start; }
 .row-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); }
@@ -29,20 +47,46 @@
 .badge-info { color: var(--info); border-color: rgba(110, 168, 254, 0.3); }
 
 /* Botões */
-.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
-.button-primary { background: var(--text); color: #000; }
-.button-primary:hover { background: #e6e6e6; }
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), transform 90ms var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+.button:active:not(:disabled) { transform: scale(0.98); }
+.button-primary { background: #ffffff; color: #141414; }
+.button-primary:hover:not(:disabled) { background: #e8e8e8; }
+:root[data-theme="light"] .button-primary {
+  background: var(--gold);
+  color: #141414;
+  box-shadow: 0 2px 8px rgba(184, 150, 74, 0.22);
+}
+:root[data-theme="light"] .button-primary:hover:not(:disabled) {
+  background: var(--gold-hover);
+  box-shadow: 0 4px 12px rgba(158, 126, 56, 0.28);
+}
 .button-secondary { background: var(--surface-2); border-color: var(--line-strong); color: var(--text); }
-.button-secondary:hover { background: var(--elevated); }
+.button-secondary:hover:not(:disabled) { background: var(--elevated); border-color: var(--gold); }
 .button-ghost { background: none; color: var(--text-2); }
-.button-ghost:hover { color: var(--text); background: var(--surface-2); }
+.button-ghost:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
 
 /* Feedback */
 .feedback { font-size: 13px; padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
 .subheading { font-size: 13px; font-weight: 600; margin: 20px 0 8px; color: var(--muted); }
-.feedback-error { color: #ffc9c9; border-color: rgba(255, 107, 107, 0.35); background: rgba(255, 107, 107, 0.06); }
-.feedback-ok { color: #bff3da; border-color: rgba(61, 220, 151, 0.3); background: rgba(61, 220, 151, 0.06); }
-.feedback-info { color: #cfe0ff; border-color: rgba(110, 168, 254, 0.3); background: rgba(110, 168, 254, 0.06); margin-top: 16px; }
+.feedback-error { color: #ffc9c9; border-color: rgba(255, 107, 107, 0.35); background: rgba(255, 107, 107, 0.08); }
+.feedback-ok { color: #bff3da; border-color: rgba(61, 220, 151, 0.3); background: rgba(61, 220, 151, 0.08); }
+.feedback-info { color: #cfe0ff; border-color: rgba(110, 168, 254, 0.3); background: rgba(110, 168, 254, 0.08); margin-top: 16px; }
+:root[data-theme="light"] .feedback-error { color: #991b1b; border-color: #fecaca; background: #fef2f2; }
+:root[data-theme="light"] .feedback-ok { color: #166534; border-color: #bbf7d0; background: #f0fdf4; }
+:root[data-theme="light"] .feedback-info { color: #1e40af; border-color: #bfdbfe; background: #eff6ff; }
 .empty { padding: 28px 8px; text-align: center; color: var(--muted); font-size: 13px; }
 .empty-title { color: var(--text); font-weight: 500; margin-bottom: 4px; }
 .skeleton-list { display: grid; gap: 10px; }
@@ -51,8 +95,23 @@
 @media (prefers-reduced-motion: reduce) { .skeleton-list span { animation: none; } }
 
 /* Admin */
-.domains { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.domain { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+.domains { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.domain {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm, none);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: transform var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.domain:hover {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+  box-shadow: var(--shadow-md, none);
+}
 .domain h3 { font: 600 16px var(--font-display-stack); margin-top: 4px; }
 .domain-label { font-size: 11px; color: var(--muted); margin-top: 10px; }
 .domain-metric { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
