@@ -154,7 +154,7 @@ export function printProposalPdf(proposal: StoredQuoteProposal): void {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      background: #141414;
+      background: #80611F;
       color: #ffffff;
       border-radius: 8px;
       padding: 14px 16px;
