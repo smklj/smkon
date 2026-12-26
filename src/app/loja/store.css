@@ -116,7 +116,7 @@ html:has(.store-body) body {
 
 .store-body :focus-visible,
 [data-store-portal="true"] :focus-visible {
-  outline: 2px solid var(--ink-primary);
+  outline: 2px solid rgba(184, 150, 74, 0.58);
   outline-offset: 2px;
 }
 
@@ -197,8 +197,8 @@ html:has(.store-body) body {
 }
 
 .store-sidebar[data-expanded="true"] .store-sidebar-top {
-  justify-content: space-between;
-  padding: 0 14px 0 18px;
+  justify-content: center;
+  padding: 0 12px;
 }
 
 .store-sidebar-brand {
@@ -495,16 +495,10 @@ html:has(.store-body) body {
   flex-shrink: 0;
 }
 
-.store-header-wordmark-desktop {
-  height: 18px;
+.store-header-official {
+  height: 25px;
   width: auto;
   display: block;
-}
-
-.store-header-official-mobile {
-  display: none;
-  height: 23px;
-  width: auto;
 }
 
 .store-header-custom-logo {
@@ -1064,14 +1058,6 @@ html:has(.store-body) body {
     display: none;
   }
 
-  .store-header-wordmark-desktop {
-    display: none;
-  }
-
-  .store-header-official-mobile {
-    display: block;
-  }
-
   .store-search-desktop-wrap {
     display: none;
   }
@@ -1109,7 +1095,7 @@ html:has(.store-body) body {
     gap: 6px;
   }
 
-  .store-header-official-mobile {
+  .store-header-official {
     height: 20px;
   }
 
@@ -2753,8 +2739,8 @@ html:has(.store-body) body {
   height: 40px;
   padding: 0 34px 0 15px;
   border-radius: 999px;
-  border: 1px solid var(--border-default);
-  background-color: var(--surface-primary);
+  border: 0;
+  background-color: #F7F5F0;
   background-image: linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%), linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
   background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px;
   background-size: 5px 5px;
