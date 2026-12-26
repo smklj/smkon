@@ -30,6 +30,8 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
     try {
       const saved = window.localStorage.getItem(PANEL_THEME_KEY);
       const initial: PanelTheme = saved === "light" ? "light" : "dark";
+      // localStorage is available only after hydration, so sync the persisted preference here.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setTheme(initial);
       document.documentElement.dataset.theme = initial;
     } catch {
