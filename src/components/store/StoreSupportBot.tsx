@@ -162,10 +162,6 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
         body: JSON.stringify({ message: trimmed }),
       });
 
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
       const data = (await res.json().catch(() => null)) as
         | {
             reply?: string;
