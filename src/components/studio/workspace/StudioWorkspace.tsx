@@ -1905,7 +1905,7 @@ export function StudioWorkspace({ canEditBrand, cloud = null, media = null }: { 
             {status === "iniciando" ? <p className="ws-stage-msg" role="status">Iniciando a GPU…</p> : null}
             {fatal ? (
               <p className="ws-stage-msg feedback feedback-error" role="alert">
-                O motor não iniciou: {fatal} Use uma versão recente do Chrome, Edge, Firefox ou Safari com aceleração de hardware ligada.
+                O motor não iniciou: {fatal} Use uma versão recente do Chrome, Edge, Firefox ou Safari com aceleração gráfica ativada.
               </p>
             ) : null}
           </div>
