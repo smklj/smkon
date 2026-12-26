@@ -1,0 +1,186 @@
+import crypto from "node:crypto";
+import { createServiceClient } from "@/lib/supabase/service";
+import type { Json } from "@/lib/supabase/database.types";
+import { log } from "@/lib/observability/log";
+import {
+  DEFAULT_QUOTE_ADMIN_CONFIG,
+  type EngineeringQuoteInput,
+  type EngineeringQuoteResult,
+  type QuoteAdminConfig,
+} from "./quote-engine";
+
+export type StoredQuoteProposal = {
+  protocol: string;
+  shareToken: string;
+  createdAt: string;
+  validUntil: string;
+  status: "emitted" | "in_review" | "approved" | "archived";
+  client: {
+    name: string;
+    company: string;
+    email: string;
+    phone: string;
+    projectName: string;
+    description: string;
+    objectives: string;
+    notes: string;
+  };
+  input: EngineeringQuoteInput;
+  result: EngineeringQuoteResult;
+};
+
+type QuoteStoreBlob = {
+  config: QuoteAdminConfig;
+  proposals: StoredQuoteProposal[];
+  updatedAt: string;
+};
+
+const BLOB_KEY = "__quote_engine_v2";
+
+// Fallback em memória quando o ambiente local não possui Supabase configurado
+let memoryBlob: QuoteStoreBlob = {
+  config: { ...DEFAULT_QUOTE_ADMIN_CONFIG },
+  proposals: [],
+  updatedAt: new Date().toISOString(),
+};
+
+function mergeConfig(raw: unknown): QuoteAdminConfig {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_QUOTE_ADMIN_CONFIG };
+  const obj = raw as Partial<QuoteAdminConfig>;
+  return {
+    ...DEFAULT_QUOTE_ADMIN_CONFIG,
+    ...obj,
+    solutionPriceOverrides: { ...(obj.solutionPriceOverrides ?? {}) },
+    solutionActiveOverrides: { ...(obj.solutionActiveOverrides ?? {}) },
+    modulePriceOverrides: { ...(obj.modulePriceOverrides ?? {}) },
+    moduleActiveOverrides: { ...(obj.moduleActiveOverrides ?? {}) },
+    integrationPriceOverrides: { ...(obj.integrationPriceOverrides ?? {}) },
+    integrationActiveOverrides: { ...(obj.integrationActiveOverrides ?? {}) },
+    complexityMultipliers: {
+      ...DEFAULT_QUOTE_ADMIN_CONFIG.complexityMultipliers,
+      ...(obj.complexityMultipliers ?? {}),
+    },
+    urgencyMultipliers: {
+      ...DEFAULT_QUOTE_ADMIN_CONFIG.urgencyMultipliers,
+      ...(obj.urgencyMultipliers ?? {}),
+    },
+  };
+}
+
+export function generateProposalShareToken(protocol: string): string {
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SITE_URL || "smkon-quote-share-v2";
+  return crypto.createHmac("sha256", secret).update(protocol).digest("hex").slice(0, 24);
+}
+
+async function readBlob(orgId?: string): Promise<{ orgId: string | null; socialLinks: Record<string, unknown>; blob: QuoteStoreBlob }> {
+  const supabase = createServiceClient();
+  if (!supabase) {
+    return { orgId: orgId ?? null, socialLinks: {}, blob: memoryBlob };
+  }
+
+  try {
+    let query = supabase.from("store_settings").select("organization_id, social_links");
+    if (orgId) query = query.eq("organization_id", orgId);
+    const { data, error } = await query.order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    if (error || !data) {
+      return { orgId: orgId ?? null, socialLinks: {}, blob: memoryBlob };
+    }
+
+    const socialLinks =
+      data.social_links && typeof data.social_links === "object" && !Array.isArray(data.social_links)
+        ? ({ ...(data.social_links as Record<string, unknown>) })
+        : {};
+    const rawBlob = socialLinks[BLOB_KEY] as Partial<QuoteStoreBlob> | undefined;
+    const blob: QuoteStoreBlob = {
+      config: mergeConfig(rawBlob?.config),
+      proposals: Array.isArray(rawBlob?.proposals) ? (rawBlob.proposals as StoredQuoteProposal[]) : [],
+      updatedAt: typeof rawBlob?.updatedAt === "string" ? rawBlob.updatedAt : new Date().toISOString(),
+    };
+    return { orgId: String(data.organization_id), socialLinks, blob };
+  } catch (err) {
+    log("error", "store.quotes.readBlob", { error: err instanceof Error ? err.message : String(err) });
+    return { orgId: orgId ?? null, socialLinks: {}, blob: memoryBlob };
+  }
+}
+
+async function writeBlob(
+  targetOrgId: string | null,
+  socialLinks: Record<string, unknown>,
+  blob: QuoteStoreBlob,
+  updatedBy?: string | null,
+): Promise<void> {
+  memoryBlob = blob;
+  const supabase = createServiceClient();
+  if (!supabase || !targetOrgId) return;
+
+  const nextSocialLinks = {
+    ...socialLinks,
+    [BLOB_KEY]: blob,
+  };
+
+  const { error } = await supabase
+    .from("store_settings")
+    .update({
+      social_links: nextSocialLinks as unknown as Json,
+      ...(updatedBy ? { updated_by: updatedBy } : {}),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("organization_id", targetOrgId);
+
+  if (error) {
+    log("error", "store.quotes.writeBlob", { error: error.message });
+    throw error;
+  }
+}
+
+export async function getQuoteAdminConfig(orgId?: string): Promise<QuoteAdminConfig> {
+  const { blob } = await readBlob(orgId);
+  return blob.config;
+}
+
+export async function saveQuoteAdminConfig(
+  orgId: string,
+  nextConfig: Partial<QuoteAdminConfig>,
+  updatedBy?: string | null,
+): Promise<QuoteAdminConfig> {
+  const { orgId: resolvedOrgId, socialLinks, blob } = await readBlob(orgId);
+  const merged = mergeConfig({ ...blob.config, ...nextConfig });
+  const nextBlob: QuoteStoreBlob = {
+    ...blob,
+    config: merged,
+    updatedAt: new Date().toISOString(),
+  };
+  await writeBlob(resolvedOrgId ?? orgId, socialLinks, nextBlob, updatedBy);
+  return merged;
+}
+
+export async function saveQuoteProposal(proposal: StoredQuoteProposal, orgId?: string): Promise<void> {
+  const { orgId: resolvedOrgId, socialLinks, blob } = await readBlob(orgId);
+  const nextProposals = [proposal, ...blob.proposals.filter((p) => p.protocol !== proposal.protocol)].slice(0, 120);
+  const nextBlob: QuoteStoreBlob = {
+    ...blob,
+    proposals: nextProposals,
+    updatedAt: new Date().toISOString(),
+  };
+  await writeBlob(resolvedOrgId, socialLinks, nextBlob);
+}
+
+export async function listQuoteProposals(orgId?: string): Promise<StoredQuoteProposal[]> {
+  const { blob } = await readBlob(orgId);
+  return blob.proposals;
+}
+
+export async function getSharedQuoteProposal(
+  protocol: string,
+  token: string,
+): Promise<StoredQuoteProposal | null> {
+  const cleanProto = protocol.trim().toUpperCase();
+  const cleanToken = token.trim();
+  if (!cleanProto || !cleanToken) return null;
+  const expected = generateProposalShareToken(cleanProto);
+  if (cleanToken.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(cleanToken), Buffer.from(expected))) return null;
+
+  const { blob } = await readBlob();
+  return blob.proposals.find((p) => p.protocol === cleanProto) ?? null;
+}

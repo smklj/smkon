@@ -74,7 +74,7 @@ test("papel desconhecido ou ausente falha fechado", () => {
 });
 
 test("abas da Gestão da Loja seguem a permissão", () => {
-  assert.deepEqual(visibleStoreTabs("owner"), ["produtos", "pedidos", "metricas", "cupons", "aparencia"]);
+  assert.deepEqual(visibleStoreTabs("owner"), ["produtos", "pedidos", "metricas", "cupons", "aparencia", "orcamentos"]);
   assert.deepEqual(visibleStoreTabs("support"), ["pedidos"]);
   assert.deepEqual(visibleStoreTabs("finance"), ["pedidos", "metricas"]);
   assert.deepEqual(visibleStoreTabs("analyst"), []);

@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Logo } from "@/components/brand/Logo";
 import { Icon } from "@/components/ui/Icon";
 import { Toaster } from "@/components/ui/Toaster";
 import { WorkspaceSwitcher, type WorkspaceOption } from "@/components/shell/WorkspaceSwitcher";
 import { NAV_ITEMS, STATUS_LABEL, isActive } from "@/lib/navigation";
+
+const PANEL_THEME_KEY = "smkon_panel_theme_v1";
+type PanelTheme = "dark" | "light";
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -21,6 +24,34 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPath, setMenuPath] = useState(pathname);
+  const [theme, setTheme] = useState<PanelTheme>("dark");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(PANEL_THEME_KEY);
+      const initial: PanelTheme = saved === "light" ? "light" : "dark";
+      setTheme(initial);
+      document.documentElement.dataset.theme = initial;
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+  }, []);
+
+  function toggleTheme() {
+    setTheme((prev) => {
+      const next: PanelTheme = prev === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try {
+        window.localStorage.setItem(PANEL_THEME_KEY, next);
+      } catch {
+        // storage indisponível
+      }
+      return next;
+    });
+  }
+
+  // No modo claro usa exatamente a logo horizontal Matte Gold da loja; no modo escuro usa a versão clara.
+  const logoVariant = theme === "light" ? "horizontal-matte" : "horizontal";
 
   // Fecha o menu móvel ao navegar (ajuste durante o render, sem efeito).
   if (menuPath !== pathname) {
@@ -34,23 +65,34 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
 
       <header className="app-mobilebar">
         <Link href="/painel" className="app-logo" aria-label="SMKON — visão geral">
-          <Logo variant="horizontal" />
+          <Logo variant={logoVariant} />
         </Link>
-        <button
-          type="button"
-          className="icon-button"
-          aria-expanded={menuOpen}
-          aria-controls="app-sidebar"
-          aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          <Icon name={menuOpen ? "close" : "menu"} size={20} />
-        </button>
+        <div className="app-mobile-actions">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={toggleTheme}
+            aria-label={theme === "light" ? "Ativar modo escuro" : "Ativar modo claro"}
+            title={theme === "light" ? "Modo escuro" : "Modo claro"}
+          >
+            <span aria-hidden="true">{theme === "light" ? "☾" : "☀"}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-expanded={menuOpen}
+            aria-controls="app-sidebar"
+            aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <Icon name={menuOpen ? "close" : "menu"} size={20} />
+          </button>
+        </div>
       </header>
 
       <aside id="app-sidebar" className={menuOpen ? "app-sidebar open" : "app-sidebar"}>
         <Link href="/painel" className="app-logo app-logo-desktop" aria-label="SMKON — visão geral">
-          <Logo variant="horizontal" />
+          <Logo variant={logoVariant} />
         </Link>
 
         <nav className="app-nav" aria-label="Módulos">
@@ -95,6 +137,15 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
         </nav>
 
         <div className="app-sidebar-footer">
+          <button
+            type="button"
+            className="app-theme-toggle"
+            onClick={toggleTheme}
+            aria-label={theme === "light" ? "Mudar para modo escuro" : "Mudar para modo claro"}
+          >
+            <span>{theme === "light" ? "☀ Modo Claro" : "☾ Modo Escuro"}</span>
+            <span className="app-theme-pill">{theme === "light" ? "Loja" : "Dark"}</span>
+          </button>
           <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} />
           {userEmail ? <p className="app-user" title={userEmail}>{userEmail}</p> : null}
           <form action={signOutAction}>

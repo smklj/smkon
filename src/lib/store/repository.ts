@@ -83,9 +83,14 @@ export const getStoreSettings = cache(async function getStoreSettings(orgId?: st
       accent_color: String(row.accent_color || "#00F0FF"),
       support_email: row.support_email ? String(row.support_email) : null,
       support_whatsapp: row.support_whatsapp ? String(row.support_whatsapp) : null,
-      social_links: typeof row.social_links === "object" && row.social_links !== null
-        ? (row.social_links as unknown as StoreSocialLinks)
-        : {},
+      social_links: (() => {
+        if (typeof row.social_links !== "object" || row.social_links === null || Array.isArray(row.social_links)) {
+          return {} as StoreSocialLinks;
+        }
+        const clean = { ...(row.social_links as Record<string, unknown>) };
+        delete clean.__quote_engine_v2;
+        return clean as unknown as StoreSocialLinks;
+      })(),
       shipping_origin_cep: String(row.shipping_origin_cep || "01001000"),
       free_shipping_min_cents: row.free_shipping_min_cents ? Number(row.free_shipping_min_cents) : null,
       is_store_active: Boolean(row.is_store_active ?? true),

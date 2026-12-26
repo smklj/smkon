@@ -7,6 +7,7 @@ import { OrdersTable } from "@/components/admin/store/OrdersTable";
 import { ProductsTable } from "@/components/admin/store/ProductsTable";
 import { CouponsTable, type StoreCouponRow } from "@/components/admin/store/CouponsTable";
 import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
+import { QuotesAdminPanel } from "@/components/admin/store/QuotesAdminPanel";
 import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder, type OrderTableState } from "@/lib/admin/store-orders";
 import { formatCents, formatInteger } from "@/lib/admin/table";
 import { can, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
@@ -21,6 +22,7 @@ const TAB_LABEL: Record<TabType, string> = {
   metricas: "Vendas e métricas",
   cupons: "Cupons",
   aparencia: "Aparência e integrações",
+  orcamentos: "Orçamentos & Preços",
 };
 
 const NETWORK_ERROR = "Sem conexão com o servidor. Confira a internet e tente de novo.";
@@ -816,6 +818,13 @@ export function StoreAdminClient({
               onCreate={() => document.getElementById("coupon-code")?.focus()}
             />
           </div>
+        </section>
+      )}
+
+      {/* Orçamentos & Preços (Simulador V2) */}
+      {activeTab === "orcamentos" && showTab("orcamentos") && (
+        <section className="panel">
+          <QuotesAdminPanel />
         </section>
       )}
 

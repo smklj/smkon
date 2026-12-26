@@ -127,6 +127,7 @@ export const STORE_TAB_PERMISSION = {
   metricas: "store.revenue.read",
   cupons: "store.coupons.write",
   aparencia: "store.settings.write",
+  orcamentos: "store.settings.write",
 } as const satisfies Record<string, Permission>;
 
 export type StoreTab = keyof typeof STORE_TAB_PERMISSION;

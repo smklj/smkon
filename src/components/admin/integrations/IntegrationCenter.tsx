@@ -9,6 +9,7 @@ import {
   type IntegrationItem,
   type WorkspaceIntegrations,
 } from "@/lib/integrations/center";
+import { IntegrationMetricsBar } from "./IntegrationMetricsBar";
 import { MetricoolCredentialsForm } from "./MetricoolCredentialsForm";
 import { RefreshButton } from "./RefreshButton";
 import { TestConnectionButton } from "./TestConnectionButton";
@@ -72,6 +73,7 @@ export function IntegrationCenter({ items, workspace }: { items: IntegrationItem
   const summary = centerSummary(items);
   return (
     <div className="integrations">
+      <IntegrationMetricsBar items={items} workspace={workspace} />
       <p className="readiness-summary">
         <strong>
           {summary.connected} de {summary.total}
