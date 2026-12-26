@@ -31,10 +31,10 @@ function calcDiscountRatio(product: StoreProduct): number {
 }
 
 const TABS: Array<{ key: VitrineTab; label: string }> = [
-  { key: "todos", label: "Tudo" },
-  { key: "fisico", label: "Físicos" },
-  { key: "digital", label: "Digitais" },
-  { key: "shopee", label: "Achados Shopee" },
+  { key: "todos", label: "Todos" },
+  { key: "fisico", label: "Produtos Físicos" },
+  { key: "digital", label: "Infoprodutos" },
+  { key: "shopee", label: "Achados da Shopee" },
   { key: "ofertas", label: "Com desconto" },
 ];
 
@@ -179,9 +179,9 @@ export function SmartDiscoveryShelf({
               </span>
               <h2 className="store-section-title">
                 {activeTab === "fisico"
-                  ? "Produtos físicos"
+                  ? "Produtos Físicos"
                   : activeTab === "digital"
-                    ? "Produtos digitais"
+                    ? "Infoprodutos"
                     : activeTab === "shopee"
                       ? "Achados da Shopee"
                       : activeTab === "ofertas"

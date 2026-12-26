@@ -9,7 +9,6 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconCode,
-  IconCpu,
   IconMessage,
   IconPackage,
   IconStar,
@@ -25,11 +24,10 @@ type StoreSidebarItem = {
 };
 
 const PRIMARY_ITEMS: StoreSidebarItem[] = [
-  { key: "home", label: "Início", href: "/", icon: <IconStar size={17} /> },
-  { key: "fisico", label: "Hardware", href: "/loja/produtos?tipo=fisico", icon: <IconCpu size={17} /> },
-  { key: "todos", label: "Catálogo", href: "/loja/produtos", icon: <IconBag size={17} /> },
+  { key: "fisico", label: "Produtos Físicos", href: "/loja/produtos?tipo=fisico", icon: <IconPackage size={17} /> },
   { key: "digital", label: "Infoprodutos", href: "/loja/produtos?tipo=digital", icon: <IconZap size={17} /> },
-  { key: "afiliado", label: "Achados Shopee", href: "/loja/produtos?tipo=afiliado", icon: <IconPackage size={17} /> },
+  { key: "afiliado", label: "Achados da Shopee", href: "/loja/produtos?tipo=afiliado", icon: <IconStar size={17} /> },
+  { key: "todos", label: "Catálogos", href: "/loja/produtos", icon: <IconBag size={17} /> },
   { key: "orcamentos", label: "Sites & APIs", href: "/loja/orcamentos", icon: <IconCode size={17} /> },
 ];
 
@@ -44,7 +42,7 @@ function resolveStoreKey(pathname: string, tipo: string | null): string {
   if (pathname.startsWith("/loja/rastrear") || pathname.startsWith("/loja/pedido")) return "rastrear";
   if (pathname.startsWith("/loja/suporte")) return "suporte";
   if (pathname.startsWith("/loja/produtos")) {
-    if (tipo === "fisico") return "fisico";
+    if (tipo === "fisico" || tipo === "hardware") return "fisico";
     if (tipo === "digital") return "digital";
     if (tipo === "afiliado" || tipo === "shopee") return "afiliado";
     return "todos";
@@ -108,6 +106,7 @@ export function StoreShell({
                     href={item.href}
                     draggable={false}
                     data-tooltip={item.label}
+                    data-store-primary-nav-item={PRIMARY_ITEMS.includes(item) ? item.key : undefined}
                     className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
                     aria-current={isItemActive ? "page" : undefined}
                     onClick={() => setExpanded(false)}
@@ -132,6 +131,7 @@ export function StoreShell({
                     href={item.href}
                     draggable={false}
                     data-tooltip={item.label}
+                    data-store-primary-nav-item={PRIMARY_ITEMS.includes(item) ? item.key : undefined}
                     className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
                     aria-current={isItemActive ? "page" : undefined}
                     onClick={() => setExpanded(false)}

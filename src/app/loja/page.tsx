@@ -105,7 +105,7 @@ export default async function LojaHomePage() {
         <CatalogStatusNotice source={catalogSource} retryHref="/loja" />
       ) : (
       <SmartDiscoveryShelf products={allProducts}>
-        {/* Ofertas do Dia + Produtos Físicos / Hardware */}
+        {/* Ofertas do Dia + Produtos Físicos */}
         <section className="store-section">
           <div className="store-section-header">
             <div>
@@ -135,7 +135,7 @@ export default async function LojaHomePage() {
             <div className="store-section-header">
               <div>
                 <span className="store-section-kicker">Acesso liberado após o pagamento</span>
-                <h2 className="store-section-title">Produtos digitais</h2>
+                <h2 className="store-section-title">Infoprodutos</h2>
               </div>
               <Link href="/loja/produtos?tipo=digital" className="store-section-link">
                 <span>Ver todos</span>
