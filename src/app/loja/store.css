@@ -7565,25 +7565,42 @@ span.store-variant-label { display: block; }
 }
 
 
-/* Desktop: mantém a marca presa ao início do cabeçalho em qualquer largura. */
+/* Desktop: header ocupa a viewport; logo ancora imediatamente após a sidebar. */
 @media (min-width: 961px) {
   .store-header-container {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    box-sizing: border-box;
     grid-template-columns: minmax(0, 1fr) minmax(280px, 520px) minmax(0, 1fr);
-    padding-left: calc(var(--store-sidebar-compact) + 18px);
+    padding: 0 28px 0 calc(var(--store-sidebar-compact) + 18px);
   }
 
-  /* O header permanece acima da sidebar expandida para a logo não desaparecer. */
+  /* A sidebar expandida permanece acima do header e da marca. */
   .store-shell.sidebar-expanded .store-header {
-    z-index: 65;
+    z-index: 50;
   }
 
   .store-header-left {
+    grid-column: 1;
     justify-self: start;
-    margin-left: 0;
+    align-self: center;
+    margin: 0;
+    min-width: max-content;
   }
 
   .store-logo {
     justify-self: start;
+    margin: 0;
+  }
+
+  .store-search-desktop-wrap {
+    grid-column: 2;
+  }
+
+  .store-header-tools {
+    grid-column: 3;
+    justify-self: end;
   }
 }
 
