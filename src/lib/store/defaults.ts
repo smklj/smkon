@@ -61,7 +61,7 @@ export function getDefaultStoreSettings(organizationId: string = "default"): Sto
       instagram: "https://instagram.com/smkonlj",
       tiktok: "https://www.tiktok.com/@smkonlj",
       youtube: "https://www.youtube.com/@smkonlj",
-      shopee: "",
+      shopee: "https://shopee.com.br/shop/1938578227",
     },
     shipping_origin_cep: "01001000",
     free_shipping_min_cents: 24900, // Frete grátis acima de R$ 249,00
