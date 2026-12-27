@@ -58,10 +58,10 @@ export function getDefaultStoreSettings(organizationId: string = "default"): Sto
     // Sem número real configurado, o link de WhatsApp não aparece (L0 P0-8).
     support_whatsapp: null,
     social_links: {
-      instagram: "https://instagram.com/smkonoficial",
-      tiktok: "https://tiktok.com/@smkonoficial",
-      youtube: "https://youtube.com/@smkonoficial",
-      shopee: "https://shopee.com.br",
+      instagram: "https://instagram.com/smkonlj",
+      tiktok: "https://www.tiktok.com/@smkonlj",
+      youtube: "https://www.youtube.com/@smkonlj",
+      shopee: "",
     },
     shipping_origin_cep: "01001000",
     free_shipping_min_cents: 24900, // Frete grátis acima de R$ 249,00
