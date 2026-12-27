@@ -7569,6 +7569,12 @@ span.store-variant-label { display: block; }
 @media (min-width: 961px) {
   .store-header-container {
     grid-template-columns: minmax(0, 1fr) minmax(280px, 520px) minmax(0, 1fr);
+    padding-left: calc(var(--store-sidebar-compact) + 18px);
+  }
+
+  /* O header permanece acima da sidebar expandida para a logo não desaparecer. */
+  .store-shell.sidebar-expanded .store-header {
+    z-index: 65;
   }
 
   .store-header-left {
