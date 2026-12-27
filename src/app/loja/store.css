@@ -7563,3 +7563,42 @@ span.store-variant-label { display: block; }
     transform: none;
   }
 }
+
+
+/* Desktop: mantém a marca presa ao início do cabeçalho em qualquer largura. */
+@media (min-width: 961px) {
+  .store-header-container {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 520px) minmax(0, 1fr);
+  }
+
+  .store-header-left {
+    justify-self: start;
+    margin-left: 0;
+  }
+
+  .store-logo {
+    justify-self: start;
+  }
+}
+
+/* Redes sociais: ícones de marca sem rótulos visíveis. */
+.store-footer-socials {
+  align-items: center;
+  gap: 18px;
+}
+
+.store-footer-social-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.store-footer-social-link:hover {
+  color: var(--gold-dark);
+  transform: translateY(-2px);
+}
