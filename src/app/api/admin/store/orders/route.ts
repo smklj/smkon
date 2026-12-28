@@ -18,6 +18,9 @@ import {
 } from "@/lib/admin/store-orders";
 import { pageInfo, parseTableState } from "@/lib/admin/table";
 import { log } from "@/lib/observability/log";
+import { sendStoreEmail } from "@/lib/store/email";
+import { buildOrderShippedEmail } from "@/lib/store/order-emails";
+import { siteBaseUrl } from "@/lib/store/digital-delivery-service";
 
 /**
  * Pedidos da Loja no Painel. Tudo com a sessão do usuário (RLS + funções do banco que conferem
@@ -132,14 +135,20 @@ export async function PATCH(request: Request) {
     // Estado atual lido com a sessão (RLS): pedido de outra organização não aparece.
     const current = await ctx.supabase
       .from("store_orders")
-      .select("id, status, payment_status, has_physical_items, tracking_code" as string)
+      .select("id, order_code, customer_name, customer_email, status, payment_status, has_physical_items, tracking_code, tracking_url" as string)
       .eq("id", orderId)
       .eq("organization_id", ctx.workspace.organizationId)
       .maybeSingle();
     if (current.error) throw current.error;
     if (!current.data) return jsonError(404, "order_not_found", "Pedido não encontrado.");
 
-    const snapshot = current.data as unknown as OrderSnapshot;
+    const currentRow = current.data as unknown as OrderSnapshot & {
+      order_code?: string;
+      customer_name?: string;
+      customer_email?: string;
+      tracking_url?: string | null;
+    };
+    const snapshot: OrderSnapshot = currentRow;
     const check = validateOrderUpdate(snapshot, {
       toStatus: optionalString(input.status),
       reason: optionalString(input.reason),
@@ -165,6 +174,26 @@ export async function PATCH(request: Request) {
 
     if (check.value.toStatus === "cancelled") {
       revalidateStorefront();
+    }
+
+    if (
+      (check.value.toStatus === "shipped" || (check.value.trackingCode && check.value.trackingCode !== snapshot.tracking_code)) &&
+      currentRow.order_code &&
+      currentRow.customer_email
+    ) {
+      await sendStoreEmail({
+        to: currentRow.customer_email,
+        ...buildOrderShippedEmail({
+          storeName: "SMKON Loja",
+          orderCode: currentRow.order_code,
+          customerName: currentRow.customer_name || "Cliente",
+          trackingCode: check.value.trackingCode || snapshot.tracking_code || null,
+          trackingUrl: check.value.trackingUrl || currentRow.tracking_url || null,
+          siteUrl: siteBaseUrl(),
+        }),
+      }).catch((err) => {
+        log("warn", "api.admin.store.orders.shipped_email_failed", { orderCode: currentRow.order_code, error: String(err) });
+      });
     }
 
     return NextResponse.json({ result: data });

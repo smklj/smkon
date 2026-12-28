@@ -396,6 +396,8 @@ export const STATIC_SITEMAP_PATHS: ReadonlyArray<{ path: string; changeFrequency
   { path: "/", changeFrequency: "daily", priority: 1 },
   { path: "/loja/produtos", changeFrequency: "daily", priority: 0.9 },
   { path: "/loja/orcamentos", changeFrequency: "monthly", priority: 0.5 },
+  { path: "/loja/sobre", changeFrequency: "monthly", priority: 0.4 },
+  { path: "/loja/suporte", changeFrequency: "monthly", priority: 0.4 },
   { path: "/loja/rastrear", changeFrequency: "monthly", priority: 0.3 },
   { path: "/loja/trocas", changeFrequency: "monthly", priority: 0.3 },
   { path: "/loja/termos", changeFrequency: "monthly", priority: 0.2 },

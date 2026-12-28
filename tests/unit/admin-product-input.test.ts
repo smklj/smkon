@@ -52,6 +52,11 @@ test("PATCH valida tipos e faixas iguais ao banco", () => {
     [{ image_urls: ["data:image/png;base64,AAAA"] }, "image_urls"],
     [{ image_urls: Array.from({ length: 13 }, (_, i) => `https://x.example/${i}.jpg`) }, "image_urls"],
     [{ digital_delivery_type: "email" }, "digital_delivery_type"],
+    [{ digital_asset_path: "/etc/passwd" }, "digital_asset_path"],
+    [{ digital_asset_path: "../secret/file.zip" }, "digital_asset_path"],
+    [{ digital_asset_path: "org\\file.zip" }, "digital_asset_path"],
+    [{ digital_external_url: "http://example.com/file" }, "digital_external_url"],
+    [{ digital_external_url: "javascript:alert(1)" }, "digital_external_url"],
     [{ digital_benefits: [1, 2] }, "digital_benefits"],
     [{ height_cm: 0.0 - 1 }, "height_cm"],
     [{ weight_grams: 1.5 }, "weight_grams"],
@@ -74,6 +79,23 @@ test("fotos: https e caminhos do site; duplicadas saem", () => {
   const result = parseProductPatch({ id: "x", image_urls: [" https://cdn.example/a.jpg ", "/uploads/b.webp", "https://cdn.example/a.jpg"] });
   assert.deepEqual(result, { ok: true, value: { image_urls: ["https://cdn.example/a.jpg", "/uploads/b.webp"] } });
   assert.deepEqual(parseProductPatch({ id: "x", image_urls: [] }), { ok: true, value: { image_urls: [] } });
+});
+
+test("entrega digital: aceita caminho relativo seguro no Storage e URL https externa", () => {
+  const ok = parseProductPatch({
+    id: "x",
+    digital_delivery_type: "file",
+    digital_asset_path: "org-123/pacote-pdv-v2.zip",
+    digital_external_url: "https://downloads.example.com/acesso",
+  });
+  assert.deepEqual(ok, {
+    ok: true,
+    value: {
+      digital_delivery_type: "file",
+      digital_asset_path: "org-123/pacote-pdv-v2.zip",
+      digital_external_url: "https://downloads.example.com/acesso",
+    },
+  });
 });
 
 test("cadastro: obrigatórios, modo válido, afiliado com link", () => {

@@ -4,7 +4,10 @@ import { log } from "@/lib/observability/log";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/validator";
 import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
-import { createDeliveryToken, finalizeDigitalDeliveries, type DeliveryToken } from "@/lib/store/digital-delivery-service";
+import { createDeliveryToken, finalizeDigitalDeliveries, siteBaseUrl, type DeliveryToken } from "@/lib/store/digital-delivery-service";
+import { sendStoreEmail } from "@/lib/store/email";
+import { buildPaymentApprovedEmail } from "@/lib/store/order-emails";
+import { getStoreSettings } from "@/lib/store/repository";
 import { isOrderClosed } from "@/lib/commerce/digital-delivery";
 import { recordPurchaseEvent } from "@/lib/analytics/server";
 import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
@@ -222,6 +225,20 @@ export async function POST(request: NextRequest) {
     if (mappedStatus === "approved" && order.has_digital_items && !idempotent && !orderClosed) {
       const delivery = await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
       log("info", "mp.webhook.digital_delivery", { orderCode: externalReference, emailStatus: delivery.emailStatus });
+    } else if (mappedStatus === "approved" && order.payment_status !== "approved" && !idempotent && !orderClosed) {
+      const storeSettings = await getStoreSettings(order.organization_id).catch(() => null);
+      const emailRes = await sendStoreEmail({
+        to: order.customer_email,
+        ...buildPaymentApprovedEmail({
+          storeName: storeSettings?.store_name || "SMKON Loja",
+          orderCode: order.order_code,
+          customerName: order.customer_name,
+          totalCents: expectedTotalCents || amountCents,
+          hasPhysical: Boolean(order.has_physical_items),
+          siteUrl: siteBaseUrl(),
+        }),
+      });
+      log("info", "mp.webhook.payment_approved_email", { orderCode: externalReference, sent: emailRes.sent });
     }
 
     if (mappedStatus === "cancelled" || mappedStatus === "rejected" || mappedStatus === "refunded") {

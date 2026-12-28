@@ -49,9 +49,9 @@ function buildRuleBasedReply(
   if (q.includes("shopee") || q.includes("afiliado") || q.includes("achado")) {
     return {
       reply:
-        "Os itens marcados como 'Shopee Oficial' são achados selecionados pela curadoria SMKON. Ao clicar em 'Comprar na Shopee', você é direcionado com segurança para finalizar a compra diretamente no site/app oficial da Shopee.",
+        "Os itens da seção Achados da Shopee são produtos selecionados pela SMKON com link de afiliado (podemos receber comissão pela indicação). Ao clicar em 'Ver na Shopee', você finaliza a compra diretamente no site ou app da Shopee, onde valem o preço, entrega e garantia do anúncio.",
       suggestions: ["Ver achados Shopee", "Produtos próprios SMKON"],
-      links: [{ label: "Ver Achados da Shopee", href: "/loja/produtos?tipo=shopee" }],
+      links: [{ label: "Ver Achados da Shopee", href: "/loja/produtos?tipo=afiliado" }],
     };
   }
 
@@ -67,7 +67,7 @@ function buildRuleBasedReply(
   if (q.includes("pix") || q.includes("pagamento") || q.includes("cart") || q.includes("parcel") || q.includes("boleto")) {
     return {
       reply:
-        "Aceitamos PIX com aprovação instantânea (QR Code e Copia e Cola) e Cartão de Crédito via Mercado Pago. Assim que o pagamento é aprovado, seu pedido avança automaticamente.",
+        "Aceitamos PIX (QR Code e Copia e Cola com aprovação rápida), Cartão de Crédito e Boleto Bancário processados pelo Mercado Pago. Assim que o pagamento é confirmado, seu pedido avança automaticamente.",
       suggestions: ["Como funciona a entrega digital?", "Prazo e frete"],
     };
   }
@@ -202,10 +202,12 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json(
       {
-        reply: "Tive uma instabilidade momentânea, mas você pode navegar pelo catálogo ou tentar novamente em alguns segundos.",
-        suggestions: ["Ver produtos", "Infoprodutos"],
+        error: "Serviço de suporte temporariamente indisponível.",
+        reply: "Tive uma instabilidade momentânea, mas você pode tentar novamente ou abrir um ticket na Central de Suporte.",
+        suggestions: ["Tentar novamente"],
+        links: [{ label: "Abrir ticket", href: "/loja/suporte" }],
       },
-      { status: 200 },
+      { status: 503 },
     );
   }
 }

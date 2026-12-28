@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import { hasVariants } from "@/lib/commerce/variants";
+import { safeHttpUrl } from "@/lib/security/url-safety";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import type { StoreProduct } from "@/lib/store/types";
 import { IconArrowUpRight, IconClose, IconHeart, IconHistory } from "./StoreIcons";
@@ -201,6 +202,7 @@ export function WishlistDrawer() {
 
             {resolvedProducts.map((product) => {
               const isShopee = product.fulfillment_mode === "external_affiliate";
+              const affiliateHref = isShopee ? safeHttpUrl(product.affiliate_url) : null;
               const img = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
               return (
                 <div key={product.id} className="store-drawer-item">
@@ -225,15 +227,21 @@ export function WishlistDrawer() {
 
                     <div className="wdrawer-item-actions">
                       {isShopee ? (
-                        <a
-                          href={product.affiliate_url || "#"}
-                          target="_blank"
-                          rel="noopener noreferrer sponsored"
-                          className="wdrawer-action-pill"
-                        >
-                          <span>Shopee</span>
-                          <IconArrowUpRight size={11} />
-                        </a>
+                        affiliateHref ? (
+                          <a
+                            href={affiliateHref}
+                            target="_blank"
+                            rel="noopener noreferrer sponsored"
+                            className="wdrawer-action-pill"
+                          >
+                            <span>Shopee</span>
+                            <IconArrowUpRight size={11} />
+                          </a>
+                        ) : (
+                          <span className="wdrawer-action-pill" aria-disabled="true">
+                            Link indisponível
+                          </span>
+                        )
                       ) : hasVariants(product.variant_option_names) ? (
                         <Link
                           href={`/loja/produtos/${product.slug}`}

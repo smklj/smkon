@@ -1,94 +1,53 @@
 # CONTINUITY_STATE.md — Estado de Continuidade da Sessão
 
-> **Fonte ativa de memória persistente** para retomada em outro computador sem perda de contexto.
+> **Fonte ativa de memória persistente** para retomada em outro computador ou outra IA sem perda de contexto.
+> **Para colocar a loja no ar hoje, leia também:** [`docs/GO_LIVE_HANDOFF.md`](GO_LIVE_HANDOFF.md).
 
 ## 1. Metadados da Sessão
-- **Data/Hora:** 2026-12-19 16:21:51 -03:00
-- **Branch Git Atual:** `integration/audit-onto-main` (4 commits à frente de `origin/main` antes deste checkpoint)
-- **Último Commit Anterior:** `172f89d` (`chore(rollout): include additive support_center_os01 migration and rollout manual actions`)
-- **Resumo do Objetivo Geral:** Consolidar a auditoria e evolução da loja/painel (`integration/audit-onto-main`) e preparar a retomada dos 3 Master Prompts anexados pelo operador:
-  1. Content Studio unificado de nível produção (Foto, Design, Vídeo, Áudio & IA);
-  2. Motor autônomo de Agentes de IA 24/7 (Workflows, Cron, Skills `SKILL.md`, Fábrica de Mídia e Publicação);
-  3. Conclusão e blindagem dos 17 Hubs de Integrações + Painel de Segurança & Admin.
+- **Data/Hora:** 28/12/2026
+- **Branch Git Atual:** `main`
+- **Resumo do Objetivo Geral:**
+  1. Concluir 100% da auditoria técnica, estética (Quiet Architectural Luxury), operacional (`/admin/loja`) e de segurança da **Loja Virtual SMKON** — **CONCLUÍDO em código**;
+  2. Publicar o código em `origin/main` + Cloudflare Worker `smkon` e deixar checklist exato de configuração externa (Mercado Pago, Melhor Envio, Resend, Domínio Próprio e cadastro de catálogo) em `docs/GO_LIVE_HANDOFF.md`;
+  3. Preservar as 3 frentes futuras (Content Studio v2, Agentes 24/7 e 17 Hubs de Integrações) para retomada posterior.
 
 ---
 
 ## 2. Progresso por Fase
 
-### A) Auditoria & Evolução da Loja Virtual (commits já presentes na branch)
-- `[x]` `c3ef6d5` — **Lote 1:** restaura typecheck com `next typegen`, sincroniza `database.types.ts` e prontidão real dos provedores.
-- `[x]` `c4c5ab1` — **Lote 2:** webhook fail-closed, checkout/pagamento 100% atômicos, frete server-side e guarda de polling.
-- `[x]` `83854fb` — **Lote 3:** interligação bidirecional SSOT Painel ↔ Loja, cache determinístico, auditoria e resumo em `/painel`.
-- `[x]` `172f89d` — **Rollout:** inclusão da migration aditiva `support_center_os01` e atualização de ações manuais de rollout.
+### A) Loja Virtual SMKON — Auditoria Completa (P0 + Design + Admin + Semana 1)
+- `[x]` **P0 Checkout & Integrações:** cupom descontado proporcionalmente no Mercado Pago Checkout Pro (Cartão/Boleto); `next.config.ts` com `images: { unoptimized: true }`; Melhor Envio lendo `MELHOR_ENVIO_SANDBOX` e `MELHOR_ENVIO_USER_AGENT`; `is_store_active` respeitado no checkout (`503`) e na vitrine.
+- `[x]` **P0 Orçamentos (`/loja/orcamentos`):** `upsert` seguro em `store_settings`, preservação de `__quote_engine_v2` ao salvar configurações e assinatura de token com `STORE_TOKEN_ENCRYPTION_KEY`/`SUPABASE_SECRET_KEY`.
+- `[x]` **E-mails Transacionais:** templates Quiet Luxury (`src/lib/store/order-emails.ts`) disparados via Resend na criação do pedido, aprovação de pagamento (físicos) e despacho/rastreio.
+- `[x]` **Design 100% Quiet Luxury & Acessibilidade:** remoção total dos mascotes 3D em suporte/bot, hero dark luxury sem névoa cinza, contraste WCAG AA (`--text-muted`, `--text-secondary`), `loja/not-found.tsx`, `loja/error.tsx`, `loja/sobre/page.tsx`, imagem OG `1200×630` (`public/brand/og-store.jpg`), limpeza de `/loja/pedido/[code]`, `store.css` sem seletores duplicados, páginas legais (`privacidade`, `termos`, `trocas`) dinâmicas e sem texto de rascunho.
+- `[x]` **Painel Admin (`/admin/loja`):** modal unificado Criar/Editar produto em Reais, upload direto de fotos do PC com compressão WebP automática (`/api/admin/store/products/upload` + `/api/store/media/[orgId]/[file]`), gestão de variações (`ProductVariantsDialog` + `/api/admin/store/variants`), moderação de avaliações (`ReviewsModerationPanel` + `/api/admin/store/reviews`), configuração completa de `store_settings` (corrigindo HTTP 400 silencioso), zero `window.alert()` (catraca `alert-nativo = 0`).
+- `[x]` **Segurança & Infra Semana 1:** cron automático de expiração PIX (`/api/cron/expire-pix-orders` + trigger `*/30 * * * *` em `cloudflare.config.ts`/`cloudflare/worker.ts`), rate limit persistente no Postgres (`src/lib/security/store-rate-limit.ts` + migration `20261228120000_store_public_rate_limit_rpc.sql`), `Permissions-Policy: payment=(self)` e espelho no Git das 2 migrations aplicadas apenas em produção (`20261219193857` e `20261219194114`).
+- `[ ]` **Go-Live Externo (Owner):** configurar secrets no Worker `smkon` (Mercado Pago, Melhor Envio, Resend), aplicar migrations pendentes no Supabase produção (`hpplboyysmfcjsnjrdmw`), cadastrar catálogo/dados legais em `/admin/loja` e rodar compra teste PIX. **Ver passo a passo completo em [`docs/GO_LIVE_HANDOFF.md`](GO_LIVE_HANDOFF.md).**
 
-### B) Master Prompt — 17 Hubs de Integrações & Segurança Admin
-- `[ ]` **Fase 0:** Auditoria mecânica e `docs/INTEGRATIONS_AUDIT.md` (ainda não iniciado).
-- `[ ]` **Fase 1:** Núcleo unificado (`integrations/core/`, `TokenVault`, `WebhookIngress`).
-- `[ ]` **Fase 2:** Implementação dos 17 hubs em lotes (2A, 2B, 2C, 2D).
-- `[ ]` **Fase 3:** Interligação real com o painel de Segurança & Admin.
-- `[ ]` **Fase 4:** UX operacional dos hubs + RBAC.
-- `[ ]` **Fase 5:** Revisão adversarial, testes e `docs/MANUAL_CREDENTIALS_GUIDE.md`.
-
-### C) Master Prompt — Content Studio Unificado v2
-- `[ ]` **Fase 0:** Auditoria, ADR, `docs/CONTENT_STUDIO_STATUS.md`, schema v2, tempo racional, `CommandHistoryManager`, `ShortcutManager`, `capabilities.ts`, sanitizador SVG e storage OPFS/IndexedDB (ainda não iniciado; há documentação prévia em `docs/STUDIO_*.md` e `docs/F*_*.md`).
-
-### D) Master Prompt — Motor Autônomo de Agentes 24/7
-- `[ ]` **Fase 0:** Auditoria e `docs/agents-architecture-state.md` (ainda não iniciado; há documentação prévia em `docs/S14_*.md`, `docs/S24_MISSOES.md`, `docs/S25_CAIXA_APROVACAO.md`).
+### B) Frentes Futuras Preservadas (Pós Go-Live da Loja)
+- **17 Hubs de Integrações:** estrutura inicial já integrada em `main` (`2663991`); evolução detalhada por hub segue pendente de Fase 0 conforme priorização do owner.
+- **Content Studio Unificado v2:** pendente de Fase 0 (documentação prévia em `docs/STUDIO_*.md` e `docs/F*_*.md`).
+- **Motor Autônomo de Agentes 24/7:** pendente de Fase 0 (documentação prévia em `docs/S14_*.md`, `docs/S24_MISSOES.md`, `docs/S25_CAIXA_APROVACAO.md`).
 
 ---
 
-## 3. Matriz dos 17 Hubs de Integração (Estado na Pausa)
-
-| # | Integração | Status no Código (nesta sessão) | Próximo Passo |
-|---|---|---|---|
-| 1 | Instagram | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 2 | Facebook | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 3 | TikTok (Social) | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 4 | YouTube | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 5 | Pinterest | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 6 | LinkedIn | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 7 | X / Twitter | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 8 | Threads | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 9 | Mercado Livre | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 10 | Shopify | Pendente de auditoria da Fase 0 | Mapear em `docs/INTEGRATIONS_AUDIT.md` |
-| 11 | Cakto / Káto | Pendente de confirmação do slug real no repo | Confirmar no repo na Fase 0 |
-| 12 | TikTok Shop — Seller | Pendente de auditoria da Fase 0 | Separar do fluxo Social e Affiliate |
-| 13 | TikTok Shop — Affiliate | Pendente de auditoria da Fase 0 | Separar do fluxo Social e Seller |
-| 14 | Amazon Associados | Pendente de auditoria da Fase 0 | Mapear PA-API 5.0 / SigV4 |
-| 15 | Stripe | Pendente de auditoria da Fase 0 | Verificar `Stripe-Signature`, idempotência, test/live |
-| 16 | Meta Ads | Pendente de auditoria da Fase 0 | Mapear Marketing API / Ad Account |
-| 17 | Google Ads | Pendente de auditoria da Fase 0 | Mapear Developer Token / MCC |
-
-> **Nota:** Já existem arquivos históricos de referência em `docs/` (`INTEGRATION_STATUS.md`, `S11_HANDOFF.md`, `S17_HANDOFF.md`, `S18_HANDOFF.md`, `S19_HANDOFF.md`, `HOMOLOGACAO_MARKETPLACES_WEBHOOKS.md`, `PENDENCIAS_MANUAIS.md`). Use-os como base sem assumir que o status está atualizado sem conferir o código.
-
----
-
-## 4. Decisões Arquiteturais Travadas (NÃO REVERTER)
-- **Stack principal:** Next.js `16.5.1` + React `19.3.1` + Supabase (`@supabase/ssr`, `@supabase/supabase-js`) + Cloudflare via `vinext` / `@vinext/cloudflare` (`cf` CLI).
-- **Mídia local já instalada:** `@huggingface/transformers` (`4.3.2`), `mediabunny` (`1.66.5`), `gsap` (`^3.15.1`).
+## 3. Decisões Arquiteturais Travadas (NÃO REVERTER)
+- **Stack principal:** Next.js `16.5.1` + React `19.3.1` + Supabase (`@supabase/ssr`, `@supabase/supabase-js`) + Cloudflare Workers via `vinext` / `@vinext/cloudflare` (`cf` CLI).
 - **Node:** `>=22.18 <23`, projeto ESM (`"type": "module"`).
-- **Regras Next.js:** Manter o bloco `<!-- BEGIN:nextjs-agent-rules -->` em `AGENTS.md` (gerado automaticamente por `next dev`).
-- **Higiene do repositório:** `supabase/.temp/` adicionado ao `.gitignore` para manter a árvore limpa.
+- **Regras Next.js:** Manter o bloco `<!-- BEGIN:nextjs-agent-rules -->` em `AGENTS.md`.
+- **Segurança:** zero segredos no Git, webhooks fail-closed, escrita de status de pedidos somente via RPC `store_admin_update_order` / `store_confirm_payment`, migrations remotas somente com autorização explícita do owner.
+- **Catraca de qualidade:** `tests/unit/admin-inventory-ratchet.test.ts` agora trava `alert-nativo <= 0`.
 
 ---
 
-## 5. Estado Técnico Atual
-- **Nenhuma edição de código-fonte foi feita nesta sessão** (apenas criação dos arquivos de handoff/continuidade e ajuste do `.gitignore`).
-- **Último estado de verificação:** Não reexecutado nesta pausa para evitar demora; no outro PC, validar imediatamente com:
-  - `npm run typecheck` (`next typegen && tsc --noEmit`)
-  - `npm run lint` (`eslint .`)
-  - `npm test` (`node --test "tests/unit/**/*.test.ts"`)
-  - `npm run build` (`next build`)
+## 4. Baseline Técnica Validada (28/12/2026)
+- `npm run typecheck` (`next typegen && tsc --noEmit`): **0 erros**
+- `npm run test:unit` (`node --test "tests/unit/**/*.test.ts"`): **1.015 / 1.015 passando**
+- `npx eslint` nos arquivos modificados/criados: **0 erros, 0 avisos**
+- `npm run build:vinext` + `npm run check:worker`: **490 arquivos, 1,12 MB gzip** (limite 3,00 MB)
 
 ---
 
-## 6. Dependências de Ambiente (SEM SEGREDOS)
-- Arquivo de exemplo no repositório: `.env.example` (não alterado nesta sessão).
-- **Nenhum segredo ou arquivo `.env` foi commitado.**
-- Consultar `docs/SEGREDOS.md` e `docs/PENDENCIAS_MANUAIS.md` para os nomes das variáveis e ações manuais já catalogadas no projeto.
-
----
-
-## 7. Próximo Passo Exato de Retomada
-1. Confirmar com o usuário qual frente iniciar primeiro (1: **Content Studio Fase 0**, 2: **Agentes 24/7 Fase 0**, ou 3: **17 Hubs de Integrações Fase 0**), já que os 3 master prompts foram colados juntos nesta sessão.
-2. Após a escolha, executar **exclusivamente a Fase 0 (somente leitura/auditoria + documentação)** da frente escolhida antes de editar código de produção.
+## 5. Próximo Passo Exato de Retomada
+1. Abrir [`docs/GO_LIVE_HANDOFF.md`](GO_LIVE_HANDOFF.md) e executar os Passos 1 a 6 com o owner para ativar **Mercado Pago + Melhor Envio + Resend** em produção e fazer a primeira compra teste PIX.
+2. Só após a loja estar vendendo em produção, escolher qual das 3 frentes futuras retomar (Content Studio v2, Agentes 24/7 ou aprofundamento dos 17 Hubs).

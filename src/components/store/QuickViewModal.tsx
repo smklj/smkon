@@ -7,7 +7,8 @@ import { useCart } from "@/lib/store/cart-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { safeHttpUrl } from "@/lib/security/url-safety";
 import { IconArrowUpRight, IconCheck, IconClose, IconZap } from "./StoreIcons";
-import { formatBRL, interestFreeOffer } from "@/lib/commerce/pricing";
+import { formatBRL, interestFreeOffer, pixPriceCents } from "@/lib/commerce/pricing";
+import { AFFILIATE_DISCLOSURE } from "@/lib/commerce/product-card";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { isDemoProductId } from "@/lib/store/catalog-source";
 import { describeStock } from "@/lib/commerce/stock";
@@ -37,7 +38,9 @@ export function QuickViewModal({
   const isDemo = isDemoProductId(product.id);
   const stock = describeStock(product);
   const canBuy = stock.purchasable && !isDemo;
+  const pixCents = isShopee ? null : pixPriceCents(product.price_cents, paymentTerms);
   const installments = isShopee ? null : interestFreeOffer(product.price_cents, paymentTerms);
+  const affiliateHref = safeHttpUrl(product.affiliate_url);
 
   return (
     <div
@@ -83,6 +86,11 @@ export function QuickViewModal({
               <div className="store-quickview-price">
                 {formatBRL(product.price_cents)}
               </div>
+              {pixCents !== null && (
+                <div className="store-quickview-pix">
+                  {formatBRL(pixCents)} no Pix
+                </div>
+              )}
               {installments && (
                 <div className="store-quickview-installments">
                   ou {installments.count}x de {formatBRL(installments.installmentCents)} sem juros
@@ -91,20 +99,22 @@ export function QuickViewModal({
             </div>
 
             <p className="store-quickview-desc">
-              {product.short_description || product.description || "Produto selecionado no catálogo oficial SMKON."}
+              {product.short_description || product.description || "Produto selecionado no catálogo SMKON."}
             </p>
+
+            {isShopee && <p className="pcard-disclosure">{AFFILIATE_DISCLOSURE}</p>}
 
             <div className="store-quickview-assurance">
               {isDigital ? (
                 <>
                   <IconZap size={14} />
-                  <span>Liberação automática imediata após pagamento</span>
+                  <span>Liberação automática após a confirmação do pagamento</span>
                 </>
               ) : (
                 <>
                   <IconCheck size={14} />
                   <span>
-                    {isShopee ? "Compra finalizada no site oficial Shopee" : "Envio rastreado para todo o Brasil"}
+                    {isShopee ? "Compra finalizada diretamente na Shopee" : "Envio rastreado para todo o Brasil"}
                   </span>
                 </>
               )}
@@ -112,15 +122,21 @@ export function QuickViewModal({
 
             <div className="store-quickview-actions">
               {isShopee ? (
-                <a
-                  href={safeHttpUrl(product.affiliate_url) || "#"}
-                  target="_blank"
-                  rel="noopener noreferrer sponsored"
-                  className="store-btn store-btn-primary store-quickview-cta"
-                >
-                  <span>Ver na Shopee</span>
-                  <IconArrowUpRight size={14} />
-                </a>
+                affiliateHref ? (
+                  <a
+                    href={affiliateHref}
+                    target="_blank"
+                    rel="noopener noreferrer sponsored"
+                    className="store-btn store-btn-primary store-quickview-cta"
+                  >
+                    <span>Ver na Shopee</span>
+                    <IconArrowUpRight size={14} />
+                  </a>
+                ) : (
+                  <span className="store-btn store-btn-secondary store-quickview-cta" aria-disabled="true">
+                    Link indisponível
+                  </span>
+                )
               ) : hasVariants(product.variant_option_names) && canBuy ? (
                 <Link
                   href={`/loja/produtos/${product.slug}`}

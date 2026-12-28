@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -131,71 +132,36 @@ export default async function OrderPage({ params }: Props) {
   const pixCopyCode = isUnpayableOrder ? null : order.pix_payment?.qr_code || null;
   const emailReady = getStoreEmailStatus().configured;
 
+  const statusTone = isCancelled ? "is-cancelled" : isPaid ? "is-paid" : "is-pending";
+
   return (
-    <div style={{ paddingTop: "0.5rem", paddingBottom: "2.5rem" }}>
+    <div className="order-page">
       <CheckoutStepper currentStep={isPaid ? 4 : 3} />
 
       {/* Banner de Status */}
       <div
-        className={`store-flow-card ${
+        className={`store-flow-card order-status-banner ${
           isCancelled ? "is-status-cancelled" : isPaid ? "is-status-paid" : "is-status-pending"
         }`}
-        style={{ marginBottom: "1.35rem" }}
       >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "1rem",
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "0.95rem" }}>
-            <div
-              style={{
-                width: "48px",
-                height: "48px",
-                borderRadius: "var(--radius-md)",
-                display: "grid",
-                placeItems: "center",
-                background: isCancelled
-                  ? "#FEE2E2"
-                  : isPaid
-                    ? "#DCFCE7"
-                    : "var(--gold-soft)",
-                border: isCancelled
-                  ? "1px solid #F3C6C6"
-                  : isPaid
-                    ? "1px solid #B7DEC6"
-                    : "1px solid var(--gold-border)",
-                color: isCancelled ? "var(--danger)" : isPaid ? "var(--success)" : "var(--gold-dark)",
-                flexShrink: 0,
-              }}
-            >
-              {isCancelled ? <IconClose size={24} /> : isPaid ? <IconCheck size={24} /> : <IconClock size={24} />}
+        <div className="order-status-row">
+          <div className="order-status-lead">
+            <div className={`order-badge-icon ${statusTone}`} aria-hidden="true">
+              {isCancelled ? <IconClose size={22} /> : isPaid ? <IconCheck size={22} /> : <IconClock size={22} />}
             </div>
 
             <div>
-              <span
-                style={{
-                  fontSize: "0.74rem",
-                  fontWeight: 700,
-                  letterSpacing: "0.06em",
-                  textTransform: "uppercase",
-                  color: isCancelled ? "var(--danger)" : isPaid ? "var(--success)" : "var(--gold-dark)",
-                }}
-              >
+              <span className={`order-status-code ${statusTone}`}>
                 PEDIDO {order.order_code}
               </span>
-              <h1 style={{ fontSize: "1.4rem", fontWeight: 600, letterSpacing: "-0.02em", color: "var(--text-primary)", margin: "0.15rem 0 0.2rem" }}>
+              <h1 className="order-status-title">
                 {isCancelled
                   ? "Pedido Cancelado ou Recusado"
                   : isPaid
                     ? "Pagamento Confirmado com Sucesso!"
                     : "Pedido Registrado — Aguardando Pagamento"}
               </h1>
-              <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              <p className="order-status-meta">
                 Realizado em {new Date(order.created_at).toLocaleDateString("pt-BR")} às{" "}
                 {new Date(order.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} ·{" "}
                 {order.customer_name}
@@ -203,9 +169,9 @@ export default async function OrderPage({ params }: Props) {
             </div>
           </div>
 
-          <div style={{ textAlign: "right" }}>
-            <span style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)" }}>Total do Pedido</span>
-            <strong style={{ fontSize: "1.5rem", color: "var(--text-primary)" }}>{formatMoney(order.total_amount_cents)}</strong>
+          <div className="order-status-total">
+            <span>Total do Pedido</span>
+            <strong>{formatMoney(order.total_amount_cents)}</strong>
           </div>
         </div>
       </div>
@@ -214,15 +180,15 @@ export default async function OrderPage({ params }: Props) {
       {!isCancelled && (
         <div className="store-order-timeline">
           <div className="store-timeline-step is-done">
-            <strong style={{ display: "block", marginBottom: "0.15rem" }}>1. Pedido Criado</strong>
+            <strong>1. Pedido Criado</strong>
             <span>Estoque reservado com segurança</span>
           </div>
           <div className={`store-timeline-step ${isPaid ? "is-done" : "is-current"}`}>
-            <strong style={{ display: "block", marginBottom: "0.15rem" }}>2. Pagamento</strong>
+            <strong>2. Pagamento</strong>
             <span>{isPaid ? "Confirmado via Mercado Pago" : "Aguardando compensação"}</span>
           </div>
           <div className={`store-timeline-step ${isShippedOrDelivered || isDelivered ? "is-done" : isPaid ? "is-current" : ""}`}>
-            <strong style={{ display: "block", marginBottom: "0.15rem" }}>3. Logística / Digital</strong>
+            <strong>3. Logística / Digital</strong>
             <span>
               {isPaid
                 ? isShippedOrDelivered
@@ -232,7 +198,7 @@ export default async function OrderPage({ params }: Props) {
             </span>
           </div>
           <div className={`store-timeline-step ${isDelivered ? "is-done" : ""}`}>
-            <strong style={{ display: "block", marginBottom: "0.15rem" }}>4. Conclusão</strong>
+            <strong>4. Conclusão</strong>
             <span>{isDelivered ? "Pedido entregue" : "Acompanhe pelo rastreio"}</span>
           </div>
         </div>
@@ -271,37 +237,16 @@ export default async function OrderPage({ params }: Props) {
 
       {/* Cartão / Boleto pendente com URL de checkout */}
       {!isPaid && !isCancelled && !isPix && !isUnpayableOrder && (
-        <div
-          className="store-flow-card is-status-pending"
-          style={{
-            marginBottom: "1.5rem",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "1rem",
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
-            <div
-              style={{
-                width: "44px",
-                height: "44px",
-                borderRadius: "var(--radius-md)",
-                background: "var(--gold-soft)",
-                border: "1px solid var(--gold-border)",
-                color: "var(--gold-dark)",
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              {order.payment_method === "boleto" ? <IconBarcode size={22} /> : <IconCreditCard size={22} />}
+        <div className="store-flow-card is-status-pending order-resume-pay">
+          <div className="order-resume-pay-lead">
+            <div className="order-badge-icon is-pending" aria-hidden="true">
+              {order.payment_method === "boleto" ? <IconBarcode size={20} /> : <IconCreditCard size={20} />}
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 800, color: "var(--text-primary)" }}>
+              <h2 className="order-resume-pay-title">
                 Concluir pagamento ({getPaymentMethodLabel(order.payment_method)})
               </h2>
-              <p style={{ margin: "0.2rem 0 0", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+              <p className="order-status-meta">
                 {hasCheckoutUrl
                   ? "Se a janela do Mercado Pago não abriu ou foi fechada, retome sua cobrança abaixo."
                   : "Pedido aguardando processamento de pagamento no gateway."}
@@ -315,9 +260,8 @@ export default async function OrderPage({ params }: Props) {
               target="_blank"
               rel="noopener noreferrer"
               className="store-btn store-btn-primary"
-              style={{ textDecoration: "none" }}
             >
-              Pagar no Mercado Pago
+              <span>Pagar no Mercado Pago</span>
               <IconArrowUpRight size={15} />
             </a>
           )}
@@ -344,61 +288,27 @@ export default async function OrderPage({ params }: Props) {
             </h2>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}>
+          <div className="order-items-list">
             {order.items.map((item) => {
               const isDigital = item.fulfillment_mode === "internal_digital";
               return (
-                <div
-                  key={item.id}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "64px minmax(0, 1fr) auto",
-                    gap: "0.9rem",
-                    alignItems: "center",
-                    paddingBottom: "0.9rem",
-                    borderBottom: "1px solid rgba(9, 9, 11, 0.07)",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: "64px",
-                      height: "64px",
-                      borderRadius: "10px",
-                      background: "#f4f4f5",
-                      border: "1px solid rgba(9, 9, 11, 0.08)",
-                      overflow: "hidden",
-                      display: "grid",
-                      placeItems: "center",
-                    }}
-                  >
+                <div key={item.id} className="order-item-row">
+                  <div className="order-item-thumb">
                     {item.image_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={item.image_url} alt={item.product_name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <Image src={item.image_url} alt={item.product_name} width={64} height={64} className="order-item-img" />
                     ) : (
                       <IconPackage size={20} />
                     )}
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <Link
-                      href={`/loja/produtos/${item.product_slug}`}
-                      style={{
-                        fontSize: "0.95rem",
-                        fontWeight: 700,
-                        color: "#09090b",
-                        textDecoration: "none",
-                        display: "block",
-                      }}
-                    >
+                  <div className="order-item-body">
+                    <Link href={`/loja/produtos/${item.product_slug}`} className="order-item-name">
                       {item.product_name}
                     </Link>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
-                      <span
-                        className={`store-mode-pill ${isDigital ? "is-digital" : "is-physical"}`}
-                        style={{ padding: "0.14rem 0.5rem", fontSize: "0.68rem" }}
-                      >
+                    <div className="order-item-meta-row">
+                      <span className={`store-mode-pill ${isDigital ? "is-digital" : "is-physical"}`}>
                         {isDigital ? "Digital" : "Físico"}
                       </span>
-                      <span style={{ fontSize: "0.8rem", color: "#52525b" }}>
+                      <span className="order-item-qty">
                         {item.quantity}x {formatMoney(item.unit_price_cents)}
                       </span>
                     </div>
@@ -413,7 +323,7 @@ export default async function OrderPage({ params }: Props) {
                       />
                     )}
                   </div>
-                  <strong style={{ color: "#09090b", fontSize: "0.98rem" }}>
+                  <strong className="order-item-subtotal">
                     {formatMoney(item.subtotal_cents)}
                   </strong>
                 </div>
@@ -421,55 +331,36 @@ export default async function OrderPage({ params }: Props) {
             })}
           </div>
 
-          <div
-            style={{
-              marginTop: "1rem",
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.5rem",
-              fontSize: "0.88rem",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#52525b" }}>
+          <div className="order-totals">
+            <div className="order-total-row">
               <span>Subtotal dos itens</span>
               <span>{formatMoney(order.items_subtotal_cents)}</span>
             </div>
             {order.discount_amount_cents > 0 && (
-              <div style={{ display: "flex", justifyContent: "space-between", color: "#15803d", fontWeight: 600 }}>
+              <div className="order-total-row is-discount">
                 <span>Desconto aplicado</span>
-                <span>-{formatMoney(order.discount_amount_cents)}</span>
+                <span>−{formatMoney(order.discount_amount_cents)}</span>
               </div>
             )}
-            <div style={{ display: "flex", justifyContent: "space-between", color: "#52525b" }}>
+            <div className="order-total-row">
               <span>Frete e envio</span>
               <span>
                 {order.shipping_amount_cents === 0 ? (
-                  <strong style={{ color: "#15803d" }}>Grátis</strong>
+                  <strong className="order-free-label">Grátis</strong>
                 ) : (
                   formatMoney(order.shipping_amount_cents)
                 )}
               </span>
             </div>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "baseline",
-                paddingTop: "0.8rem",
-                marginTop: "0.25rem",
-                borderTop: "1px solid rgba(9, 9, 11, 0.1)",
-              }}
-            >
-              <strong style={{ fontSize: "1rem", color: "var(--text-primary)" }}>Total</strong>
-              <strong style={{ fontSize: "1.35rem", fontWeight: 600, color: "var(--text-primary)" }}>
-                {formatMoney(order.total_amount_cents)}
-              </strong>
+            <div className="order-total-final">
+              <strong>Total</strong>
+              <strong>{formatMoney(order.total_amount_cents)}</strong>
             </div>
           </div>
         </section>
 
         {/* Coluna direita: Entrega, Pagamento & Eventos */}
-        <aside style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+        <aside className="order-aside">
           <section className="store-flow-card">
             <div className="store-flow-card-head">
               <h2 className="store-flow-card-title">
@@ -479,9 +370,9 @@ export default async function OrderPage({ params }: Props) {
             </div>
 
             {order.shipping_address ? (
-              <div style={{ fontSize: "0.86rem", color: "#3f3f46", lineHeight: 1.6 }}>
-                <p style={{ margin: "0 0 0.5rem" }}>
-                  <strong style={{ color: "#09090b" }}>
+              <div className="order-address">
+                <p>
+                  <strong>
                     {order.shipping_address.street}, {order.shipping_address.number}
                   </strong>
                   {order.shipping_address.complement ? ` — ${order.shipping_address.complement}` : ""}
@@ -492,41 +383,33 @@ export default async function OrderPage({ params }: Props) {
                   CEP: {order.shipping_address.postalCode}
                 </p>
                 {order.shipping_carrier_name && (
-                  <p style={{ margin: "0.65rem 0 0", color: "#52525b", fontSize: "0.82rem" }}>
-                    Transportadora: <strong style={{ color: "#09090b" }}>{order.shipping_carrier_name}</strong>
+                  <p className="order-carrier">
+                    Transportadora: <strong>{order.shipping_carrier_name}</strong>
                     {order.shipping_service_name ? ` (${order.shipping_service_name})` : ""}
                     {order.shipping_estimated_days ? ` · ${order.shipping_estimated_days} dias úteis` : ""}
                   </p>
                 )}
               </div>
             ) : (
-              <p style={{ margin: 0, fontSize: "0.86rem", color: "#15803d", fontWeight: 600 }}>
+              <p className="order-digital-badge">
                 Entrega 100% digital vinculada ao e-mail {order.customer_email}.
               </p>
             )}
 
             {order.tracking_code && (
-              <div
-                style={{
-                  marginTop: "0.95rem",
-                  padding: "0.75rem 0.9rem",
-                  borderRadius: "10px",
-                  background: "#f8f8fa",
-                  border: "1px solid rgba(9, 9, 11, 0.08)",
-                  fontSize: "0.82rem",
-                }}
-              >
-                Código de rastreio:{" "}
-                <strong style={{ color: "#09090b" }}>{order.tracking_code}</strong>
+              <div className="order-tracking-box">
+                <span>Código de rastreio: </span>
+                <strong>{order.tracking_code}</strong>
                 {safeTrackingUrl && (
-                  <div style={{ marginTop: "0.35rem" }}>
+                  <div className="order-tracking-link-wrap">
                     <a
                       href={safeTrackingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ color: "var(--gold-dark)", fontWeight: 700, textDecoration: "none" }}
+                      className="order-tracking-link"
                     >
-                      Rastrear na transportadora ↗
+                      <span>Rastrear na transportadora</span>
+                      <IconArrowUpRight size={13} />
                     </a>
                   </div>
                 )}
@@ -534,19 +417,17 @@ export default async function OrderPage({ params }: Props) {
             )}
 
             {order.shipment_events && order.shipment_events.length > 0 && (
-              <div style={{ marginTop: "1rem", paddingTop: "0.9rem", borderTop: "1px solid rgba(9, 9, 11, 0.08)" }}>
-                <strong style={{ display: "block", fontSize: "0.78rem", color: "#52525b", textTransform: "uppercase", marginBottom: "0.6rem" }}>
-                  Movimentações
-                </strong>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+              <div className="order-events">
+                <strong className="order-events-title">Movimentações</strong>
+                <div className="order-events-list">
                   {order.shipment_events.map((ev) => (
-                    <div key={ev.id} style={{ fontSize: "0.8rem", color: "#3f3f46" }}>
-                      <strong style={{ color: "#09090b" }}>{ev.description}</strong>
-                      <div style={{ fontSize: "0.74rem", color: "#71717a" }}>
+                    <div key={ev.id} className="order-event-row">
+                      <strong>{ev.description}</strong>
+                      <span>
                         {new Date(ev.occurred_at).toLocaleDateString("pt-BR")} às{" "}
                         {new Date(ev.occurred_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                         {ev.location ? ` · ${ev.location}` : ""}
-                      </div>
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -562,42 +443,29 @@ export default async function OrderPage({ params }: Props) {
               </h2>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.85rem", color: "#3f3f46" }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <div className="order-pay-rows">
+              <div className="order-pay-row">
                 <span>Método</span>
-                <strong style={{ color: "#09090b" }}>{getPaymentMethodLabel(order.payment_method)}</strong>
+                <strong>{getPaymentMethodLabel(order.payment_method)}</strong>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <div className="order-pay-row">
                 <span>Status</span>
-                <strong style={{ color: isCancelled ? "var(--danger)" : isPaid ? "var(--success)" : "var(--gold-dark)" }}>
+                <strong className={`order-pay-status ${statusTone}`}>
                   {isCancelled ? "Cancelado / Recusado" : isPaid ? "Aprovado" : "Aguardando"}
                 </strong>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <div className="order-pay-row">
                 <span>Comprovante</span>
                 <span>{order.customer_email}</span>
               </div>
             </div>
 
-            <div style={{ display: "grid", gap: "0.55rem", marginTop: "1.1rem" }}>
-              <Link
-                href="/loja/rastrear"
-                className="store-btn store-btn-secondary"
-                style={{ justifyContent: "center", textDecoration: "none", fontSize: "0.84rem" }}
-              >
-                <IconShield size={14} /> Consultar em Meus Pedidos
+            <div className="order-pay-actions">
+              <Link href="/loja/rastrear" className="store-btn store-btn-secondary store-btn-block">
+                <IconShield size={14} />
+                <span>Consultar em Meus Pedidos</span>
               </Link>
-              <Link
-                href="/loja"
-                style={{
-                  textAlign: "center",
-                  fontSize: "0.82rem",
-                  fontWeight: 700,
-                  color: "#52525b",
-                  textDecoration: "none",
-                  paddingTop: "0.25rem",
-                }}
-              >
+              <Link href="/" className="order-back-link">
                 Voltar à Vitrine SMKON
               </Link>
             </div>

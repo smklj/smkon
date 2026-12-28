@@ -184,12 +184,14 @@ export async function runConnectionTest(id: ConnectionTestId, deps: ConnectionTe
     case "melhor_envio": {
       const token = env1(env, "MELHOR_ENVIO_TOKEN");
       if (!token) return missing();
-      // Mesmo host da cotação da loja (src/lib/integrations/melhor-envio/client.ts usa produção).
+      const useSandbox = env1(env, "MELHOR_ENVIO_SANDBOX") === "true";
+      const base = useSandbox ? "https://sandbox.melhorenvio.com.br" : "https://melhorenvio.com.br";
+      const userAgent = env1(env, "MELHOR_ENVIO_USER_AGENT") || "SMKON Commerce (contato@smkon.com.br)";
       return httpTest(deps, {
-        url: "https://melhorenvio.com.br/api/v2/me",
+        url: `${base}/api/v2/me`,
         init: {
           method: "GET",
-          headers: { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": "SMKON Commerce (contato@smkon.com.br)" },
+          headers: { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": userAgent },
         },
       });
     }

@@ -10,6 +10,11 @@ import {
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  // Cloudflare Workers (vinext) não roda o servidor nativo de otimização /_next/image;
+  // unoptimized: true permite fotos do Supabase Storage, Shopee CDN e URLs HTTPS sem erro 500.
+  images: {
+    unoptimized: true,
+  },
   async headers() {
     return [
       {

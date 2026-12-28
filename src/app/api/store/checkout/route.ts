@@ -9,7 +9,8 @@ import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
 import { withFreeShipping } from "@/lib/commerce/shipping";
 import { resolveOrderCoupon } from "@/lib/commerce/cart";
 import { hasVariants, variantLabel } from "@/lib/commerce/variants";
-import { checkStoreRateLimit, getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
+import { getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 import {
   firstInvalidField,
   normalizeCheckoutCustomer,
@@ -18,6 +19,8 @@ import {
   type CheckoutFormValues,
 } from "@/lib/commerce/checkout-form";
 import { getCheckoutReadiness } from "@/lib/store/checkout-readiness";
+import { sendStoreEmail } from "@/lib/store/email";
+import { buildOrderCreatedEmail } from "@/lib/store/order-emails";
 import { sanitizeOrderAttribution } from "@/lib/analytics/attribution";
 import { serverMayRecordMeasurement } from "@/lib/analytics/consent";
 import { recordOrderAttribution } from "@/lib/analytics/server";
@@ -36,7 +39,12 @@ function generateValidOrderCode(): string {
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request);
-    const rate = checkStoreRateLimit(`checkout:${clientIp}`, 15, 5 * 60 * 1000);
+    const rate = await consumeStoreRateLimit({
+      scope: "store_checkout",
+      subject: clientIp,
+      maxRequests: 15,
+      windowMs: 5 * 60 * 1000,
+    });
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Muitas tentativas de checkout. Aguarde alguns instantes.", code: "rate_limited" },
@@ -162,6 +170,16 @@ export async function POST(request: NextRequest) {
     const mpItems: Array<{ id: string; title: string; quantity: number; unit_price: number; description: string }> = [];
 
     const organizationId = dbProducts[0]?.organization_id;
+    const settings = await getStoreSettings(organizationId);
+    if (!settings.is_store_active) {
+      return NextResponse.json(
+        {
+          error: "A loja está temporariamente pausada para manutenção. Nenhum pedido foi criado e nada foi cobrado.",
+          code: "store_paused",
+        },
+        { status: 503 },
+      );
+    }
 
     for (const rawItem of (items as RawItem[])) {
       const item = rawItem;
@@ -293,7 +311,6 @@ export async function POST(request: NextRequest) {
       cleanAddress = normalizeShippingAddress(addressValues);
       const cleanDestCep = cleanAddress.postalCode;
 
-      const settings = await getStoreSettings(organizationId);
       const originPostalCode = settings.shipping_origin_cep || "01001000";
       const physicalShippingItems = validatedOrderItems
         .filter((i) => i.fulfillment_mode === "internal_physical")
@@ -468,6 +485,26 @@ export async function POST(request: NextRequest) {
     const returnBaseUrl =
       process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev";
 
+    const notifyOrderCreated = () =>
+      sendStoreEmail({
+        to: cleanEmail,
+        ...buildOrderCreatedEmail({
+          storeName: settings.store_name,
+          orderCode,
+          customerName: cleanName,
+          totalCents: persistedTotalCents,
+          paymentMethod: resolvedPaymentMethod,
+          items: validatedOrderItems.map((i) => ({
+            name: i.variant_label ? `${String(i.product_name)} (${String(i.variant_label)})` : String(i.product_name),
+            quantity: Number(i.quantity),
+            subtotalCents: Number(i.subtotal_cents),
+          })),
+          siteUrl: returnBaseUrl,
+        }),
+      }).catch((err) => {
+        log("warn", "store.checkout.email_failed", { orderCode, error: String(err) });
+      });
+
     // 5. Integração com Provedor de Pagamentos + persistência no pedido
     if (resolvedPaymentMethod === "credit_card" || resolvedPaymentMethod === "boleto" || resolvedPaymentMethod === "checkout_pro") {
       const excludedPaymentTypes =
@@ -482,6 +519,7 @@ export async function POST(request: NextRequest) {
         items: mpItems,
         payer,
         shippingAmountCents,
+        discountAmountCents,
         returnBaseUrl,
         excludedPaymentTypes,
       });
@@ -500,6 +538,8 @@ export async function POST(request: NextRequest) {
           } as any)
           .eq("id", orderId);
       }
+
+      await notifyOrderCreated();
 
       const res = NextResponse.json({
         orderCode,
@@ -539,6 +579,8 @@ export async function POST(request: NextRequest) {
         } as any)
         .eq("id", orderId);
     }
+
+    await notifyOrderCreated();
 
     const res = NextResponse.json({
       orderCode,

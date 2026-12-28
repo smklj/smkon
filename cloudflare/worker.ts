@@ -12,29 +12,45 @@ type ExecutionContextLike = {
   waitUntil(promise: Promise<unknown>): void;
 };
 
+async function callCronEndpoint(
+  baseUrl: string,
+  path: string,
+  secret: string,
+  env: CronEnv,
+  ctx: ExecutionContextLike,
+): Promise<void> {
+  const request = new Request(`${baseUrl}${path}`, {
+    method: "GET",
+    headers: { authorization: `Bearer ${secret}` },
+  });
+  const res = await handler.fetch(request, env, ctx);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${path} cron failed (${res.status}): ${text.slice(0, 200)}`);
+  }
+}
+
 const worker = {
   ...handler,
   fetch(request: Request, env: CronEnv, ctx: ExecutionContextLike) {
     return handler.fetch(request, env, ctx);
   },
   async scheduled(
-    _controller: { cron: string; scheduledTime: number },
+    controller: { cron: string; scheduledTime: number },
     env: CronEnv,
     ctx: ExecutionContextLike,
   ) {
-    if (env.AGENT_EXECUTOR_ENABLED !== "true" || !env.CRON_SECRET) return;
+    if (!env.CRON_SECRET) return;
     const baseUrl = String(env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "");
-    const request = new Request(`${baseUrl}/api/agents/worker`, {
-      method: "GET",
-      headers: { authorization: `Bearer ${env.CRON_SECRET}` },
-    });
-    const run = handler.fetch(request, env, ctx).then(async (res: Response) => {
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(`agents/worker cron failed (${res.status}): ${text.slice(0, 200)}`);
-      }
-    });
-    ctx.waitUntil(run);
+    const tasks: Promise<void>[] = [
+      callCronEndpoint(baseUrl, "/api/cron/expire-pix-orders", env.CRON_SECRET, env, ctx),
+    ];
+
+    if (controller.cron === "17 11 * * *" && env.AGENT_EXECUTOR_ENABLED === "true") {
+      tasks.push(callCronEndpoint(baseUrl, "/api/agents/worker", env.CRON_SECRET, env, ctx));
+    }
+
+    ctx.waitUntil(Promise.allSettled(tasks));
   },
 };
 

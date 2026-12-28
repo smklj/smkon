@@ -65,9 +65,11 @@ export async function calculateShipping(
     ];
   }
 
-  const baseUrl = params.isSandbox
+  const useSandbox = params.isSandbox ?? (process.env.MELHOR_ENVIO_SANDBOX === "true");
+  const baseUrl = useSandbox
     ? "https://sandbox.melhorenvio.com.br"
     : "https://melhorenvio.com.br";
+  const userAgent = (process.env.MELHOR_ENVIO_USER_AGENT || "").trim() || "SMKON Commerce (contato@smkon.com.br)";
 
   const payload = {
     from: { postal_code: cleanFrom },
@@ -90,7 +92,7 @@ export async function calculateShipping(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Accept: "application/json",
-        "User-Agent": "SMKON Commerce (contato@smkon.com.br)",
+        "User-Agent": userAgent,
       },
       body: JSON.stringify(payload),
     });

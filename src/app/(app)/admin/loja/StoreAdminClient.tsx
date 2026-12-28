@@ -1,13 +1,25 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import type { StoreProduct, StoreSettings } from "@/lib/store/types";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import Image from "next/image";
+import type {
+  StoreBanner,
+  StoreCategoryNav,
+  StoreFulfillmentMode,
+  StoreProduct,
+  StoreSettings,
+  StoreSocialLinks,
+} from "@/lib/store/types";
+import type { StoreSettingsPatch } from "@/lib/commerce/store-settings";
 import { OrderManageDialog } from "@/components/admin/store/OrderManageDialog";
 import { OrdersTable } from "@/components/admin/store/OrdersTable";
 import { ProductsTable } from "@/components/admin/store/ProductsTable";
+import { ProductVariantsDialog } from "@/components/admin/store/ProductVariantsDialog";
+import { ReviewsModerationPanel } from "@/components/admin/store/ReviewsModerationPanel";
 import { CouponsTable, type StoreCouponRow } from "@/components/admin/store/CouponsTable";
 import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
 import { QuotesAdminPanel } from "@/components/admin/store/QuotesAdminPanel";
+import { compressProductImage } from "@/lib/admin/image-compress";
 import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder, type OrderTableState } from "@/lib/admin/store-orders";
 import { formatCents, formatInteger } from "@/lib/admin/table";
 import { can, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
@@ -15,6 +27,42 @@ import { can, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
 const formatBRL = (cents: number | null) => formatCents(cents);
 
 type TabType = StoreTab;
+
+type AdminStoreProduct = StoreProduct & {
+  digital_asset_path?: string | null;
+  digital_external_url?: string | null;
+};
+
+type DigitalDeliveryOption = "" | "file" | "link" | "license_key" | "course_access";
+
+type ProductFormState = {
+  fulfillment_mode: StoreFulfillmentMode;
+  name: string;
+  short_description: string;
+  description: string;
+  category: string;
+  subcategory: string;
+  sku: string;
+  price_brl: string;
+  compare_at_price_brl: string;
+  stock_quantity: string;
+  track_inventory: boolean;
+  weight_grams: string;
+  height_cm: string;
+  width_cm: string;
+  length_cm: string;
+  image_urls_text: string;
+  affiliate_url: string;
+  digital_delivery_type: DigitalDeliveryOption;
+  digital_asset_path: string;
+  digital_external_url: string;
+  digital_instructions: string;
+  digital_benefits_text: string;
+  is_published_in_store: boolean;
+  is_featured: boolean;
+  is_bestseller: boolean;
+  is_new_arrival: boolean;
+};
 
 const TAB_LABEL: Record<TabType, string> = {
   produtos: "Produtos",
@@ -27,12 +75,127 @@ const TAB_LABEL: Record<TabType, string> = {
 
 const NETWORK_ERROR = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 
+function centsToBrlInput(cents: number | null | undefined): string {
+  if (typeof cents !== "number" || !Number.isFinite(cents) || cents <= 0) return "";
+  return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+/** Converte entrada em reais ("149,90", "1.299,90" ou "149.90") para centavos inteiros. */
+function parseBrlToCents(raw: string): number | null {
+  const cleaned = raw.replace(/R\$/gi, "").replace(/\s+/g, "").trim();
+  if (!cleaned) return null;
+  let normalized = cleaned;
+  if (cleaned.includes(",")) {
+    normalized = cleaned.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    normalized = cleaned.replace(/\./g, "");
+  }
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.round(value * 100);
+}
+
+function parseOptionalInt(raw: string): number | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  const value = Number(cleaned);
+  if (!Number.isInteger(value)) return null;
+  return value;
+}
+
+function parseOptionalDecimal(raw: string): number | null {
+  const cleaned = raw.trim().replace(",", ".");
+  if (!cleaned) return null;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value)) return null;
+  return Math.round(value * 100) / 100;
+}
+
+function toSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+function normalizeDigitalDeliveryOption(raw: string | null | undefined): DigitalDeliveryOption {
+  if (raw === "file" || raw === "link" || raw === "license_key" || raw === "course_access") return raw;
+  if (raw === "file_download") return "file";
+  if (raw === "external_access") return "link";
+  return "";
+}
+
+function createEmptyProductForm(defaultCategory: string): ProductFormState {
+  return {
+    fulfillment_mode: "internal_physical",
+    name: "",
+    short_description: "",
+    description: "",
+    category: defaultCategory || "Tecnologia",
+    subcategory: "",
+    sku: "",
+    price_brl: "",
+    compare_at_price_brl: "",
+    stock_quantity: "10",
+    track_inventory: true,
+    weight_grams: "300",
+    height_cm: "10",
+    width_cm: "15",
+    length_cm: "20",
+    image_urls_text: "",
+    affiliate_url: "",
+    digital_delivery_type: "file",
+    digital_asset_path: "",
+    digital_external_url: "",
+    digital_instructions: "",
+    digital_benefits_text: "",
+    is_published_in_store: true,
+    is_featured: false,
+    is_bestseller: false,
+    is_new_arrival: false,
+  };
+}
+
+function productToForm(product: AdminStoreProduct): ProductFormState {
+  return {
+    fulfillment_mode: product.fulfillment_mode,
+    name: product.name ?? "",
+    short_description: product.short_description ?? "",
+    description: product.description ?? "",
+    category: product.category ?? "Tecnologia",
+    subcategory: product.subcategory ?? "",
+    sku: product.sku ?? "",
+    price_brl: centsToBrlInput(product.price_cents),
+    compare_at_price_brl: centsToBrlInput(product.compare_at_price_cents),
+    stock_quantity: String(product.stock_quantity ?? 0),
+    track_inventory: Boolean(product.track_inventory),
+    weight_grams: product.weight_grams ? String(product.weight_grams) : "",
+    height_cm: product.height_cm ? String(product.height_cm) : "",
+    width_cm: product.width_cm ? String(product.width_cm) : "",
+    length_cm: product.length_cm ? String(product.length_cm) : "",
+    image_urls_text: (product.image_urls ?? []).join("\n"),
+    affiliate_url: product.affiliate_url ?? "",
+    digital_delivery_type: normalizeDigitalDeliveryOption(product.digital_delivery_type),
+    digital_asset_path: product.digital_asset_path ?? "",
+    digital_external_url: product.digital_external_url ?? "",
+    digital_instructions: product.digital_instructions ?? "",
+    digital_benefits_text: (product.digital_benefits ?? []).join("\n"),
+    is_published_in_store: Boolean(product.is_published_in_store),
+    is_featured: Boolean(product.is_featured),
+    is_bestseller: Boolean(product.is_bestseller),
+    is_new_arrival: Boolean(product.is_new_arrival),
+  };
+}
+
 async function readError(res: Response, fallback: string): Promise<string> {
   const data = (await res.json().catch(() => ({}))) as { error?: unknown };
   return typeof data.error === "string" ? data.error : `${fallback} (erro ${res.status}).`;
 }
 
-type ProductsLoad = { products: StoreProduct[] } | { error: string };
+type ProductsLoad = { products: AdminStoreProduct[] } | { error: string };
 type CouponsLoad = { coupons: StoreCouponRow[]; checkedAt: number | null } | { error: string };
 
 /** Lê o catálogo; erro de rede ou do servidor vira mensagem (nunca lista vazia falsa). */
@@ -41,7 +204,7 @@ async function loadProducts(): Promise<ProductsLoad> {
     const res = await fetch("/api/admin/store/products", { cache: "no-store" });
     if (!res.ok) return { error: await readError(res, "Não foi possível carregar o catálogo") };
     const data = (await res.json()) as { products?: unknown };
-    return { products: Array.isArray(data.products) ? (data.products as StoreProduct[]) : [] };
+    return { products: Array.isArray(data.products) ? (data.products as AdminStoreProduct[]) : [] };
   } catch {
     return { error: NETWORK_ERROR };
   }
@@ -62,6 +225,7 @@ async function loadCoupons(): Promise<CouponsLoad> {
 }
 
 export function StoreAdminClient({
+  workspaceId,
   initialSettings,
   userRole,
   providerStatus = [],
@@ -85,6 +249,8 @@ export function StoreAdminClient({
   const canSeeCustomers = can(userRole, "store.customers.read");
   const [activeTab, setActiveTab] = useState<TabType>(initialTab && tabs.includes(initialTab) ? initialTab : (tabs[0] ?? "pedidos"));
   const [ordersQuery, setOrdersQuery] = useState("");
+  const productModalTitleId = useId();
+  const productModalRef = useRef<HTMLDivElement>(null);
 
   // URL = aba + estado da tabela de pedidos (só quando a aba é Pedidos): dá para recarregar e compartilhar.
   useEffect(() => {
@@ -99,28 +265,19 @@ export function StoreAdminClient({
   const selectTab = (tab: TabType) => setActiveTab(tab);
 
   // Products state
-  const [products, setProducts] = useState<StoreProduct[]>([]);
+  const [products, setProducts] = useState<AdminStoreProduct[]>([]);
   const [productsLoading, setProductsLoading] = useState(() => showTab("produtos"));
-  const [showNewProductModal, setShowNewProductModal] = useState(false);
-
-  // New product form state
-  const [newProd, setNewProd] = useState({
-    name: "",
-    price_cents: 0,
-    compare_at_price_cents: 0,
-    category: "Tecnologia",
-    fulfillment_mode: "internal_physical",
-    sku: "",
-    stock_quantity: 10,
-    track_inventory: true,
-    is_published_in_store: true,
-    is_featured: false,
-    image_url: "",
-    affiliate_url: "",
-    description: "",
-    digital_benefits: "",
-    weight_grams: 300,
-  });
+  const [productsView, setProductsView] = useState<"catalog" | "reviews">("catalog");
+  const [pendingReviewsCount, setPendingReviewsCount] = useState<number | null>(null);
+  const [variantsProduct, setVariantsProduct] = useState<StoreProduct | null>(null);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<AdminStoreProduct | null>(null);
+  const [productForm, setProductForm] = useState<ProductFormState>(() =>
+    createEmptyProductForm(initialSettings.categories_nav?.[0]?.name ?? "Tecnologia"),
+  );
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [productModalError, setProductModalError] = useState<string | null>(null);
 
   const [productsError, setProductsError] = useState<string | null>(null);
   const [pendingProductId, setPendingProductId] = useState<string | null>(null);
@@ -145,8 +302,17 @@ export function StoreAdminClient({
 
   // Settings state
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
+  const [freeShippingMinBrl, setFreeShippingMinBrl] = useState(() => centsToBrlInput(initialSettings.free_shipping_min_cents));
+  const [maxInstallmentsInput, setMaxInstallmentsInput] = useState(() =>
+    initialSettings.payment_terms?.maxInterestFreeInstallments
+      ? String(initialSettings.payment_terms.maxInterestFreeInstallments)
+      : "",
+  );
+  const [minInstallmentBrl, setMinInstallmentBrl] = useState(() =>
+    centsToBrlInput(initialSettings.payment_terms?.minInstallmentCents ?? 500),
+  );
   const [savingSettings, setSavingSettings] = useState(false);
-  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
+  const [settingsNotice, setSettingsNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Coupons state
   const [coupons, setCoupons] = useState<StoreCouponRow[]>([]);
@@ -154,6 +320,7 @@ export function StoreAdminClient({
   const [couponsCheckedAt, setCouponsCheckedAt] = useState(0);
   const [couponsError, setCouponsError] = useState<string | null>(null);
   const [pendingCouponId, setPendingCouponId] = useState<string | null>(null);
+  const [confirmDeleteCoupon, setConfirmDeleteCoupon] = useState<StoreCouponRow | null>(null);
   const [savingCoupon, setSavingCoupon] = useState(false);
   const [couponFeedback, setCouponFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [newCoupon, setNewCoupon] = useState({
@@ -165,6 +332,42 @@ export function StoreAdminClient({
     max_uses: "",
     expires_at: "",
   });
+
+  // Acessibilidade do modal de produto (Escape para fechar + foco inicial).
+  useEffect(() => {
+    if (!productModalOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    productModalRef.current?.querySelector<HTMLElement>("select:not([disabled]), input, textarea, button")?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !savingProduct) setProductModalOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus?.();
+    };
+  }, [productModalOpen, savingProduct]);
+
+  const openCreateProduct = () => {
+    setEditingProduct(null);
+    setProductModalError(null);
+    setProductForm(createEmptyProductForm(settings.categories_nav?.[0]?.name ?? "Tecnologia"));
+    setProductModalOpen(true);
+  };
+
+  const openEditProduct = (product: StoreProduct) => {
+    const adminProd = product as AdminStoreProduct;
+    setEditingProduct(adminProd);
+    setProductModalError(null);
+    setProductForm(productToForm(adminProd));
+    setProductModalOpen(true);
+  };
+
+  const closeProductModal = () => {
+    if (savingProduct) return;
+    setProductModalOpen(false);
+    setProductModalError(null);
+  };
 
   const applyCoupons = (result: CouponsLoad) => {
     if ("error" in result) setCouponsError(result.error);
@@ -219,7 +422,7 @@ export function StoreAdminClient({
         }),
       });
 
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as { error?: string; coupon?: { code?: string } };
       if (!res.ok) {
         setCouponFeedback({ type: "err", text: data.error || "Não foi possível criar o cupom." });
         return;
@@ -256,8 +459,7 @@ export function StoreAdminClient({
       if (res.ok) {
         await reloadCoupons();
       } else {
-        const data = await res.json();
-        setCouponFeedback({ type: "err", text: data.error || "Erro ao atualizar status do cupom." });
+        setCouponFeedback({ type: "err", text: await readError(res, "Erro ao atualizar status do cupom") });
       }
     } catch {
       setCouponFeedback({ type: "err", text: "Erro de comunicação ao atualizar cupom." });
@@ -266,8 +468,9 @@ export function StoreAdminClient({
     }
   };
 
-  const handleDeleteCoupon = async (coupon: StoreCouponRow) => {
-    if (pendingCouponId) return;
+  const handleConfirmDeleteCoupon = async () => {
+    if (!confirmDeleteCoupon || pendingCouponId) return;
+    const coupon = confirmDeleteCoupon;
     setPendingCouponId(coupon.id);
     setCouponFeedback(null);
     try {
@@ -275,11 +478,11 @@ export function StoreAdminClient({
         method: "DELETE",
       });
       if (res.ok) {
+        setConfirmDeleteCoupon(null);
         setCouponFeedback({ type: "ok", text: `Cupom ${coupon.code} removido.` });
         await reloadCoupons();
       } else {
-        const data = await res.json();
-        setCouponFeedback({ type: "err", text: data.error || "Erro ao remover cupom." });
+        setCouponFeedback({ type: "err", text: await readError(res, "Erro ao remover cupom") });
       }
     } catch {
       setCouponFeedback({ type: "err", text: "Erro de comunicação ao remover cupom." });
@@ -339,53 +542,121 @@ export function StoreAdminClient({
     }
   };
 
-  const handleCreateProduct = async (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProd.name || newProd.price_cents <= 0) {
-      alert("Preencha nome e preço válido.");
+    if (savingProduct) return;
+    setProductModalError(null);
+
+    const priceCents = parseBrlToCents(productForm.price_brl);
+    if (!productForm.name.trim()) {
+      setProductModalError("Informe o nome do produto.");
+      return;
+    }
+    if (priceCents === null || priceCents <= 0) {
+      setProductModalError("Informe um preço de venda válido em reais (ex.: 149,90).");
       return;
     }
 
-    try {
-      // Só campos da allowlist do servidor (src/lib/admin/product-input.ts). Sem foto, a vitrine
-      // usa o neutro "sem foto"; imagem da marca não é foto de produto.
-      const isPhysical = newProd.fulfillment_mode === "internal_physical";
-      const payload = {
-        name: newProd.name,
-        price_cents: newProd.price_cents,
-        compare_at_price_cents: newProd.compare_at_price_cents || null,
-        category: newProd.category,
-        fulfillment_mode: newProd.fulfillment_mode,
-        sku: newProd.sku || null,
-        stock_quantity: isPhysical ? newProd.stock_quantity : 0,
-        track_inventory: isPhysical ? newProd.track_inventory : false,
-        is_published_in_store: newProd.is_published_in_store,
-        is_featured: newProd.is_featured,
-        image_urls: newProd.image_url.trim() ? [newProd.image_url.trim()] : [],
-        affiliate_url: newProd.affiliate_url || null,
-        description: newProd.description || null,
-        digital_benefits: newProd.digital_benefits
-          ? newProd.digital_benefits.split("\n").filter(Boolean)
-          : [],
-        weight_grams: isPhysical ? newProd.weight_grams || null : null,
-      };
+    const compareAtCents = productForm.compare_at_price_brl.trim()
+      ? parseBrlToCents(productForm.compare_at_price_brl)
+      : null;
+    if (productForm.compare_at_price_brl.trim() && (compareAtCents === null || compareAtCents <= 0)) {
+      setProductModalError('Preço "de" inválido. Use o formato 199,90 ou deixe em branco.');
+      return;
+    }
+    if (compareAtCents !== null && compareAtCents <= priceCents) {
+      setProductModalError('Preço "de" precisa ser maior que o preço de venda.');
+      return;
+    }
 
+    const isPhysical = productForm.fulfillment_mode === "internal_physical";
+    const isDigital = productForm.fulfillment_mode === "internal_digital";
+    const isAffiliate = productForm.fulfillment_mode === "external_affiliate";
+    const hasVariants = (editingProduct?.variant_option_names?.length ?? 0) > 0;
+
+    if (isAffiliate && !productForm.affiliate_url.trim()) {
+      setProductModalError("Informe o link oficial https:// da Shopee para produtos de afiliado.");
+      return;
+    }
+
+    const parsedStock = parseOptionalInt(productForm.stock_quantity);
+    if (isPhysical && !hasVariants && (parsedStock === null || parsedStock < 0)) {
+      setProductModalError("Informe um estoque inteiro igual ou maior que zero.");
+      return;
+    }
+
+    const imageUrls = productForm.image_urls_text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const digitalBenefits = productForm.digital_benefits_text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const commonPayload: Record<string, unknown> = {
+      name: productForm.name.trim(),
+      short_description: productForm.short_description.trim() || null,
+      description: productForm.description.trim() || null,
+      category: productForm.category.trim() || "Geral",
+      subcategory: productForm.subcategory.trim() || null,
+      sku: productForm.sku.trim() || null,
+      price_cents: priceCents,
+      compare_at_price_cents: compareAtCents,
+      image_urls: imageUrls,
+      is_published_in_store: productForm.is_published_in_store,
+      is_featured: productForm.is_featured,
+      is_bestseller: productForm.is_bestseller,
+      is_new_arrival: productForm.is_new_arrival,
+      track_inventory: isPhysical ? productForm.track_inventory : false,
+      weight_grams: isPhysical ? parseOptionalInt(productForm.weight_grams) : null,
+      height_cm: isPhysical ? parseOptionalDecimal(productForm.height_cm) : null,
+      width_cm: isPhysical ? parseOptionalDecimal(productForm.width_cm) : null,
+      length_cm: isPhysical ? parseOptionalDecimal(productForm.length_cm) : null,
+      affiliate_url: isAffiliate ? productForm.affiliate_url.trim() || null : null,
+      digital_delivery_type: isDigital ? productForm.digital_delivery_type || null : null,
+      digital_asset_path: isDigital ? productForm.digital_asset_path.trim() || null : null,
+      digital_external_url: isDigital ? productForm.digital_external_url.trim() || null : null,
+      digital_instructions: isDigital ? productForm.digital_instructions.trim() || null : null,
+      digital_benefits: isDigital ? digitalBenefits : [],
+    };
+
+    if (!hasVariants) {
+      commonPayload.stock_quantity = isPhysical ? (parsedStock ?? 0) : 0;
+    }
+
+    setSavingProduct(true);
+    setProductNotice(null);
+    try {
+      const isEdit = editingProduct !== null;
       const res = await fetch("/api/admin/store/products", {
-        method: "POST",
+        method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(
+          isEdit
+            ? { id: editingProduct.id, ...commonPayload }
+            : { fulfillment_mode: productForm.fulfillment_mode, ...commonPayload },
+        ),
       });
 
-      if (res.ok) {
-        setShowNewProductModal(false);
-        fetchProducts();
-        alert("Produto cadastrado com sucesso!");
-      } else {
-        const err = await res.json();
-        alert(err.error || "Erro ao cadastrar produto.");
+      if (!res.ok) {
+        setProductModalError(await readError(res, isEdit ? "Erro ao atualizar produto" : "Erro ao cadastrar produto"));
+        return;
       }
+
+      const savedName = productForm.name.trim();
+      setProductModalOpen(false);
+      setEditingProduct(null);
+      setProductNotice({
+        type: "ok",
+        text: isEdit ? `Produto "${savedName}" atualizado e vitrine revalidada.` : `Produto "${savedName}" cadastrado com sucesso.`,
+      });
+      await fetchProducts();
     } catch {
-      alert("Erro de comunicação ao criar produto.");
+      setProductModalError(NETWORK_ERROR);
+    } finally {
+      setSavingProduct(false);
     }
   };
 
@@ -394,22 +665,175 @@ export function StoreAdminClient({
     setSavingSettings(true);
     setSettingsNotice(null);
 
+    const freeShippingCents = freeShippingMinBrl.trim() ? parseBrlToCents(freeShippingMinBrl) : null;
+    if (freeShippingMinBrl.trim() && (freeShippingCents === null || freeShippingCents <= 0)) {
+      setSettingsNotice({ type: "err", text: "Frete grátis mínimo inválido. Informe um valor em reais (ex.: 299,00) ou deixe vazio." });
+      setSavingSettings(false);
+      return;
+    }
+
+    const minInstallmentCents = parseBrlToCents(minInstallmentBrl || "5,00");
+    if (minInstallmentCents === null || minInstallmentCents < 100) {
+      setSettingsNotice({ type: "err", text: "Parcela mínima deve ser de pelo menos R$ 1,00." });
+      setSavingSettings(false);
+      return;
+    }
+
+    const maxInstallments = maxInstallmentsInput.trim() ? Number(maxInstallmentsInput.trim()) : null;
+    if (
+      maxInstallments !== null &&
+      (!Number.isInteger(maxInstallments) || maxInstallments < 2 || maxInstallments > 24)
+    ) {
+      setSettingsNotice({ type: "err", text: "Parcelas sem juros deve ficar entre 2 e 24, ou vazio para não anunciar." });
+      setSavingSettings(false);
+      return;
+    }
+
+    const cleanSocialLinks: StoreSocialLinks = {};
+    for (const key of ["instagram", "tiktok", "youtube", "whatsapp", "shopee"] as const) {
+      const value = settings.social_links?.[key]?.trim();
+      if (value) cleanSocialLinks[key] = value;
+    }
+
+    const cleanCategories: StoreCategoryNav[] = (settings.categories_nav ?? [])
+      .map((cat, index) => ({
+        id: cat.id?.trim() || `cat-${index + 1}`,
+        name: cat.name.trim(),
+        slug: toSlug(cat.slug.trim() || cat.name.trim()),
+        ...(cat.description?.trim() ? { description: cat.description.trim() } : {}),
+      }))
+      .filter((cat) => cat.name.length > 0 && cat.slug.length > 0);
+
+    const cleanBanners: StoreBanner[] = (settings.hero_banners ?? [])
+      .map((banner, index) => ({
+        id: banner.id?.trim() || `banner-${index + 1}`,
+        title: banner.title.trim(),
+        ...(banner.subtitle?.trim() ? { subtitle: banner.subtitle.trim() } : {}),
+        ...(banner.badge_text?.trim() ? { badge_text: banner.badge_text.trim() } : {}),
+        cta_text: banner.cta_text.trim(),
+        cta_href: banner.cta_href.trim(),
+        image_url: banner.image_url.trim(),
+        active: banner.active !== false,
+      }))
+      .filter((banner) => banner.title.length > 0);
+
+    // Envia SOMENTE campos da allowlist de `parseStoreSettingsPatch` (nunca id/organization_id/updated_at/payment_terms).
+    const patch: StoreSettingsPatch = {
+      store_name: settings.store_name.trim(),
+      store_tagline: settings.store_tagline.trim(),
+      logo_url: settings.logo_url?.trim() || null,
+      is_store_active: Boolean(settings.is_store_active),
+      announcement_bar: {
+        enabled: Boolean(settings.announcement_bar?.enabled),
+        text: settings.announcement_bar?.text?.trim() ?? "",
+        ...(settings.announcement_bar?.link?.trim() ? { link: settings.announcement_bar.link.trim() } : {}),
+      },
+      legal_business_name: settings.legal_business_name?.trim() || null,
+      legal_document: settings.legal_document?.trim() || null,
+      legal_address: settings.legal_address?.trim() || null,
+      support_email: settings.support_email?.trim() || null,
+      support_whatsapp: settings.support_whatsapp?.trim() || null,
+      support_hours_label: settings.support_hours_label?.trim() || null,
+      shipping_origin_cep: settings.shipping_origin_cep.replace(/\D/g, ""),
+      free_shipping_min_cents: freeShippingCents,
+      max_interest_free_installments: maxInstallments,
+      min_installment_cents: minInstallmentCents,
+      social_links: cleanSocialLinks,
+      categories_nav: cleanCategories,
+      hero_banners: cleanBanners,
+    };
+
     try {
       const res = await fetch("/api/admin/store/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify(patch),
       });
 
-      if (res.ok) {
-        setSettingsNotice("Configurações salvas com sucesso!");
-        setTimeout(() => setSettingsNotice(null), 3500);
+      const data = (await res.json().catch(() => ({}))) as { error?: string; settings?: StoreSettings };
+      if (!res.ok) {
+        setSettingsNotice({ type: "err", text: data.error || `Falha ao salvar configurações (erro ${res.status}).` });
+        return;
       }
+
+      if (data.settings) {
+        setSettings(data.settings);
+        setFreeShippingMinBrl(centsToBrlInput(data.settings.free_shipping_min_cents));
+        setMaxInstallmentsInput(
+          data.settings.payment_terms?.maxInterestFreeInstallments
+            ? String(data.settings.payment_terms.maxInterestFreeInstallments)
+            : "",
+        );
+        setMinInstallmentBrl(centsToBrlInput(data.settings.payment_terms?.minInstallmentCents ?? 500));
+      }
+      setSettingsNotice({ type: "ok", text: "Configurações salvas e vitrine revalidada com sucesso." });
     } catch {
-      setSettingsNotice("Falha ao salvar configurações.");
+      setSettingsNotice({ type: "err", text: NETWORK_ERROR });
     } finally {
       setSavingSettings(false);
     }
+  };
+
+  const updateCategory = (index: number, patch: Partial<StoreCategoryNav>) => {
+    setSettings((prev) => ({
+      ...prev,
+      categories_nav: (prev.categories_nav ?? []).map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
+    }));
+  };
+
+  const addCategory = () => {
+    setSettings((prev) => {
+      const current = prev.categories_nav ?? [];
+      if (current.length >= 12) return prev;
+      return {
+        ...prev,
+        categories_nav: [...current, { id: `cat-${Date.now()}`, name: "", slug: "" }],
+      };
+    });
+  };
+
+  const removeCategory = (index: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      categories_nav: (prev.categories_nav ?? []).filter((_, idx) => idx !== index),
+    }));
+  };
+
+  const updateBanner = (index: number, patch: Partial<StoreBanner>) => {
+    setSettings((prev) => ({
+      ...prev,
+      hero_banners: (prev.hero_banners ?? []).map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
+    }));
+  };
+
+  const addBanner = () => {
+    setSettings((prev) => {
+      const current = prev.hero_banners ?? [];
+      if (current.length >= 6) return prev;
+      return {
+        ...prev,
+        hero_banners: [
+          ...current,
+          {
+            id: `banner-${Date.now()}`,
+            badge_text: "Curadoria SMKON",
+            title: "",
+            subtitle: "",
+            cta_text: "Explorar catálogo",
+            cta_href: "/loja/produtos",
+            image_url: "/brand/hero-luxury-gold.jpg",
+            active: true,
+          },
+        ],
+      };
+    });
+  };
+
+  const removeBanner = (index: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      hero_banners: (prev.hero_banners ?? []).filter((_, idx) => idx !== index),
+    }));
   };
 
   const tabCount = (tab: TabType): number | null => {
@@ -417,6 +841,62 @@ export function StoreAdminClient({
     if (tab === "pedidos") return summaryLoaded ? summary.totalOrders : null;
     if (tab === "cupons") return couponsLoading || couponsError ? null : coupons.length;
     return null;
+  };
+
+  const isPhysicalForm = productForm.fulfillment_mode === "internal_physical";
+  const isDigitalForm = productForm.fulfillment_mode === "internal_digital";
+  const isAffiliateForm = productForm.fulfillment_mode === "external_affiliate";
+  const editingHasVariants = (editingProduct?.variant_option_names?.length ?? 0) > 0;
+  const assetPrefixHint = workspaceId && workspaceId !== "default" ? `${workspaceId}/arquivo.zip` : "<org-id>/arquivo.zip";
+  const currentImageUrls = productForm.image_urls_text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const updateImageUrlList = (nextUrls: string[]) => {
+    setProductForm((prev) => ({ ...prev, image_urls_text: nextUrls.join("\n") }));
+  };
+
+  const handleUploadProductImages = async (files: FileList | null) => {
+    if (!files || files.length === 0 || uploadingImages) return;
+    setProductModalError(null);
+
+    const existing = currentImageUrls;
+    const remainingSlots = Math.max(0, 12 - existing.length);
+    if (remainingSlots === 0) {
+      setProductModalError("Limite de 12 fotos por produto atingido.");
+      return;
+    }
+
+    const toProcess = Array.from(files).slice(0, remainingSlots);
+    setUploadingImages(true);
+    const uploaded: string[] = [];
+    try {
+      for (const rawFile of toProcess) {
+        const compressed = await compressProductImage(rawFile);
+        const body = new FormData();
+        body.append("file", compressed);
+
+        const res = await fetch("/api/admin/store/products/upload", {
+          method: "POST",
+          body,
+        });
+        const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!res.ok || !data.url) {
+          setProductModalError(data.error || `Falha ao enviar ${rawFile.name}.`);
+          break;
+        }
+        uploaded.push(data.url);
+      }
+
+      if (uploaded.length > 0) {
+        updateImageUrlList([...existing, ...uploaded]);
+      }
+    } catch {
+      setProductModalError("Erro ao comprimir ou enviar as fotos selecionadas.");
+    } finally {
+      setUploadingImages(false);
+    }
   };
 
   return (
@@ -445,34 +925,68 @@ export function StoreAdminClient({
         </p>
       )}
 
-      {/* ABA 1: PRODUTOS */}
+      {/* ABA 1: PRODUTOS & AVALIAÇÕES */}
       {activeTab === "produtos" && showTab("produtos") && (
         <section className="panel" role="tabpanel" aria-labelledby="store-tab-produtos">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap", marginBottom: "16px" }}>
             <div style={{ minWidth: 0, flex: "1 1 320px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--text)" }}>Produtos cadastrados na loja</h2>
-              <p className="muted">Produtos físicos próprios, infoprodutos digitais e links oficiais de afiliado.</p>
+              <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--text)" }}>
+                {productsView === "catalog" ? "Produtos cadastrados na loja" : "Moderação de avaliações"}
+              </h2>
+              <p className="muted">
+                {productsView === "catalog"
+                  ? "Produtos físicos próprios (com dimensões Melhor Envio e variações), infoprodutos digitais e achados da Shopee."
+                  : "Aprove ou rejeite avaliações enviadas por compradores verificados antes de publicá-las na página do produto."}
+              </p>
             </div>
-            <button type="button" onClick={() => setShowNewProductModal(true)} className="button button-primary">
-              Novo produto
-            </button>
+            <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+              <div className="store-subtabs" role="group" aria-label="Visão da aba Produtos">
+                <button
+                  type="button"
+                  className={`button button-small ${productsView === "catalog" ? "button-primary" : "button-secondary"}`}
+                  onClick={() => setProductsView("catalog")}
+                >
+                  Catálogo
+                </button>
+                <button
+                  type="button"
+                  className={`button button-small ${productsView === "reviews" ? "button-primary" : "button-secondary"}`}
+                  onClick={() => setProductsView("reviews")}
+                >
+                  Avaliações{pendingReviewsCount !== null ? ` (${pendingReviewsCount})` : ""}
+                </button>
+              </div>
+              {productsView === "catalog" ? (
+                <button type="button" onClick={openCreateProduct} className="button button-primary">
+                  Novo produto
+                </button>
+              ) : null}
+            </div>
           </div>
 
-          {productNotice ? (
-            <p className={`feedback ${productNotice.type === "ok" ? "feedback-ok" : "feedback-error"} dt-notice`} role={productNotice.type === "ok" ? "status" : "alert"}>
-              {productNotice.text}
-            </p>
-          ) : null}
+          {productsView === "catalog" ? (
+            <>
+              {productNotice ? (
+                <p className={`feedback ${productNotice.type === "ok" ? "feedback-ok" : "feedback-error"} dt-notice`} role={productNotice.type === "ok" ? "status" : "alert"}>
+                  {productNotice.text}
+                </p>
+              ) : null}
 
-          <ProductsTable
-            products={products}
-            status={productsLoading ? "loading" : productsError ? "error" : "ready"}
-            errorMessage={productsError}
-            onRetry={() => void fetchProducts()}
-            onCreate={() => setShowNewProductModal(true)}
-            onTogglePublish={(product) => void handleTogglePublish(product)}
-            pendingId={pendingProductId}
-          />
+              <ProductsTable
+                products={products}
+                status={productsLoading ? "loading" : productsError ? "error" : "ready"}
+                errorMessage={productsError}
+                onRetry={() => void fetchProducts()}
+                onCreate={openCreateProduct}
+                onEdit={openEditProduct}
+                onVariants={(product) => setVariantsProduct(product)}
+                onTogglePublish={(product) => void handleTogglePublish(product)}
+                pendingId={pendingProductId}
+              />
+            </>
+          ) : (
+            <ReviewsModerationPanel onPendingCount={setPendingReviewsCount} />
+          )}
         </section>
       )}
 
@@ -513,8 +1027,8 @@ export function StoreAdminClient({
       {/* ABA 3: VENDAS & MÉTRICAS */}
       {activeTab === "metricas" && showTab("metricas") && (
         <section className="panel" role="tabpanel" aria-labelledby="store-tab-metricas">
-          <div style={{ marginBottom: "24px" }}>
-            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
+          <div style={{ marginBottom: "20px" }}>
+            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--text)" }}>
               Desempenho Comercial da Loja
             </h2>
             <p className="muted">
@@ -523,40 +1037,25 @@ export function StoreAdminClient({
             </p>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: "16px",
-              marginBottom: "32px",
-            }}
-          >
-            <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Receita aprovada</div>
-              <div style={{ fontSize: "26px", fontWeight: "800", color: "var(--store-accent)", marginTop: "6px" }}>
-                {formatBRL(summary.approvedRevenueCents)}
-              </div>
+          <div className="store-admin-metrics">
+            <div className="store-admin-kpi">
+              <span className="store-admin-kpi-label">Receita aprovada</span>
+              <strong className="store-admin-kpi-value">{formatBRL(summary.approvedRevenueCents)}</strong>
             </div>
 
-            <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Pedidos aprovados</div>
-              <div style={{ fontSize: "26px", fontWeight: "800", color: "var(--ok)", marginTop: "6px" }}>
-                {summary.approvedOrders}
-              </div>
+            <div className="store-admin-kpi">
+              <span className="store-admin-kpi-label">Pedidos aprovados</span>
+              <strong className="store-admin-kpi-value is-ok">{formatInteger(summary.approvedOrders)}</strong>
             </div>
 
-            <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Ticket médio (aprovados)</div>
-              <div style={{ fontSize: "26px", fontWeight: "800", color: "#fff", marginTop: "6px" }}>
-                {formatBRL(summary.approvedAverageTicketCents)}
-              </div>
+            <div className="store-admin-kpi">
+              <span className="store-admin-kpi-label">Ticket médio (aprovados)</span>
+              <strong className="store-admin-kpi-value">{formatBRL(summary.approvedAverageTicketCents)}</strong>
             </div>
 
-            <div style={{ background: "var(--surface-2)", padding: "20px", borderRadius: "10px", border: "1px solid var(--line)" }}>
-              <div style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Aguardando pagamento</div>
-              <div style={{ fontSize: "26px", fontWeight: "800", color: "var(--warn)", marginTop: "6px" }}>
-                {summary.pendingPaymentOrders}
-              </div>
+            <div className="store-admin-kpi">
+              <span className="store-admin-kpi-label">Aguardando pagamento</span>
+              <strong className="store-admin-kpi-value is-warn">{formatInteger(summary.pendingPaymentOrders)}</strong>
             </div>
           </div>
         </section>
@@ -565,84 +1064,515 @@ export function StoreAdminClient({
       {/* ABA 4: APARÊNCIA & INTEGRAÇÕES */}
       {activeTab === "aparencia" && showTab("aparencia") && (
         <section className="panel" role="tabpanel" aria-labelledby="store-tab-aparencia">
-          <div style={{ marginBottom: "24px" }}>
-            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
-              Aparência da Loja & Integrações
+          <div style={{ marginBottom: "20px" }}>
+            <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--text)" }}>
+              Aparência, Dados Legais & Integrações
             </h2>
             <p className="muted">
-              Configure banners de destaque, contatos, dados de envio e veja o status das APIs de pagamento e frete.
+              Tudo que você salvar aqui atualiza imediatamente o cabeçalho, rodapé legal (Decreto 7.962/2013), frete Melhor Envio, banners e categorias da vitrine.
             </p>
           </div>
 
-          <form onSubmit={handleSaveSettings} style={{ display: "grid", gap: "20px", maxWidth: "640px" }}>
-            <div>
-              <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                Nome da Loja
-              </label>
-              <input
-                type="text"
-                value={settings.store_name}
-                onChange={(e) => setSettings({ ...settings, store_name: e.target.value })}
-                className="store-search-input"
-                style={{ borderRadius: "8px", height: "40px" }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                Slogan / Tagline
-              </label>
-              <input
-                type="text"
-                value={settings.store_tagline}
-                onChange={(e) => setSettings({ ...settings, store_tagline: e.target.value })}
-                className="store-search-input"
-                style={{ borderRadius: "8px", height: "40px" }}
-              />
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  CEP de Origem do Frete (Seu CD)
-                </label>
-                <input
-                  type="text"
-                  value={settings.shipping_origin_cep}
-                  onChange={(e) => setSettings({ ...settings, shipping_origin_cep: e.target.value })}
-                  className="store-search-input"
-                  style={{ borderRadius: "8px", height: "40px" }}
-                />
+          <form onSubmit={handleSaveSettings} style={{ display: "grid", gap: "24px", maxWidth: "880px" }}>
+            {/* 1. Identidade & Operação */}
+            <div className="store-admin-section">
+              <div className="store-admin-section-head">
+                <div>
+                  <h3>Identidade e operação</h3>
+                  <p>Nome oficial, status de funcionamento e barra de aviso no topo da loja.</p>
+                </div>
               </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  WhatsApp de Suporte
+              <div className="form-grid">
+                <label className="field">
+                  <span>Nome da loja *</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={settings.store_name}
+                    onChange={(e) => setSettings({ ...settings, store_name: e.target.value })}
+                  />
                 </label>
-                <input
-                  type="text"
-                  value={settings.support_whatsapp || ""}
-                  onChange={(e) => setSettings({ ...settings, support_whatsapp: e.target.value })}
-                  className="store-search-input"
-                  style={{ borderRadius: "8px", height: "40px" }}
-                />
+
+                <label className="field">
+                  <span>Logo customizado (opcional)</span>
+                  <input
+                    type="text"
+                    maxLength={2048}
+                    value={settings.logo_url ?? ""}
+                    onChange={(e) => setSettings({ ...settings, logo_url: e.target.value })}
+                    placeholder="https://… ou /brand/… (vazio = marca padrão SMKON)"
+                  />
+                </label>
+
+                <label className="field field-wide">
+                  <span>Slogan / Tagline</span>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={settings.store_tagline}
+                    onChange={(e) => setSettings({ ...settings, store_tagline: e.target.value })}
+                  />
+                </label>
+
+                <div className="field field-wide">
+                  <label className="store-admin-check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.is_store_active)}
+                      onChange={(e) => setSettings({ ...settings, is_store_active: e.target.checked })}
+                    />
+                    <span>
+                      <strong>Loja ativa para novos pedidos</strong> — desmarcar pausa o checkout e exibe um aviso no topo da loja.
+                    </span>
+                  </label>
+                </div>
+
+                <div className="field field-wide">
+                  <label className="store-admin-check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.announcement_bar?.enabled)}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          announcement_bar: {
+                            enabled: e.target.checked,
+                            text: settings.announcement_bar?.text ?? "",
+                            link: settings.announcement_bar?.link ?? "",
+                          },
+                        })
+                      }
+                    />
+                    <span>Ativar barra de anúncio no topo da vitrine</span>
+                  </label>
+                </div>
+
+                <label className="field">
+                  <span>Texto da barra de anúncio</span>
+                  <input
+                    type="text"
+                    maxLength={220}
+                    value={settings.announcement_bar?.text ?? ""}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        announcement_bar: {
+                          enabled: Boolean(settings.announcement_bar?.enabled),
+                          text: e.target.value,
+                          link: settings.announcement_bar?.link ?? "",
+                        },
+                      })
+                    }
+                    placeholder="Ex.: Frete grátis acima de R$ 299 para todo o Brasil"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Link da barra de anúncio (opcional)</span>
+                  <input
+                    type="text"
+                    maxLength={2048}
+                    value={settings.announcement_bar?.link ?? ""}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        announcement_bar: {
+                          enabled: Boolean(settings.announcement_bar?.enabled),
+                          text: settings.announcement_bar?.text ?? "",
+                          link: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="/loja/produtos ou https://…"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 2. Dados legais & atendimento */}
+            <div className="store-admin-section">
+              <div className="store-admin-section-head">
+                <div>
+                  <h3>Dados legais e atendimento (Decreto 7.962/2013)</h3>
+                  <p>Exibidos automaticamente no rodapé, Política de Privacidade, Termos e Trocas.</p>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <label className="field">
+                  <span>Razão social / Nome empresarial</span>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={settings.legal_business_name ?? ""}
+                    onChange={(e) => setSettings({ ...settings, legal_business_name: e.target.value })}
+                    placeholder="Ex.: SMKON Comércio Digital Ltda."
+                  />
+                </label>
+
+                <label className="field">
+                  <span>CNPJ ou CPF</span>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={settings.legal_document ?? ""}
+                    onChange={(e) => setSettings({ ...settings, legal_document: e.target.value })}
+                    placeholder="00.000.000/0001-00"
+                  />
+                </label>
+
+                <label className="field field-wide">
+                  <span>Endereço físico da empresa</span>
+                  <input
+                    type="text"
+                    maxLength={300}
+                    value={settings.legal_address ?? ""}
+                    onChange={(e) => setSettings({ ...settings, legal_address: e.target.value })}
+                    placeholder="Rua, número, bairro, cidade - UF, CEP"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>E-mail de suporte / LGPD</span>
+                  <input
+                    type="email"
+                    maxLength={200}
+                    value={settings.support_email ?? ""}
+                    onChange={(e) => setSettings({ ...settings, support_email: e.target.value })}
+                    placeholder="suporte@seudominio.com.br"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>WhatsApp de suporte (DDI + DDD + número)</span>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={settings.support_whatsapp ?? ""}
+                    onChange={(e) => setSettings({ ...settings, support_whatsapp: e.target.value })}
+                    placeholder="5511999999999"
+                  />
+                  <small>Apenas números com 55 + DDD (10 a 15 dígitos).</small>
+                </label>
+
+                <label className="field field-wide">
+                  <span>Horário de atendimento</span>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={settings.support_hours_label ?? ""}
+                    onChange={(e) => setSettings({ ...settings, support_hours_label: e.target.value })}
+                    placeholder="Segunda a sexta, 9h às 18h (horário de Brasília)"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 3. Frete & Pagamento */}
+            <div className="store-admin-section">
+              <div className="store-admin-section-head">
+                <div>
+                  <h3>Frete (Melhor Envio) e condições de parcelamento</h3>
+                  <p>O parcelamento anunciado na vitrine deve bater com a regra ativa na sua conta do Mercado Pago.</p>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <label className="field">
+                  <span>CEP de origem do envio (8 dígitos) *</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={10}
+                    value={settings.shipping_origin_cep}
+                    onChange={(e) => setSettings({ ...settings, shipping_origin_cep: e.target.value })}
+                    placeholder="01001000"
+                  />
+                  <small>CEP do seu estoque/CD usado para cotar fretes no Melhor Envio.</small>
+                </label>
+
+                <label className="field">
+                  <span>Frete grátis a partir de (R$)</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={freeShippingMinBrl}
+                    onChange={(e) => setFreeShippingMinBrl(e.target.value)}
+                    placeholder="Ex.: 299,00 (vazio = desativado)"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Máx. parcelas sem juros (2 a 24)</span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={24}
+                    value={maxInstallmentsInput}
+                    onChange={(e) => setMaxInstallmentsInput(e.target.value)}
+                    placeholder="Vazio = não anunciar sem juros"
+                  />
+                  <small>Deixe vazio se o parcelamento no Mercado Pago tiver juros ao cliente.</small>
+                </label>
+
+                <label className="field">
+                  <span>Parcela mínima (R$)</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={minInstallmentBrl}
+                    onChange={(e) => setMinInstallmentBrl(e.target.value)}
+                    placeholder="5,00"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 4. Redes sociais */}
+            <div className="store-admin-section">
+              <div className="store-admin-section-head">
+                <div>
+                  <h3>Redes sociais oficiais</h3>
+                  <p>Informe links completos iniciando com https:// (deixe em branco para ocultar).</p>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <label className="field">
+                  <span>Instagram</span>
+                  <input
+                    type="url"
+                    value={settings.social_links?.instagram ?? ""}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        social_links: { ...settings.social_links, instagram: e.target.value },
+                      })
+                    }
+                    placeholder="https://instagram.com/..."
+                  />
+                </label>
+
+                <label className="field">
+                  <span>TikTok</span>
+                  <input
+                    type="url"
+                    value={settings.social_links?.tiktok ?? ""}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        social_links: { ...settings.social_links, tiktok: e.target.value },
+                      })
+                    }
+                    placeholder="https://tiktok.com/@..."
+                  />
+                </label>
+
+                <label className="field field-wide">
+                  <span>YouTube</span>
+                  <input
+                    type="url"
+                    value={settings.social_links?.youtube ?? ""}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        social_links: { ...settings.social_links, youtube: e.target.value },
+                      })
+                    }
+                    placeholder="https://youtube.com/@..."
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 5. Categorias do menu */}
+            <div className="store-admin-section">
+              <div className="store-admin-section-head">
+                <div>
+                  <h3>Categorias da navegação ({(settings.categories_nav ?? []).length}/12)</h3>
+                  <p>Usadas no menu lateral e filtros rápidos da loja.</p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={addCategory}
+                  disabled={(settings.categories_nav ?? []).length >= 12}
+                >
+                  + Adicionar categoria
+                </button>
+              </div>
+
+              <div className="store-admin-list">
+                {(settings.categories_nav ?? []).map((cat, idx) => (
+                  <div key={cat.id || idx} className="store-admin-card">
+                    <div className="store-admin-card-head">
+                      <strong>Categoria #{idx + 1}</strong>
+                      <button
+                        type="button"
+                        className="button button-ghost button-small dt-danger"
+                        onClick={() => removeCategory(idx)}
+                      >
+                        Remover
+                      </button>
+                    </div>
+                    <div className="form-grid">
+                      <label className="field">
+                        <span>Nome *</span>
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={cat.name}
+                          onChange={(e) => {
+                            const name = e.target.value;
+                            updateCategory(idx, {
+                              name,
+                              slug: cat.slug ? cat.slug : toSlug(name),
+                            });
+                          }}
+                          placeholder="Ex.: Periféricos"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Slug (a-z, 0-9, -) *</span>
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={cat.slug}
+                          onChange={(e) => updateCategory(idx, { slug: toSlug(e.target.value) })}
+                          placeholder="perifericos"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 6. Hero banners */}
+            <div className="store-admin-section">
+              <div className="store-admin-section-head">
+                <div>
+                  <h3>Banners da vitrine ({(settings.hero_banners ?? []).length}/6)</h3>
+                  <p>O primeiro banner ativo é exibido em destaque no topo da loja.</p>
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={addBanner}
+                  disabled={(settings.hero_banners ?? []).length >= 6}
+                >
+                  + Adicionar banner
+                </button>
+              </div>
+
+              <div className="store-admin-list">
+                {(settings.hero_banners ?? []).map((banner, idx) => (
+                  <div key={banner.id || idx} className="store-admin-card">
+                    <div className="store-admin-card-head">
+                      <strong>Banner #{idx + 1}</strong>
+                      <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                        <label className="store-admin-check" style={{ minHeight: "auto" }}>
+                          <input
+                            type="checkbox"
+                            checked={banner.active !== false}
+                            onChange={(e) => updateBanner(idx, { active: e.target.checked })}
+                          />
+                          <span>Ativo</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="button button-ghost button-small dt-danger"
+                          onClick={() => removeBanner(idx)}
+                        >
+                          Remover
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="form-grid">
+                      <label className="field">
+                        <span>Etiqueta (badge)</span>
+                        <input
+                          type="text"
+                          maxLength={50}
+                          value={banner.badge_text ?? ""}
+                          onChange={(e) => updateBanner(idx, { badge_text: e.target.value })}
+                          placeholder="Curadoria SMKON"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Título principal *</span>
+                        <input
+                          type="text"
+                          maxLength={140}
+                          value={banner.title}
+                          onChange={(e) => updateBanner(idx, { title: e.target.value })}
+                          placeholder="Tecnologia e utilidades com curadoria"
+                        />
+                      </label>
+                      <label className="field field-wide">
+                        <span>Subtítulo</span>
+                        <input
+                          type="text"
+                          maxLength={220}
+                          value={banner.subtitle ?? ""}
+                          onChange={(e) => updateBanner(idx, { subtitle: e.target.value })}
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Texto do botão (CTA) *</span>
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={banner.cta_text}
+                          onChange={(e) => updateBanner(idx, { cta_text: e.target.value })}
+                          placeholder="Ver catálogo"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Link do botão *</span>
+                        <input
+                          type="text"
+                          maxLength={2048}
+                          value={banner.cta_href}
+                          onChange={(e) => updateBanner(idx, { cta_href: e.target.value })}
+                          placeholder="/loja/produtos"
+                        />
+                      </label>
+                      <label className="field field-wide">
+                        <span>Imagem de fundo (URL https:// ou /brand/…) *</span>
+                        <input
+                          type="text"
+                          maxLength={2048}
+                          value={banner.image_url}
+                          onChange={(e) => updateBanner(idx, { image_url: e.target.value })}
+                          placeholder="/brand/hero-luxury-gold.jpg"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
             <StoreProviderStatus items={providerStatus} restricted={!can(userRole, "integrations.manage")} />
 
-            {settingsNotice && (
-              <div style={{ color: "var(--ok)", fontSize: "13px" }}>{settingsNotice}</div>
-            )}
+            {settingsNotice ? (
+              <p
+                className={`feedback ${settingsNotice.type === "ok" ? "feedback-ok" : "feedback-error"}`}
+                role={settingsNotice.type === "ok" ? "status" : "alert"}
+              >
+                {settingsNotice.text}
+              </p>
+            ) : null}
 
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="store-btn store-btn-primary"
-              style={{ width: "200px", padding: "12px" }}
-            >
-              {savingSettings ? "Salvando..." : "Salvar Configurações"}
-            </button>
+            <div className="form-actions">
+              <button type="submit" disabled={savingSettings} className="button button-primary" aria-busy={savingSettings}>
+                {savingSettings ? "Salvando…" : "Salvar configurações"}
+              </button>
+            </div>
           </form>
         </section>
       )}
@@ -650,43 +1580,30 @@ export function StoreAdminClient({
       {/* ABA 5: CUPONS */}
       {activeTab === "cupons" && showTab("cupons") && (
         <section role="tabpanel" aria-labelledby="store-tab-cupons" style={{ display: "grid", gap: "18px" }}>
-          <div className="panel" style={{ padding: "22px" }}>
-            <h2 style={{ fontSize: "16px", fontWeight: "700", color: "#fff", marginBottom: "6px" }}>
+          <div className="panel">
+            <h2 style={{ fontSize: "16px", fontWeight: "700", color: "var(--text)", marginBottom: "6px" }}>
               Criar Cupom Promocional
             </h2>
-            <p style={{ fontSize: "12px", color: "var(--muted)", marginBottom: "16px" }}>
+            <p className="muted" style={{ marginBottom: "16px" }}>
               Cupons ativos são validados automaticamente no carrinho e no checkout da loja.
             </p>
 
-            <form
-              onSubmit={handleCreateCoupon}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-                gap: "12px",
-                alignItems: "end",
-              }}
-            >
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Código *
-                </label>
+            <form onSubmit={handleCreateCoupon} className="form-grid">
+              <label className="field">
+                <span>Código *</span>
                 <input
                   id="coupon-code"
                   type="text"
                   required
                   value={newCoupon.code}
                   onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value.toUpperCase() })}
-                  className="store-search-input"
-                  style={{ height: "38px", borderRadius: "8px", textTransform: "uppercase" }}
+                  style={{ textTransform: "uppercase" }}
                   placeholder="SMKON10"
                 />
-              </div>
+              </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Tipo
-                </label>
+              <label className="field">
+                <span>Tipo</span>
                 <select
                   value={newCoupon.discount_type}
                   onChange={(e) =>
@@ -695,26 +1612,14 @@ export function StoreAdminClient({
                       discount_type: e.target.value === "fixed" ? "fixed" : "percent",
                     })
                   }
-                  style={{
-                    width: "100%",
-                    height: "38px",
-                    background: "var(--surface-2)",
-                    border: "1px solid var(--line)",
-                    borderRadius: "8px",
-                    color: "#fff",
-                    padding: "0 10px",
-                    fontSize: "13px",
-                  }}
                 >
                   <option value="percent">Percentual (%)</option>
                   <option value="fixed">Valor Fixo (R$)</option>
                 </select>
-              </div>
+              </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
-                  {newCoupon.discount_type === "percent" ? "Desconto (% até 90) *" : "Desconto (R$) *"}
-                </label>
+              <label className="field">
+                <span>{newCoupon.discount_type === "percent" ? "Desconto (% até 90) *" : "Desconto (R$) *"}</span>
                 <input
                   type="number"
                   required
@@ -723,89 +1628,98 @@ export function StoreAdminClient({
                   step={newCoupon.discount_type === "percent" ? "1" : "0.01"}
                   value={newCoupon.discount_value}
                   onChange={(e) => setNewCoupon({ ...newCoupon, discount_value: e.target.value })}
-                  className="store-search-input"
-                  style={{ height: "38px", borderRadius: "8px" }}
                 />
-              </div>
+              </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Pedido Mínimo (R$)
-                </label>
+              <label className="field">
+                <span>Pedido mínimo (R$)</span>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
                   value={newCoupon.min_order_brl}
                   onChange={(e) => setNewCoupon({ ...newCoupon, min_order_brl: e.target.value })}
-                  className="store-search-input"
-                  style={{ height: "38px", borderRadius: "8px" }}
                 />
-              </div>
+              </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Limite de Usos
-                </label>
+              <label className="field">
+                <span>Limite de usos</span>
                 <input
                   type="number"
                   min="1"
                   value={newCoupon.max_uses}
                   onChange={(e) => setNewCoupon({ ...newCoupon, max_uses: e.target.value })}
-                  className="store-search-input"
-                  style={{ height: "38px", borderRadius: "8px" }}
                   placeholder="Ilimitado"
                 />
-              </div>
+              </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Validade
-                </label>
+              <label className="field">
+                <span>Validade</span>
                 <input
                   type="date"
                   value={newCoupon.expires_at}
                   onChange={(e) => setNewCoupon({ ...newCoupon, expires_at: e.target.value })}
-                  className="store-search-input"
-                  style={{ height: "38px", borderRadius: "8px" }}
                 />
-              </div>
+              </label>
 
-              <div style={{ gridColumn: "1 / -1", display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center" }}>
+              <label className="field field-wide">
+                <span>Descrição opcional</span>
                 <input
                   type="text"
                   value={newCoupon.description}
                   onChange={(e) => setNewCoupon({ ...newCoupon, description: e.target.value })}
-                  className="store-search-input"
-                  style={{ height: "38px", borderRadius: "8px", flex: "1 1 240px" }}
-                  placeholder="Descrição opcional (ex: Boas-vindas primeira compra)"
+                  placeholder="Ex.: Boas-vindas primeira compra"
                 />
-                <button
-                  type="submit"
-                  disabled={savingCoupon}
-                  className="store-btn store-btn-primary"
-                  style={{ height: "38px", padding: "0 20px" }}
-                >
-                  {savingCoupon ? "Criando..." : "+ Criar Cupom"}
+              </label>
+
+              <div className="form-actions">
+                <button type="submit" disabled={savingCoupon} className="button button-primary" aria-busy={savingCoupon}>
+                  {savingCoupon ? "Criando…" : "Criar cupom"}
                 </button>
               </div>
             </form>
 
-            {couponFeedback && (
-              <div
-                style={{
-                  marginTop: "12px",
-                  fontSize: "13px",
-                  color: couponFeedback.type === "ok" ? "var(--ok)" : "#ff8a8a",
-                }}
+            {couponFeedback ? (
+              <p
+                className={`feedback ${couponFeedback.type === "ok" ? "feedback-ok" : "feedback-error"}`}
+                style={{ marginTop: "12px" }}
+                role={couponFeedback.type === "ok" ? "status" : "alert"}
               >
                 {couponFeedback.text}
-              </div>
-            )}
+              </p>
+            ) : null}
           </div>
 
           <div className="panel" id="cupons-cadastrados">
             <h3 style={{ fontSize: "15px", fontWeight: "700", color: "var(--text)", marginBottom: "14px" }}>Cupons cadastrados</h3>
+
+            {confirmDeleteCoupon ? (
+              <div className="feedback feedback-error store-admin-inline-confirm" role="alert">
+                <span>
+                  Confirmar exclusão definitiva do cupom <strong>{confirmDeleteCoupon.code}</strong>? Esta ação não pode ser desfeita.
+                </span>
+                <div className="store-admin-inline-confirm-actions">
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => setConfirmDeleteCoupon(null)}
+                    disabled={pendingCouponId === confirmDeleteCoupon.id}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-danger button-small"
+                    onClick={() => void handleConfirmDeleteCoupon()}
+                    disabled={pendingCouponId === confirmDeleteCoupon.id}
+                    aria-busy={pendingCouponId === confirmDeleteCoupon.id || undefined}
+                  >
+                    {pendingCouponId === confirmDeleteCoupon.id ? "Excluindo…" : "Confirmar exclusão"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             <CouponsTable
               coupons={coupons}
               checkedAt={couponsCheckedAt}
@@ -813,7 +1727,10 @@ export function StoreAdminClient({
               errorMessage={couponsError}
               onRetry={() => void reloadCoupons()}
               onToggle={(coupon) => void handleToggleCoupon(coupon)}
-              onDelete={(coupon) => void handleDeleteCoupon(coupon)}
+              onDelete={(coupon) => {
+                setCouponFeedback(null);
+                setConfirmDeleteCoupon(coupon);
+              }}
               pendingId={pendingCouponId}
               onCreate={() => document.getElementById("coupon-code")?.focus()}
             />
@@ -823,218 +1740,474 @@ export function StoreAdminClient({
 
       {/* Orçamentos & Preços (Simulador V2) */}
       {activeTab === "orcamentos" && showTab("orcamentos") && (
-        <section className="panel">
+        <section className="panel" role="tabpanel" aria-labelledby="store-tab-orcamentos">
           <QuotesAdminPanel />
         </section>
       )}
 
-      {/* Modal de Novo Produto */}
-      {showNewProductModal && (
+      {/* Modal unificado de Cadastro / Edição de Produto */}
+      {productModalOpen && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0, 0, 0, 0.75)",
-            backdropFilter: "blur(6px)",
-            zIndex: 60,
-            display: "grid",
-            placeItems: "center",
-            padding: "20px",
-          }}
-          onClick={() => setShowNewProductModal(false)}
+          className="admin-modal-backdrop"
+          onPointerDown={(event) => event.target === event.currentTarget && closeProductModal()}
         >
           <div
-            style={{
-              background: "var(--surface)",
-              border: "1px solid var(--line-strong)",
-              borderRadius: "16px",
-              padding: "28px",
-              maxWidth: "540px",
-              width: "100%",
-              maxHeight: "90vh",
-              overflowY: "auto",
-            }}
-            onClick={(e) => e.stopPropagation()}
+            ref={productModalRef}
+            className="admin-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={productModalTitleId}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "16px" }}>
-              <h3 style={{ fontSize: "18px", fontWeight: "700", color: "#fff" }}>
-                Cadastrar Novo Item na Loja
-              </h3>
+            <div className="admin-modal-head">
+              <div>
+                <h3 id={productModalTitleId}>
+                  {editingProduct ? `Editar produto: ${editingProduct.name}` : "Cadastrar novo produto na loja"}
+                </h3>
+                <p>
+                  {editingProduct
+                    ? "Altere preço, fotos, dimensões de envio, entrega digital ou destaque. O tipo de operação não muda após o cadastro."
+                    : "Informe preço em reais (ex.: 149,90). Fotos reais em WebP/HTTPS deixam a vitrine profissional."}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowNewProductModal(false)}
-                style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "18px" }}
+                className="admin-modal-close"
+                onClick={closeProductModal}
+                aria-label="Fechar janela"
+                disabled={savingProduct}
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleCreateProduct} style={{ display: "grid", gap: "14px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Tipo de Produto *
-                </label>
+            <form onSubmit={handleSaveProduct} className="form-grid" noValidate>
+              <label className="field field-wide">
+                <span>Tipo de produto *</span>
                 <select
-                  value={newProd.fulfillment_mode}
-                  onChange={(e) => setNewProd({ ...newProd, fulfillment_mode: e.target.value })}
-                  style={{
-                    width: "100%",
-                    height: "38px",
-                    background: "var(--surface-2)",
-                    border: "1px solid var(--line)",
-                    borderRadius: "6px",
-                    color: "#fff",
-                    padding: "0 10px",
-                  }}
+                  value={productForm.fulfillment_mode}
+                  onChange={(e) =>
+                    setProductForm({
+                      ...productForm,
+                      fulfillment_mode: e.target.value as StoreFulfillmentMode,
+                    })
+                  }
+                  disabled={editingProduct !== null || savingProduct}
                 >
-                  <option value="internal_physical">Físico Próprio (com frete e estoque)</option>
-                  <option value="internal_digital">Infoproduto (entrega digital por link/download)</option>
-                  <option value="external_affiliate">Achado da Shopee (Link de Afiliado Oficial)</option>
+                  <option value="internal_physical">Físico próprio (frete Melhor Envio e estoque)</option>
+                  <option value="internal_digital">Infoproduto digital (download, link ou acesso)</option>
+                  <option value="external_affiliate">Achado da Shopee (link de afiliado oficial)</option>
                 </select>
-              </div>
+              </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Nome do Produto *
-                </label>
+              <label className="field field-wide">
+                <span>Nome do produto *</span>
                 <input
                   type="text"
                   required
-                  value={newProd.name}
-                  onChange={(e) => setNewProd({ ...newProd, name: e.target.value })}
-                  className="store-search-input"
-                  style={{ borderRadius: "8px", height: "38px" }}
-                  placeholder="Ex: Teclado Mecânico RGB Pro"
+                  maxLength={200}
+                  value={productForm.name}
+                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                  placeholder="Ex.: Teclado Mecânico Compacto 75%"
+                  disabled={savingProduct}
                 />
-              </div>
+              </label>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                    Preço (em centavos: R$ 99,90 = 9990) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    value={newProd.price_cents || ""}
-                    onChange={(e) => setNewProd({ ...newProd, price_cents: Number(e.target.value) })}
-                    className="store-search-input"
-                    style={{ borderRadius: "8px", height: "38px" }}
-                    placeholder="9990"
-                  />
-                </div>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                    Categoria
-                  </label>
-                  <input
-                    type="text"
-                    value={newProd.category}
-                    onChange={(e) => setNewProd({ ...newProd, category: e.target.value })}
-                    className="store-search-input"
-                    style={{ borderRadius: "8px", height: "38px" }}
-                    placeholder="Tecnologia, Periféricos..."
-                  />
-                </div>
-              </div>
+              <label className="field">
+                <span>Preço de venda (R$) *</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={productForm.price_brl}
+                  onChange={(e) => setProductForm({ ...productForm, price_brl: e.target.value })}
+                  placeholder="149,90"
+                  disabled={savingProduct}
+                />
+              </label>
 
-              {newProd.fulfillment_mode === "external_affiliate" ? (
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--store-shopee)", fontWeight: "600", marginBottom: "4px" }}>
-                    Link Oficial da Shopee (Afiliado) *
-                  </label>
+              <label className="field">
+                <span>Preço &ldquo;de&rdquo; / comparativo (R$, opcional)</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={productForm.compare_at_price_brl}
+                  onChange={(e) => setProductForm({ ...productForm, compare_at_price_brl: e.target.value })}
+                  placeholder="199,90 (precisa ser maior que o preço)"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field">
+                <span>Categoria</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={productForm.category}
+                  onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
+                  placeholder="Tecnologia, Periféricos, Sistemas…"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field">
+                <span>Subcategoria (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={productForm.subcategory}
+                  onChange={(e) => setProductForm({ ...productForm, subcategory: e.target.value })}
+                  placeholder="Teclados, Automação…"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field">
+                <span>SKU (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={productForm.sku}
+                  onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
+                  placeholder="SMK-TEC-001"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field">
+                <span>Resumo curto (card e SEO)</span>
+                <input
+                  type="text"
+                  maxLength={320}
+                  value={productForm.short_description}
+                  onChange={(e) => setProductForm({ ...productForm, short_description: e.target.value })}
+                  placeholder="Uma frase objetiva sobre o benefício principal"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              {isAffiliateForm && (
+                <label className="field field-wide">
+                  <span>Link oficial da Shopee (afiliado, https://) *</span>
                   <input
                     type="url"
                     required
-                    value={newProd.affiliate_url}
-                    onChange={(e) => setNewProd({ ...newProd, affiliate_url: e.target.value })}
-                    className="store-search-input"
-                    style={{ borderRadius: "8px", height: "38px", borderColor: "rgba(238, 77, 45, 0.4)" }}
+                    maxLength={2048}
+                    value={productForm.affiliate_url}
+                    onChange={(e) => setProductForm({ ...productForm, affiliate_url: e.target.value })}
                     placeholder="https://shope.ee/..."
+                    disabled={savingProduct}
                   />
-                </div>
-              ) : newProd.fulfillment_mode === "internal_digital" ? (
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", color: "var(--store-secondary)", fontWeight: "600", marginBottom: "4px" }}>
-                    Benefícios / Conteúdos Inclusos (um por linha)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={newProd.digital_benefits}
-                    onChange={(e) => setNewProd({ ...newProd, digital_benefits: e.target.value })}
-                    className="store-search-input"
-                    style={{ borderRadius: "8px", height: "80px", padding: "10px" }}
-                    placeholder="Acesso vitalício aos templates&#10;Planilha de precificação comercial&#10;Vídeo aula de configuração"
-                  />
-                </div>
-              ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                  <div>
-                    <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                      Estoque Inicial
-                    </label>
-                    <input
-                      type="number"
-                      value={newProd.stock_quantity}
-                      onChange={(e) => setNewProd({ ...newProd, stock_quantity: Number(e.target.value) })}
-                      className="store-search-input"
-                      style={{ borderRadius: "8px", height: "38px" }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                      SKU
-                    </label>
-                    <input
-                      type="text"
-                      value={newProd.sku}
-                      onChange={(e) => setNewProd({ ...newProd, sku: e.target.value })}
-                      className="store-search-input"
-                      style={{ borderRadius: "8px", height: "38px" }}
-                      placeholder="SMK-TEC-001"
-                    />
-                  </div>
-                </div>
+                </label>
               )}
 
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  URL da Imagem do Produto
-                </label>
-                <input
-                  type="text"
-                  value={newProd.image_url}
-                  onChange={(e) => setNewProd({ ...newProd, image_url: e.target.value })}
-                  className="store-search-input"
-                  style={{ borderRadius: "8px", height: "38px" }}
-                  placeholder="https://… (foto real do produto; vazio = sem foto)"
-                />
-              </div>
+              {isPhysicalForm && (
+                <>
+                  <label className="field">
+                    <span>Estoque</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={productForm.stock_quantity}
+                      onChange={(e) => setProductForm({ ...productForm, stock_quantity: e.target.value })}
+                      disabled={savingProduct || editingHasVariants}
+                    />
+                    {editingHasVariants ? (
+                      <small>Este produto possui variações: o estoque é gerenciado por variação.</small>
+                    ) : null}
+                  </label>
 
-              <div>
-                <label style={{ display: "block", fontSize: "12px", color: "var(--muted)", marginBottom: "4px" }}>
-                  Descrição Completa
-                </label>
+                  <div className="field" style={{ alignContent: "end" }}>
+                    <label className="store-admin-check">
+                      <input
+                        type="checkbox"
+                        checked={productForm.track_inventory}
+                        onChange={(e) => setProductForm({ ...productForm, track_inventory: e.target.checked })}
+                        disabled={savingProduct}
+                      />
+                      <span>Controlar estoque automaticamente</span>
+                    </label>
+                  </div>
+
+                  <label className="field">
+                    <span>Peso embalado (gramas)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      value={productForm.weight_grams}
+                      onChange={(e) => setProductForm({ ...productForm, weight_grams: e.target.value })}
+                      placeholder="300"
+                      disabled={savingProduct}
+                    />
+                    <small>Usado pelo Melhor Envio para cotar frete real.</small>
+                  </label>
+
+                  <label className="field">
+                    <span>Altura da embalagem (cm)</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={productForm.height_cm}
+                      onChange={(e) => setProductForm({ ...productForm, height_cm: e.target.value })}
+                      placeholder="10"
+                      disabled={savingProduct}
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>Largura da embalagem (cm)</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={productForm.width_cm}
+                      onChange={(e) => setProductForm({ ...productForm, width_cm: e.target.value })}
+                      placeholder="15"
+                      disabled={savingProduct}
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>Comprimento da embalagem (cm)</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={productForm.length_cm}
+                      onChange={(e) => setProductForm({ ...productForm, length_cm: e.target.value })}
+                      placeholder="20"
+                      disabled={savingProduct}
+                    />
+                  </label>
+                </>
+              )}
+
+              {isDigitalForm && (
+                <>
+                  <label className="field">
+                    <span>Tipo de entrega digital</span>
+                    <select
+                      value={productForm.digital_delivery_type}
+                      onChange={(e) =>
+                        setProductForm({
+                          ...productForm,
+                          digital_delivery_type: e.target.value as DigitalDeliveryOption,
+                        })
+                      }
+                      disabled={savingProduct}
+                    >
+                      <option value="">Selecione…</option>
+                      <option value="file">Arquivo no Storage (download assinado)</option>
+                      <option value="link">Link externo (https://)</option>
+                      <option value="license_key">Chave de licença / instruções</option>
+                      <option value="course_access">Acesso a curso / área de membros</option>
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span>Caminho no bucket digital-products (opcional)</span>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={productForm.digital_asset_path}
+                      onChange={(e) => setProductForm({ ...productForm, digital_asset_path: e.target.value })}
+                      placeholder={assetPrefixHint}
+                      disabled={savingProduct}
+                    />
+                    <small>Deve começar com o ID da sua organização: {assetPrefixHint}</small>
+                  </label>
+
+                  <label className="field field-wide">
+                    <span>Link externo de entrega (opcional, https://)</span>
+                    <input
+                      type="url"
+                      maxLength={2048}
+                      value={productForm.digital_external_url}
+                      onChange={(e) => setProductForm({ ...productForm, digital_external_url: e.target.value })}
+                      placeholder="https://…"
+                      disabled={savingProduct}
+                    />
+                  </label>
+
+                  <label className="field field-wide">
+                    <span>Benefícios / conteúdos inclusos (um por linha)</span>
+                    <textarea
+                      rows={3}
+                      value={productForm.digital_benefits_text}
+                      onChange={(e) => setProductForm({ ...productForm, digital_benefits_text: e.target.value })}
+                      placeholder={"Acesso vitalício ao instalador\nGuia passo a passo de configuração\nSuporte por e-mail"}
+                      disabled={savingProduct}
+                    />
+                  </label>
+
+                  <label className="field field-wide">
+                    <span>Instruções de acesso após a compra</span>
+                    <textarea
+                      rows={3}
+                      maxLength={4000}
+                      value={productForm.digital_instructions}
+                      onChange={(e) => setProductForm({ ...productForm, digital_instructions: e.target.value })}
+                      placeholder="Explique como o cliente instala, ativa ou acessa o produto após o pagamento."
+                      disabled={savingProduct}
+                    />
+                  </label>
+                </>
+              )}
+
+              <div className="field field-wide">
+                <span>Fotos do produto (até 12 · upload WebP automático ou links)</span>
+                <div className="store-upload-bar">
+                  <label className="button button-secondary button-small" style={{ cursor: uploadingImages || savingProduct ? "not-allowed" : "pointer" }}>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      className="store-upload-input"
+                      disabled={uploadingImages || savingProduct || currentImageUrls.length >= 12}
+                      onChange={(e) => {
+                        void handleUploadProductImages(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                    {uploadingImages ? "Comprimindo e enviando…" : "Enviar fotos do PC (auto WebP)"}
+                  </label>
+                  <small>Redimensiona automaticamente até 1200 px em WebP leve.</small>
+                </div>
+
+                {currentImageUrls.length > 0 && (
+                  <div className="store-upload-grid">
+                    {currentImageUrls.map((url, idx) => {
+                      const canPreview = /^(\/(?!\/)|https:\/\/)/i.test(url);
+                      return (
+                        <div key={`${url}-${idx}`} className="store-upload-thumb">
+                          {idx === 0 ? <span className="store-upload-cover">Capa</span> : null}
+                          {canPreview ? (
+                            <Image src={url} alt={`Foto ${idx + 1}`} width={140} height={90} unoptimized />
+                          ) : (
+                            <div style={{ height: 76, display: "grid", placeItems: "center", fontSize: 11, color: "var(--muted)" }}>
+                              URL pendente
+                            </div>
+                          )}
+                          <div className="store-upload-thumb-actions">
+                            {idx > 0 ? (
+                              <button
+                                type="button"
+                                className="button button-ghost"
+                                onClick={() => {
+                                  const next = [url, ...currentImageUrls.filter((_, i) => i !== idx)];
+                                  updateImageUrlList(next);
+                                }}
+                                disabled={savingProduct || uploadingImages}
+                              >
+                                Capa
+                              </button>
+                            ) : (
+                              <span />
+                            )}
+                            <button
+                              type="button"
+                              className="button button-ghost dt-danger"
+                              aria-label={`Remover foto ${idx + 1}`}
+                              onClick={() => updateImageUrlList(currentImageUrls.filter((_, i) => i !== idx))}
+                              disabled={savingProduct || uploadingImages}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <textarea
                   rows={3}
-                  value={newProd.description}
-                  onChange={(e) => setNewProd({ ...newProd, description: e.target.value })}
-                  className="store-search-input"
-                  style={{ borderRadius: "8px", height: "80px", padding: "10px" }}
-                  placeholder="Detalhes, especificações e diferenciais do item..."
+                  value={productForm.image_urls_text}
+                  onChange={(e) => setProductForm({ ...productForm, image_urls_text: e.target.value })}
+                  placeholder={"https://…/foto-principal.webp\nhttps://…/foto-detalhe.webp"}
+                  disabled={savingProduct || uploadingImages}
                 />
+                <small>Aceita fotos enviadas acima, links https:// ou caminhos internos (exceto /brand/*). A primeira foto é a capa na vitrine.</small>
               </div>
 
-              <button
-                type="submit"
-                className="store-btn store-btn-primary"
-                style={{ width: "100%", padding: "14px", marginTop: "10px" }}
-              >
-                Cadastrar e Publicar na Loja
-              </button>
+              <label className="field field-wide">
+                <span>Descrição completa</span>
+                <textarea
+                  rows={4}
+                  maxLength={12000}
+                  value={productForm.description}
+                  onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                  placeholder="Detalhes técnicos, o que acompanha na embalagem, garantia e diferenciais."
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <div className="field field-wide">
+                <span>Exibição na vitrine</span>
+                <div className="store-admin-checks">
+                  <label className="store-admin-check">
+                    <input
+                      type="checkbox"
+                      checked={productForm.is_published_in_store}
+                      onChange={(e) => setProductForm({ ...productForm, is_published_in_store: e.target.checked })}
+                      disabled={savingProduct}
+                    />
+                    <span>Publicado na loja</span>
+                  </label>
+                  <label className="store-admin-check">
+                    <input
+                      type="checkbox"
+                      checked={productForm.is_featured}
+                      onChange={(e) => setProductForm({ ...productForm, is_featured: e.target.checked })}
+                      disabled={savingProduct}
+                    />
+                    <span>Destaque</span>
+                  </label>
+                  <label className="store-admin-check">
+                    <input
+                      type="checkbox"
+                      checked={productForm.is_bestseller}
+                      onChange={(e) => setProductForm({ ...productForm, is_bestseller: e.target.checked })}
+                      disabled={savingProduct}
+                    />
+                    <span>Mais vendido</span>
+                  </label>
+                  <label className="store-admin-check">
+                    <input
+                      type="checkbox"
+                      checked={productForm.is_new_arrival}
+                      onChange={(e) => setProductForm({ ...productForm, is_new_arrival: e.target.checked })}
+                      disabled={savingProduct}
+                    />
+                    <span>Novidade</span>
+                  </label>
+                </div>
+              </div>
+
+              {productModalError ? (
+                <p className="feedback feedback-error field-wide" role="alert">
+                  {productModalError}
+                </p>
+              ) : null}
+
+              <div className="form-actions" style={{ justifyContent: "flex-end", marginTop: "6px" }}>
+                <button type="button" className="button button-secondary" onClick={closeProductModal} disabled={savingProduct}>
+                  Cancelar
+                </button>
+                <button type="submit" className="button button-primary" disabled={savingProduct} aria-busy={savingProduct}>
+                  {savingProduct ? "Salvando…" : editingProduct ? "Salvar alterações" : "Cadastrar produto"}
+                </button>
+              </div>
             </form>
           </div>
         </div>
+      )}
+
+      {/* Gestão de variações do produto */}
+      {variantsProduct && (
+        <ProductVariantsDialog
+          product={variantsProduct}
+          onClose={() => setVariantsProduct(null)}
+          onChanged={() => void fetchProducts()}
+        />
       )}
 
       {/* Gestão de pedido (A0.1) */}

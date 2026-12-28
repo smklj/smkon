@@ -11,6 +11,7 @@ export default defineConfig({
     compatibilityDate: "2026-12-02",
     triggers: [
       { type: "scheduled", schedule: "17 11 * * *" },
+      { type: "scheduled", schedule: "*/30 * * * *" },
     ],
     observability: {
       enabled: true,

@@ -81,11 +81,11 @@ export default async function AdminLojaPage({ searchParams }: { searchParams: Se
         title="Gestão da Loja Virtual"
         description="Controle de produtos próprios, infoprodutos, achados da Shopee, pedidos, logística e pagamentos."
         actions={
-          <div style={{ display: "flex", gap: "10px" }}>
-            <Link className="store-btn store-btn-secondary" href="/loja" target="_blank" style={{ padding: "8px 14px", fontSize: "13px" }}>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+            <Link className="button button-secondary" href="/loja" target="_blank">
               Abrir Loja Pública ↗
             </Link>
-            <Link className="link" href="/admin" style={{ alignSelf: "center", fontSize: "13px" }}>
+            <Link className="link" href="/admin">
               Voltar ao Admin Geral
             </Link>
           </div>

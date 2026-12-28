@@ -2,11 +2,11 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
-import { IconArrowUpRight, IconClose, IconRefresh } from "./StoreIcons";
+import { Logo } from "@/components/brand/Logo";
+import { IconArrowUpRight, IconClose, IconMessage, IconRefresh } from "./StoreIcons";
 import { useOverlayDialog, useVisualViewportOffset } from "./useOverlayManager";
 
 type BotMessage = {
@@ -73,7 +73,10 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
   const hydratedRef = useRef(false);
 
   const hideLauncher = Boolean(
-    isCartOpen || isWishlistOpen || pathname?.startsWith("/loja/checkout"),
+    isCartOpen ||
+      isWishlistOpen ||
+      pathname?.startsWith("/loja/checkout") ||
+      (isMobileViewport && pathname?.startsWith("/loja/orcamentos")),
   );
 
   useEffect(() => {
@@ -242,14 +245,8 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           >
             <header className="store-support-head">
               <div className="store-support-head-info">
-                <span className="store-support-avatar-ring">
-                  <Image
-                    src="/brand/mascote-suporte.webp"
-                    alt="Mascote de atendimento Suporte SMKON"
-                    width={42}
-                    height={42}
-                    className="store-support-bot-mascot"
-                  />
+                <span className="store-support-avatar-ring" aria-hidden="true">
+                  <Logo variant="symbol-matte" className="store-support-brand-symbol" title="SMKON" />
                 </span>
                 <div className="store-support-head-text">
                   <div className="store-support-head-title">Suporte {displayStoreName}</div>
@@ -291,14 +288,9 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                 >
                   <div className="store-support-msg-row">
                     {msg.role === "bot" && (
-                      <Image
-                        src="/brand/mascote-suporte.webp"
-                        alt=""
-                        width={26}
-                        height={26}
-                        className="store-support-msg-avatar"
-                        aria-hidden="true"
-                      />
+                      <span className="store-support-msg-monogram" aria-hidden="true">
+                        <Logo variant="symbol-matte" className="store-support-msg-symbol" title="SMKON" />
+                      </span>
                     )}
                     <div
                       className={`store-support-bubble${msg.isError ? " is-error" : ""}`}
@@ -345,14 +337,9 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
               {loading && (
                 <div className="store-support-msg is-bot">
                   <div className="store-support-msg-row">
-                    <Image
-                      src="/brand/mascote-suporte.webp"
-                      alt=""
-                      width={26}
-                      height={26}
-                      className="store-support-msg-avatar"
-                      aria-hidden="true"
-                    />
+                    <span className="store-support-msg-monogram" aria-hidden="true">
+                      <Logo variant="symbol-matte" className="store-support-msg-symbol" title="SMKON" />
+                    </span>
                     <div className="store-support-bubble store-support-typing" aria-label="Digitando">
                       <span />
                       <span />
@@ -421,14 +408,9 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           aria-expanded={isOpen}
           className="store-support-bot-trigger"
         >
-          <Image
-            src="/brand/mascote-suporte.webp"
-            alt=""
-            width={38}
-            height={38}
-            className="store-support-bot-mascot"
-            aria-hidden="true"
-          />
+          <span className="store-support-trigger-icon" aria-hidden="true">
+            {isOpen ? <IconClose size={17} /> : <IconMessage size={17} />}
+          </span>
           <span className="store-support-bot-label">
             {isOpen ? "Fechar" : "Suporte"}
           </span>

@@ -16,8 +16,10 @@ export function storeBaseMetadata(storeName: string): Metadata {
   const description =
     "Tecnologia, periféricos, produtos digitais e achados da Shopee com preço, prazo e condições à vista.";
   const homeTitle = storeHomeTitle(storeName);
+  const siteUrl = storeSiteUrl();
+  const defaultOgImage = `${siteUrl}/brand/og-store.jpg`;
   return {
-    metadataBase: new URL(storeSiteUrl()),
+    metadataBase: new URL(siteUrl),
     title: { default: homeTitle, template: `%s | ${storeName}` },
     description,
     robots: storeRobots(true),
@@ -27,8 +29,14 @@ export function storeBaseMetadata(storeName: string): Metadata {
       type: "website",
       title: homeTitle,
       description,
+      images: [{ url: defaultOgImage, width: 1200, height: 630, alt: storeName }],
     },
-    twitter: { card: "summary", title: homeTitle, description },
+    twitter: {
+      card: "summary_large_image",
+      title: homeTitle,
+      description,
+      images: [defaultOgImage],
+    },
   };
 }
 

@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getStoreOrderAccessMetadata } from "@/lib/store/repository";
 import {
-  checkStoreRateLimit,
   createVerifiedOrderCookieValue,
   getClientIp,
   orderAccessCookieName,
   safeOrderCode,
 } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 
 type RouteContext = {
   params: Promise<{ code: string }>;
@@ -20,7 +20,12 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   }
 
   const clientIp = getClientIp(request);
-  const rate = checkStoreRateLimit(`order-verify:${clientIp}:${cleanCode}`, 10, 5 * 60 * 1000);
+  const rate = await consumeStoreRateLimit({
+    scope: "store_order_verify",
+    subject: `${clientIp}:${cleanCode}`,
+    maxRequests: 10,
+    windowMs: 5 * 60 * 1000,
+  });
   if (!rate.allowed) {
     return NextResponse.json(
       { error: "Muitas tentativas. Tente novamente em alguns minutos.", code: "rate_limited" },

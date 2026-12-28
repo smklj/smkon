@@ -171,6 +171,24 @@ export function StoreShell({
 
       {header}
 
+      {settings.announcement_bar?.enabled && settings.announcement_bar.text?.trim() && (
+        <div className="store-announcement" role="region" aria-label="Aviso da loja">
+          {settings.announcement_bar.link ? (
+            <Link href={settings.announcement_bar.link} className="store-announcement-link">
+              {settings.announcement_bar.text.trim()}
+            </Link>
+          ) : (
+            <span>{settings.announcement_bar.text.trim()}</span>
+          )}
+        </div>
+      )}
+
+      {!settings.is_store_active && (
+        <div className="store-paused-banner" role="status">
+          <strong>Loja em manutenção temporária.</strong> Novos pedidos estão pausados no momento; clientes com pedidos em andamento continuam acessando rastreio, downloads e suporte normalmente.
+        </div>
+      )}
+
       <main className="store-container">
         {children}
       </main>

@@ -50,6 +50,8 @@ export const PRODUCT_PATCH_FIELDS = [
   "length_cm",
   "affiliate_url",
   "digital_delivery_type",
+  "digital_asset_path",
+  "digital_external_url",
   "digital_benefits",
   "digital_instructions",
 ] as const;
@@ -239,6 +241,18 @@ function parseCommon(body: Record<string, unknown>, errors: FieldErrors): Produc
     if (type === null || type === undefined || type === "") out.digital_delivery_type = null;
     else if (typeof type === "string" && (DIGITAL_DELIVERY_TYPES as readonly string[]).includes(type)) out.digital_delivery_type = type;
     else errors.digital_delivery_type = "Tipo de entrega digital inválido.";
+  }
+  if (has("digital_asset_path")) {
+    const path = optionalText(body.digital_asset_path, "digital_asset_path", 500, errors, "Arquivo no Storage");
+    if (path && (path.startsWith("/") || path.includes("..") || path.includes("\\") || !/^[A-Za-z0-9._\-/ ]+$/.test(path))) {
+      errors.digital_asset_path = "Arquivo no Storage: use um caminho relativo seguro (ex.: <org-id>/arquivo.zip).";
+    }
+    out.digital_asset_path = path;
+  }
+  if (has("digital_external_url")) {
+    const url = optionalText(body.digital_external_url, "digital_external_url", 2048, errors, "Link externo de entrega");
+    if (url && !isHttpsUrl(url)) errors.digital_external_url = "Link externo de entrega: use um link https:// válido.";
+    out.digital_external_url = url;
   }
   const benefits = textList(body.digital_benefits, "digital_benefits", 20, 200, errors, "Benefícios");
   if (benefits !== undefined) out.digital_benefits = benefits;

@@ -68,7 +68,11 @@ function mergeConfig(raw: unknown): QuoteAdminConfig {
 }
 
 export function generateProposalShareToken(protocol: string): string {
-  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SITE_URL || "smkon-quote-share-v2";
+  const secret =
+    process.env.STORE_TOKEN_ENCRYPTION_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    "smkon-quote-share-v2";
   return crypto.createHmac("sha256", secret).update(protocol).digest("hex").slice(0, 24);
 }
 
@@ -103,6 +107,18 @@ async function readBlob(orgId?: string): Promise<{ orgId: string | null; socialL
   }
 }
 
+async function resolveFallbackOrgId(supabase: NonNullable<ReturnType<typeof createServiceClient>>): Promise<string | null> {
+  const envOrg = (process.env.STORE_DEFAULT_ORGANIZATION_ID || "").trim();
+  if (envOrg) return envOrg;
+  const { data } = await supabase
+    .from("organizations")
+    .select("id")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return data?.id ? String(data.id) : null;
+}
+
 async function writeBlob(
   targetOrgId: string | null,
   socialLinks: Record<string, unknown>,
@@ -111,7 +127,10 @@ async function writeBlob(
 ): Promise<void> {
   memoryBlob = blob;
   const supabase = createServiceClient();
-  if (!supabase || !targetOrgId) return;
+  if (!supabase) return;
+
+  const resolvedOrgId = targetOrgId ?? (await resolveFallbackOrgId(supabase));
+  if (!resolvedOrgId) return;
 
   const nextSocialLinks = {
     ...socialLinks,
@@ -120,12 +139,15 @@ async function writeBlob(
 
   const { error } = await supabase
     .from("store_settings")
-    .update({
-      social_links: nextSocialLinks as unknown as Json,
-      ...(updatedBy ? { updated_by: updatedBy } : {}),
-      updated_at: new Date().toISOString(),
-    })
-    .eq("organization_id", targetOrgId);
+    .upsert(
+      {
+        organization_id: resolvedOrgId,
+        social_links: nextSocialLinks as unknown as Json,
+        ...(updatedBy ? { updated_by: updatedBy } : {}),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "organization_id" },
+    );
 
   if (error) {
     log("error", "store.quotes.writeBlob", { error: error.message });

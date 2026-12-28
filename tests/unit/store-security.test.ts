@@ -9,6 +9,7 @@ import {
   sha256Hex,
   timingSafeHexEqual,
 } from "../../src/lib/security/store-security.ts";
+import { consumeStoreRateLimit } from "../../src/lib/security/store-rate-limit.ts";
 import { verifyMercadoPagoWebhook } from "../../src/lib/integrations/mercado-pago/validator.ts";
 
 test("Segurança URL: aceita https/http e bloqueia javascript/data/protocol-relative XSS", () => {
@@ -88,6 +89,67 @@ test("Mercado Pago Webhook: rejeita timestamp não numérico (NaN bypass)", () =
     webhookSecret: secret,
   });
   assert.equal(ok, false);
+});
+
+test("Segurança Rate Limit Persistente: usa RPC quando disponível e faz fallback para tabela/memória", async () => {
+  const subject = `203.0.113.${Math.floor(Math.random() * 200) + 10}`;
+  const expectedHash = sha256Hex(subject.toLowerCase());
+  const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+
+  const rpcClient = {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      calls.push({ fn, args });
+      return { data: [{ allowed: false, retry_after_seconds: 95 }], error: null };
+    },
+    from: () => {
+      throw new Error("não deveria cair na tabela quando RPC respondeu");
+    },
+  };
+
+  const blocked = await consumeStoreRateLimit(
+    { scope: "store_checkout", subject, maxRequests: 15, windowMs: 300_000, now: 1_750_000_000_000 },
+    rpcClient,
+  );
+  assert.deepEqual(blocked, { allowed: false, retryAfterSec: 95, backend: "postgres_rpc" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].fn, "rate_limit_consume_store");
+  assert.equal(calls[0].args.p_subject, expectedHash);
+
+  // Fallback para tabela `rate_limit_buckets` quando RPC ainda não existe (42883)
+  let upsertedHits = 0;
+  const tableClient = {
+    rpc: async () => ({ data: null, error: { code: "42883", message: "function rate_limit_consume_store does not exist" } }),
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { hits: 10 }, error: null }),
+            }),
+          }),
+        }),
+      }),
+      upsert: async (row: Record<string, unknown>) => {
+        upsertedHits = Number(row.hits ?? 0);
+        return { error: null };
+      },
+    }),
+  };
+
+  const tableBlocked = await consumeStoreRateLimit(
+    { scope: "store_order_verify", subject: `${subject}:SMK-999`, maxRequests: 10, windowMs: 300_000, now: 1_750_000_010_000 },
+    tableClient,
+  );
+  assert.equal(tableBlocked.allowed, false);
+  assert.equal(tableBlocked.backend, "postgres_table");
+  assert.equal(upsertedHits, 11);
+
+  // Fallback para memória quando não há cliente de serviço
+  const memOk = await consumeStoreRateLimit(
+    { scope: "store_support_ticket", subject: `mem-${subject}`, maxRequests: 8, windowMs: 600_000, now: 1_750_000_020_000 },
+    null,
+  );
+  assert.deepEqual(memOk, { allowed: true, retryAfterSec: 0, backend: "memory" });
 });
 
 test("Mercado Pago Webhook: fail-closed quando segredo está ausente ou em branco", () => {

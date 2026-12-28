@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Image from "next/image";
+import { IconMessage, IconShield, IconStar } from "@/components/store/StoreIcons";
 import {
   DEFAULT_SUPPORT_CATEGORIES,
   TICKET_STATUS_LABEL,
@@ -293,13 +293,9 @@ export default function LojaSuportePage() {
     <div className="store-ticket-shell">
       <div className="store-ticket-card">
         <header className="store-ticket-head">
-          <Image
-            src="/brand/mascote-ticket.webp"
-            alt="Mascote de Tickets SMKON"
-            width={72}
-            height={72}
-            className="store-ticket-mascot"
-          />
+          <span className="store-ticket-brand-icon" aria-hidden="true">
+            <IconMessage size={24} />
+          </span>
           <div>
             <span className="store-section-kicker">
               Central de Suporte SMKON
@@ -350,14 +346,14 @@ export default function LojaSuportePage() {
         {/* MODO 1: ABRIR TICKET */}
         {mode === "open" ? (
           createdProtocol ? (
-            <div style={{ padding: "18px", border: "1px solid var(--store-accent)", borderRadius: "14px", display: "grid", gap: "10px" }}>
-              <strong style={{ fontSize: "16px", color: "var(--store-text)" }}>
-                Solicitação registrada! Protocolo: <code>{createdProtocol}</code>
+            <div className="store-ticket-created" role="status">
+              <strong className="store-ticket-created-title">
+                Solicitação registrada · Protocolo <code>{createdProtocol}</code>
               </strong>
-              <p style={{ fontSize: "13px", color: "var(--store-muted)", margin: 0 }}>
+              <p className="store-ticket-muted">
                 Guarde este código. Você já pode acompanhar o atendimento, enviar mensagens ou anexar comprovantes.
               </p>
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              <div className="store-ticket-actions-row">
                 <button
                   type="button"
                   className="store-btn store-btn-primary"
@@ -378,55 +374,55 @@ export default function LojaSuportePage() {
               </div>
             </div>
           ) : (
-            <form onSubmit={handleOpenTicket} style={{ display: "grid", gap: "14px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                  Nome completo *
+            <form onSubmit={handleOpenTicket} className="store-ticket-form">
+              <div className="store-ticket-grid-2">
+                <label className="store-ticket-field">
+                  <span>Nome completo *</span>
                   <input className="store-input" value={customerName} onChange={(e) => setCustomerName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" />
                 </label>
-                <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                  E-mail *
+                <label className="store-ticket-field">
+                  <span>E-mail *</span>
                   <input className="store-input" type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} required maxLength={254} autoComplete="email" />
                 </label>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
-                <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                  Categoria *
+              <div className="store-ticket-grid-2">
+                <label className="store-ticket-field">
+                  <span>Categoria *</span>
                   <select className="store-input" value={categorySlug} onChange={(e) => setCategorySlug(e.target.value)}>
                     {categories.map((c) => (
                       <option key={c.slug} value={c.slug}>{c.name}</option>
                     ))}
                   </select>
                 </label>
-                <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                  Código do Pedido (opcional)
+                <label className="store-ticket-field">
+                  <span>Código do Pedido (opcional)</span>
                   <input className="store-input" value={orderCode} onChange={(e) => setOrderCode(e.target.value.toUpperCase())} placeholder="SMK-261219-1234" />
                 </label>
               </div>
 
-              <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                WhatsApp / Telefone (opcional)
+              <label className="store-ticket-field">
+                <span>WhatsApp / Telefone (opcional)</span>
                 <input className="store-input" type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={32} autoComplete="tel" placeholder="(11) 99999-9999" />
               </label>
 
-              <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                Assunto *
+              <label className="store-ticket-field">
+                <span>Assunto *</span>
                 <input className="store-input" value={subject} onChange={(e) => setSubject(e.target.value)} required minLength={3} maxLength={180} placeholder="Resumo curto da sua dúvida ou ocorrência" />
               </label>
 
-              <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                Descrição detalhada *
-                <textarea className="store-input" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} required minLength={10} maxLength={8000} placeholder="Conte o que aconteceu. Não informe senhas ou dados de cartão." />
+              <label className="store-ticket-field">
+                <span>Descrição detalhada *</span>
+                <textarea className="store-input store-textarea" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} required minLength={10} maxLength={8000} placeholder="Conte o que aconteceu. Não informe senhas ou dados de cartão." />
               </label>
 
-              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "var(--store-muted)" }}>
+              <label className="store-ticket-check">
                 <input type="checkbox" checked={includeDiagnostics} onChange={(e) => setIncludeDiagnostics(e.target.checked)} />
                 <span>Incluir diagnóstico técnico básico (página, data e navegador — nunca coleta senhas ou dados sensíveis).</span>
               </label>
 
               {openError ? (
-                <p role="alert" style={{ color: "#dc2626", fontSize: "13px", margin: 0 }}>{openError}</p>
+                <p role="alert" className="store-ticket-error">{openError}</p>
               ) : null}
 
               <button type="submit" className="store-btn store-btn-primary" disabled={openLoading}>
@@ -438,16 +434,16 @@ export default function LojaSuportePage() {
 
         {/* MODO 2: CONSULTAR PROTOCOLO */}
         {mode === "track" ? (
-          <div style={{ display: "grid", gap: "18px" }}>
+          <div className="store-ticket-stack">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void loadProtocol(trackProtocol, trackEmail);
               }}
-              style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px", alignItems: "end" }}
+              className="store-ticket-track-form"
             >
-              <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                Protocolo *
+              <label className="store-ticket-field">
+                <span>Protocolo *</span>
                 <input
                   className="store-input"
                   value={trackProtocol}
@@ -456,8 +452,8 @@ export default function LojaSuportePage() {
                   required
                 />
               </label>
-              <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
-                E-mail usado na abertura *
+              <label className="store-ticket-field">
+                <span>E-mail usado na abertura *</span>
                 <input
                   className="store-input"
                   type="email"
@@ -473,18 +469,18 @@ export default function LojaSuportePage() {
             </form>
 
             {trackError ? (
-              <p role="alert" style={{ color: "#dc2626", fontSize: "13px", margin: 0 }}>{trackError}</p>
+              <p role="alert" className="store-ticket-error">{trackError}</p>
             ) : null}
 
             {ticketView ? (
-              <div style={{ display: "grid", gap: "16px", paddingTop: "12px", borderTop: "1px solid var(--store-border)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", flexWrap: "wrap", gap: "10px" }}>
+              <div className="store-ticket-detail">
+                <div className="store-ticket-detail-head">
                   <div>
-                    <div style={{ fontSize: "12px", color: "var(--store-muted)" }}>
+                    <div className="store-ticket-muted">
                       Protocolo <strong>{ticketView.ticket.protocol}</strong>
                       {ticketView.ticket.order_code ? ` · Pedido ${ticketView.ticket.order_code}` : ""}
                     </div>
-                    <h2 style={{ fontSize: "18px", fontWeight: 700, margin: "4px 0" }}>{ticketView.ticket.subject}</h2>
+                    <h2 className="store-ticket-detail-title">{ticketView.ticket.subject}</h2>
                   </div>
                   <span className="store-ticket-status-pill">
                     {TICKET_STATUS_LABEL[ticketView.ticket.status]}
@@ -492,56 +488,55 @@ export default function LojaSuportePage() {
                 </div>
 
                 {/* Histórico de mensagens */}
-                <div style={{ display: "grid", gap: "8px" }}>
+                <div className="store-ticket-messages">
                   {ticketView.messages.map((m) => (
                     <div
                       key={m.id}
-                      style={{
-                        padding: "12px 14px",
-                        borderRadius: "12px",
-                        background: m.sender_type === "agent" ? "var(--gold-soft)" : "var(--surface-secondary)",
-                        border: m.sender_type === "agent" ? "1px solid var(--gold-border)" : "1px solid var(--border-default)",
-                      }}
+                      className={`store-ticket-msg ${m.sender_type === "agent" ? "is-agent" : "is-customer"}`}
                     >
-                      <div style={{ fontSize: "11px", color: "var(--store-muted)", marginBottom: "4px" }}>
+                      <div className="store-ticket-msg-meta">
                         <strong>{m.sender_name}</strong> ({m.sender_type === "agent" ? "Equipe SMKON" : "Você"}) ·{" "}
                         {new Date(m.created_at).toLocaleString("pt-BR")}
                       </div>
-                      <div style={{ fontSize: "13px", whiteSpace: "pre-wrap", color: "var(--store-text)" }}>{m.body}</div>
+                      <div className="store-ticket-msg-body">{m.body}</div>
                     </div>
                   ))}
                 </div>
 
                 {/* Anexos */}
-                <div>
-                  <div style={{ fontSize: "12px", fontWeight: 600, marginBottom: "6px" }}>Anexos (PNG, JPG, WEBP, PDF ou TXT — máx. 10 MB)</div>
+                <div className="store-ticket-attachments">
+                  <div className="store-ticket-field-label">Anexos (PNG, JPG, WEBP, PDF ou TXT — máx. 10 MB)</div>
                   {ticketView.attachments.length > 0 ? (
-                    <ul style={{ margin: "0 0 8px", paddingLeft: "18px", fontSize: "13px" }}>
+                    <ul className="store-ticket-att-list">
                       {ticketView.attachments.map((att) => (
                         <li key={att.id}>
                           {att.signed_url ? (
-                            <a href={att.signed_url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>
+                            <a href={att.signed_url} target="_blank" rel="noopener noreferrer" className="cart-link">
                               {att.file_name}
                             </a>
                           ) : (
                             att.file_name
                           )}{" "}
-                          ({Math.round(att.size_bytes / 1024)} KB)
+                          <span className="store-ticket-muted">({Math.round(att.size_bytes / 1024)} KB)</span>
                         </li>
                       ))}
                     </ul>
                   ) : null}
                   {ticketView.ticket.status !== "closed" ? (
-                    <input type="file" accept=".png,.jpg,.jpeg,.webp,.pdf,.txt" onChange={handleFileUpload} />
+                    <label className="store-ticket-upload-btn store-btn store-btn-secondary store-btn-sm">
+                      <IconShield size={14} />
+                      <span>Anexar arquivo</span>
+                      <input type="file" accept=".png,.jpg,.jpeg,.webp,.pdf,.txt" onChange={handleFileUpload} className="sr-only" />
+                    </label>
                   ) : null}
-                  {uploadStatus ? <p style={{ fontSize: "12px", color: "var(--store-muted)", marginTop: "6px" }}>{uploadStatus}</p> : null}
+                  {uploadStatus ? <p className="store-ticket-muted">{uploadStatus}</p> : null}
                 </div>
 
                 {/* Responder ou Reabrir */}
                 {ticketView.ticket.status !== "closed" ? (
-                  <form onSubmit={handleCustomerReply} style={{ display: "grid", gap: "10px" }}>
+                  <form onSubmit={handleCustomerReply} className="store-ticket-form">
                     <textarea
-                      className="store-input"
+                      className="store-input store-textarea"
                       rows={3}
                       value={replyBody}
                       onChange={(e) => setReplyBody(e.target.value)}
@@ -560,30 +555,30 @@ export default function LojaSuportePage() {
 
                 {/* Pesquisa de Satisfação (CSAT) */}
                 {(ticketView.ticket.status === "resolved" || ticketView.ticket.status === "closed") && !ticketView.satisfaction && !csatSent ? (
-                  <form onSubmit={handleCsat} style={{ padding: "14px", border: "1px solid var(--store-border-strong)", borderRadius: "12px", display: "grid", gap: "10px" }}>
-                    <strong style={{ fontSize: "14px" }}>Avalie nosso atendimento</strong>
-                    <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                      <span style={{ fontSize: "12px" }}>Nota (1 a 5):</span>
+                  <form onSubmit={handleCsat} className="store-ticket-csat">
+                    <strong className="store-ticket-csat-title">Avalie nosso atendimento</strong>
+                    <div className="store-ticket-csat-stars">
+                      <span className="store-ticket-muted">Nota (1 a 5):</span>
                       {[1, 2, 3, 4, 5].map((n) => (
                         <button
                           key={n}
                           type="button"
-                          className={csatRating === n ? "store-btn store-btn-primary" : "store-btn store-btn-secondary"}
+                          className={csatRating === n ? "store-btn store-btn-primary store-btn-sm" : "store-btn store-btn-secondary store-btn-sm"}
                           onClick={() => setCsatRating(n)}
                           aria-label={`Nota ${n} de 5`}
                           aria-pressed={csatRating === n}
-                          style={{ padding: "4px 10px" }}
                         >
-                          {n} ★
+                          <IconStar size={12} />
+                          <span>{n}</span>
                         </button>
                       ))}
                     </div>
-                    <label style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "12px" }}>
+                    <label className="store-ticket-check">
                       <input type="checkbox" checked={csatResolved} onChange={(e) => setCsatResolved(e.target.checked)} />
                       <span>Minha solicitação foi resolvida</span>
                     </label>
                     <textarea
-                      className="store-input"
+                      className="store-input store-textarea"
                       rows={2}
                       value={csatComment}
                       onChange={(e) => setCsatComment(e.target.value)}
@@ -594,8 +589,8 @@ export default function LojaSuportePage() {
                     </button>
                   </form>
                 ) : ticketView.satisfaction ? (
-                  <p style={{ fontSize: "13px", color: "var(--store-muted)", margin: 0 }}>
-                    Avaliação registrada: <strong>{ticketView.satisfaction.rating} / 5 ★</strong>. Obrigado pelo seu feedback!
+                  <p className="store-ticket-muted">
+                    Avaliação registrada: <strong>{ticketView.satisfaction.rating} / 5</strong>. Obrigado pelo seu feedback!
                   </p>
                 ) : null}
               </div>
@@ -605,19 +600,22 @@ export default function LojaSuportePage() {
 
         {/* MODO 3: BASE DE CONHECIMENTO */}
         {mode === "kb" ? (
-          <div style={{ display: "grid", gap: "12px" }}>
+          <div className="store-ticket-kb">
             {(meta?.articles ?? []).length === 0 ? (
-              <p style={{ fontSize: "13px", color: "var(--store-muted)" }}>
-                Ainda não há artigos publicados na base de conhecimento. Se precisar de ajuda, abra um ticket na aba &ldquo;Abrir Ticket&rdquo;.
-              </p>
+              <div className="store-ticket-kb-empty">
+                <p className="store-ticket-muted">
+                  Ainda não há artigos publicados na base de conhecimento. Se precisar de ajuda, abra um ticket na aba &ldquo;Abrir Ticket&rdquo;.
+                </p>
+              </div>
             ) : (
               (meta?.articles ?? []).map((art) => (
-                <details key={art.id} style={{ padding: "12px 14px", border: "1px solid var(--store-border)", borderRadius: "12px" }}>
-                  <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: "14px" }}>
-                    [{art.category}] {art.title}
+                <details key={art.id} className="store-ticket-kb-item">
+                  <summary className="store-ticket-kb-summary">
+                    <span className="store-ticket-kb-cat">{art.category}</span>
+                    <span>{art.title}</span>
                   </summary>
-                  {art.summary ? <p style={{ fontSize: "12px", color: "var(--store-muted)", marginTop: "6px" }}>{art.summary}</p> : null}
-                  <div style={{ fontSize: "13px", whiteSpace: "pre-wrap", marginTop: "8px", lineHeight: "1.6" }}>{art.body}</div>
+                  {art.summary ? <p className="store-ticket-kb-lead">{art.summary}</p> : null}
+                  <div className="store-ticket-kb-body">{art.body}</div>
                 </details>
               ))
             )}

@@ -79,8 +79,8 @@ export const getStoreSettings = cache(async function getStoreSettings(orgId?: st
       categories_nav: Array.isArray(row.categories_nav)
         ? (row.categories_nav as unknown as StoreCategoryNav[])
         : getDefaultStoreSettings().categories_nav,
-      primary_color: String(row.primary_color || "#2563FF"),
-      accent_color: String(row.accent_color || "#00F0FF"),
+      primary_color: String(row.primary_color || "#B8964A"),
+      accent_color: String(row.accent_color || "#80611F"),
       support_email: row.support_email ? String(row.support_email) : null,
       support_whatsapp: row.support_whatsapp ? String(row.support_whatsapp) : null,
       social_links: (() => {
@@ -126,6 +126,26 @@ export async function saveStoreSettings(
   const supabase = client ?? createServiceClient();
   if (!supabase) throw new Error("Supabase service client not available.");
 
+  // Preserva o blob interno de orçamentos (__quote_engine_v2) ao atualizar social_links pelo painel.
+  let mergedSocialLinks: Json | undefined;
+  if (settings.social_links !== undefined) {
+    const cleanLinks = { ...(settings.social_links as Record<string, unknown>) };
+    delete cleanLinks.__quote_engine_v2;
+    const { data: existing } = await supabase
+      .from("store_settings")
+      .select("social_links")
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    const prevSocial =
+      existing?.social_links && typeof existing.social_links === "object" && !Array.isArray(existing.social_links)
+        ? (existing.social_links as Record<string, unknown>)
+        : null;
+    if (prevSocial && "__quote_engine_v2" in prevSocial) {
+      cleanLinks.__quote_engine_v2 = prevSocial.__quote_engine_v2;
+    }
+    mergedSocialLinks = cleanLinks as unknown as Json;
+  }
+
   const payload: TablesInsert<"store_settings"> = {
     organization_id: orgId,
     ...(settings.store_name !== undefined ? { store_name: settings.store_name } : {}),
@@ -138,7 +158,7 @@ export async function saveStoreSettings(
     ...(settings.accent_color !== undefined ? { accent_color: settings.accent_color } : {}),
     ...(settings.support_email !== undefined ? { support_email: settings.support_email } : {}),
     ...(settings.support_whatsapp !== undefined ? { support_whatsapp: settings.support_whatsapp } : {}),
-    ...(settings.social_links !== undefined ? { social_links: settings.social_links as unknown as Json } : {}),
+    ...(mergedSocialLinks !== undefined ? { social_links: mergedSocialLinks } : {}),
     ...(settings.shipping_origin_cep !== undefined ? { shipping_origin_cep: settings.shipping_origin_cep } : {}),
     ...(settings.free_shipping_min_cents !== undefined ? { free_shipping_min_cents: settings.free_shipping_min_cents } : {}),
     ...(settings.is_store_active !== undefined ? { is_store_active: settings.is_store_active } : {}),

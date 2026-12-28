@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
+import { getClientIp } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 import { createCustomerTicket } from "@/lib/support/repository";
 import { createSupportAccessToken, supportTicketCookieName } from "@/lib/support/access-token";
 import { validateCreateCustomerTicket } from "@/lib/support/validation";
@@ -9,7 +10,12 @@ import { log } from "@/lib/observability/log";
 export async function POST(request: NextRequest) {
   try {
     const ip = getClientIp(request);
-    const rate = checkStoreRateLimit(`support:ticket:create:${ip}`, 8, 10 * 60 * 1000);
+    const rate = await consumeStoreRateLimit({
+      scope: "store_support_ticket",
+      subject: ip,
+      maxRequests: 8,
+      windowMs: 10 * 60 * 1000,
+    });
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Muitas solicitações em sequência. Aguarde alguns instantes antes de abrir outro ticket." },

@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { requirePanelPermission } from "@/lib/admin/access";
 import { createServiceClientAs } from "@/lib/admin/service-actor";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
 import {
   derivedProductFields,
   firstError,
@@ -42,10 +42,15 @@ export async function GET() {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function revalidateStore() {
-  revalidatePath("/", "page");
-  revalidatePath("/loja", "layout");
-  revalidatePath("/loja/produtos", "page");
+function revalidateStore(slug?: string | null) {
+  revalidateStorefront({
+    slugs: slug ? [slug] : undefined,
+    includeSitemap: true,
+  });
+}
+
+function hasForeignDigitalAssetPath(value: unknown, organizationId: string): boolean {
+  return typeof value === "string" && value.length > 0 && !value.startsWith(`${organizationId}/`);
 }
 
 /**
@@ -64,6 +69,13 @@ export async function POST(request: Request) {
       return Response.json({ error: firstError(parsed.errors), code: "invalid_input", fieldErrors: parsed.errors }, { status: 400 });
     }
     const { fulfillment_mode, ...fields } = parsed.value;
+    if (hasForeignDigitalAssetPath(fields.digital_asset_path, ctx.workspace.organizationId)) {
+      return jsonError(
+        400,
+        "invalid_digital_asset_path",
+        `Arquivo no Storage deve começar com ${ctx.workspace.organizationId}/.`,
+      );
+    }
 
     // Autor na trilha (A2): o banco registra a pessoa da sessão, não "servidor".
     const serviceClient = createServiceClientAs(ctx.userId);
@@ -97,7 +109,7 @@ export async function POST(request: Request) {
 
     if (error) throw error;
 
-    revalidateStore();
+    revalidateStore((data as { slug?: string | null } | null)?.slug);
     return NextResponse.json({ product: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.post", err, "Falha ao cadastrar produto na loja.");
@@ -140,6 +152,13 @@ export async function PATCH(request: Request) {
     if ("stock_quantity" in parsed.value && (row.variant_option_names?.length ?? 0) > 0) {
       return jsonError(422, "stock_by_variant", "Este produto tem variações: o estoque é ajustado em cada variação.");
     }
+    if (hasForeignDigitalAssetPath(parsed.value.digital_asset_path, ctx.workspace.organizationId)) {
+      return jsonError(
+        400,
+        "invalid_digital_asset_path",
+        `Arquivo no Storage deve começar com ${ctx.workspace.organizationId}/.`,
+      );
+    }
 
     const { data, error } = await serviceClient
       .from("products")
@@ -152,7 +171,7 @@ export async function PATCH(request: Request) {
 
     if (error) throw error;
 
-    revalidateStore();
+    revalidateStore((data as { slug?: string | null } | null)?.slug);
     return NextResponse.json({ product: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.patch", err, "Falha ao atualizar produto.");

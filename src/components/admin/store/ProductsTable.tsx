@@ -50,12 +50,14 @@ type Props = {
   errorMessage: string | null;
   onRetry: () => void;
   onCreate: () => void;
+  onEdit?: (product: StoreProduct) => void;
+  onVariants?: (product: StoreProduct) => void;
   onTogglePublish: (product: StoreProduct) => void;
   /** Produto com publicação em andamento (evita duplo clique). */
   pendingId: string | null;
 };
 
-export function ProductsTable({ products, status, errorMessage, onRetry, onCreate, onTogglePublish, pendingId }: Props) {
+export function ProductsTable({ products, status, errorMessage, onRetry, onCreate, onEdit, onVariants, onTogglePublish, pendingId }: Props) {
   const [state, setState] = useState<TableState<ProductSort, ProductFilter>>(() => defaultTableState(PRODUCT_TABLE_SPEC));
 
   const view = useMemo(
@@ -149,19 +151,29 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       id: "acoes",
       header: "Ações",
       align: "end",
-      width: "176px",
+      width: "300px",
       render: (p) => (
         <div className="dt-actions">
+          {onEdit ? (
+            <button type="button" className="button button-ghost button-small" onClick={() => onEdit(p)}>
+              Editar
+            </button>
+          ) : null}
+          {onVariants && p.fulfillment_mode !== "external_affiliate" ? (
+            <button type="button" className="button button-ghost button-small" onClick={() => onVariants(p)}>
+              Variações
+            </button>
+          ) : null}
           <button
             type="button"
-            className="button button-secondary"
+            className="button button-secondary button-small"
             onClick={() => onTogglePublish(p)}
             disabled={pendingId === p.id}
             aria-busy={pendingId === p.id || undefined}
           >
             {pendingId === p.id ? "Salvando…" : p.is_published_in_store ? "Ocultar" : "Publicar"}
           </button>
-          <a className="button button-ghost" href={`/loja/produtos/${p.slug || p.id}`} target="_blank" rel="noopener noreferrer">
+          <a className="button button-ghost button-small" href={`/loja/produtos/${p.slug || p.id}`} target="_blank" rel="noopener noreferrer">
             Ver
           </a>
         </div>

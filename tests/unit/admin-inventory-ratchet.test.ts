@@ -60,7 +60,7 @@ const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
     id: "alert-nativo",
     why: "feedback por window.alert em vez de toast/feedback padronizado (A3)",
     pattern: /\balert\(/,
-    max: 4,
+    max: 0,
   },
   {
     id: "classe-btn-inexistente",

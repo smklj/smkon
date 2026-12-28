@@ -189,7 +189,8 @@ function ConsentPreferences({
             </label>
             <p id={`${titleId}-measurement`}>
               Registro sem nome nem e-mail de produtos vistos, itens na sacola, início do checkout e de qual
-              link ou campanha você veio (UTM). A coleta só começa após sua autorização. O prazo de retenção está em validação; 13 meses é apenas uma proposta.
+              link ou campanha você veio (UTM). A coleta só começa após sua autorização e os registros são
+              mantidos por até 12 meses.
             </p>
           </li>
           <li>

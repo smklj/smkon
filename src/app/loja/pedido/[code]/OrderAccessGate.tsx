@@ -35,39 +35,27 @@ export function OrderAccessGate({ orderCode }: { orderCode: string }) {
   };
 
   return (
-    <div className="store-container" style={{ paddingTop: "2rem", paddingBottom: "4rem" }}>
-      <div className="store-flow-card" style={{ maxWidth: "520px", margin: "1rem auto 0", padding: "2rem" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1rem" }}>
-          <div
-            style={{
-              width: "44px",
-              height: "44px",
-              borderRadius: "var(--radius-md)",
-              background: "var(--gold-soft)",
-              border: "1px solid var(--gold-border)",
-              color: "var(--gold-dark)",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
-          >
+    <div className="order-gate-shell">
+      <div className="store-flow-card order-gate-card">
+        <div className="order-gate-head">
+          <div className="order-badge-icon is-pending" aria-hidden="true">
             <IconLock size={20} />
           </div>
           <div>
-            <span style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.06em", color: "var(--gold-dark)" }}>
-              PROTEÇÃO DE PRIVACIDADE · LGPD
+            <span className="store-section-kicker">
+              Proteção de Privacidade · LGPD
             </span>
-            <h1 style={{ fontSize: "1.25rem", fontWeight: 800, margin: "0.15rem 0 0", color: "var(--text-primary)" }}>
-              Confirmar Acesso ao Pedido {orderCode}
+            <h1 className="order-gate-title">
+              Confirmar acesso ao pedido {orderCode}
             </h1>
           </div>
         </div>
 
-        <p style={{ fontSize: "0.88rem", color: "#52525b", lineHeight: 1.55, margin: "0 0 1.25rem" }}>
+        <p className="order-gate-sub">
           Para proteger seu endereço, dados de entrega, pagamento PIX e downloads digitais, informe o e-mail utilizado na compra.
         </p>
 
-        <form onSubmit={handleVerify} style={{ display: "grid", gap: "0.9rem" }}>
+        <form onSubmit={handleVerify} className="order-gate-form">
           <div>
             <label className="store-flow-label" htmlFor="gate-email">
               E-mail da compra *
@@ -85,17 +73,7 @@ export function OrderAccessGate({ orderCode }: { orderCode: string }) {
           </div>
 
           {error && (
-            <div
-              role="alert"
-              style={{
-                padding: "0.7rem 0.85rem",
-                borderRadius: "10px",
-                background: "rgba(220, 38, 38, 0.08)",
-                border: "1px solid rgba(220, 38, 38, 0.25)",
-                color: "#b91c1c",
-                fontSize: "0.82rem",
-              }}
-            >
+            <div role="alert" className="store-track-error">
               {error}
             </div>
           )}
@@ -103,16 +81,15 @@ export function OrderAccessGate({ orderCode }: { orderCode: string }) {
           <button
             type="submit"
             disabled={loading}
-            className="store-btn store-btn-primary"
-            style={{ width: "100%" }}
+            className="store-btn store-btn-primary store-btn-block"
           >
             <IconLock size={15} />
-            {loading ? "Verificando..." : "Visualizar Pedido"}
+            <span>{loading ? "Verificando..." : "Visualizar Pedido"}</span>
           </button>
         </form>
 
-        <div style={{ marginTop: "1rem", textAlign: "center" }}>
-          <Link href="/loja/rastrear" style={{ fontSize: "0.82rem", color: "#52525b", fontWeight: 600 }}>
+        <div className="order-gate-foot">
+          <Link href="/loja/rastrear" className="cart-link">
             Consultar outro pedido
           </Link>
         </div>

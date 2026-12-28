@@ -39,7 +39,7 @@ export async function createPixPayment({
       status: "pending",
       qr_code: dummyQr,
       qr_code_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-      ticket_url: `https://smkon.com.br/loja/pedido/${orderCode}`,
+      ticket_url: `${(process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "")}/loja/pedido/${orderCode}`,
       date_of_expiration: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
     };
   }
@@ -103,10 +103,127 @@ export type CreatePreferenceParams = {
   payer: MercadoPagoPayer;
   accessToken?: string;
   shippingAmountCents?: number;
+  discountAmountCents?: number;
   returnBaseUrl?: string;
   webhookUrl?: string;
   excludedPaymentTypes?: string[];
 };
+
+export type MercadoPagoPreferenceLineItem = {
+  id: string;
+  title: string;
+  description?: string;
+  quantity: number;
+  unit_price: number;
+  currency_id: string;
+};
+
+/**
+ * Monta os itens enviados ao Checkout Pro garantindo soma exata em centavos após cupom e frete.
+ * O Mercado Pago rejeita itens com valor negativo em diversas contas; por isso, quando há
+ * desconto, distribuímos o abatimento proporcionalmente entre os itens sem perda de centavos.
+ */
+export function buildMercadoPagoPreferenceItems(
+  items: MercadoPagoPaymentItem[],
+  opts: { discountAmountCents?: number; shippingAmountCents?: number } = {},
+): MercadoPagoPreferenceLineItem[] {
+  const shippingCents = Math.max(0, Math.round(opts.shippingAmountCents ?? 0));
+  const rawDiscountCents = Math.max(0, Math.round(opts.discountAmountCents ?? 0));
+
+  const lines = items.map((item) => {
+    const qty = Math.max(1, Math.round(item.quantity));
+    const unitCents = Math.max(1, Math.round(item.unit_price * 100));
+    return { item, qty, unitCents, lineCents: unitCents * qty };
+  });
+
+  const subtotalCents = lines.reduce((sum, l) => sum + l.lineCents, 0);
+  const preferenceItems: MercadoPagoPreferenceLineItem[] = [];
+
+  if (rawDiscountCents <= 0 || lines.length === 0) {
+    for (const l of lines) {
+      preferenceItems.push({
+        id: l.item.id,
+        title: l.item.title,
+        description: l.item.description,
+        quantity: l.qty,
+        unit_price: Number((l.unitCents / 100).toFixed(2)),
+        currency_id: "BRL",
+      });
+    }
+  } else {
+    // Se o desconto consumir todo o subtotal, ainda garantimos pelo menos 1 centavo no total de itens
+    // (ou 0 se o frete já cobrir o pedido mínimo).
+    const minItemsTotal = shippingCents > 0 ? 0 : 1;
+    const effectiveDiscount = Math.min(rawDiscountCents, Math.max(0, subtotalCents - minItemsTotal));
+    const targetItemsCents = Math.max(minItemsTotal, subtotalCents - effectiveDiscount);
+
+    if (targetItemsCents === 0) {
+      // Caso extremo: cupom cobre 100% dos itens e o cliente paga apenas o frete.
+      // O item de frete abaixo representa o total exato da cobrança.
+    } else {
+      // Garante ao menos 1 centavo por linha ativa; se targetItemsCents < lines.length, consolida em 1 linha.
+      if (targetItemsCents < lines.length) {
+        const title = lines.map((l) => (l.qty > 1 ? `${l.qty}x ${l.item.title}` : l.item.title)).join(" + ").slice(0, 250);
+        preferenceItems.push({
+          id: "order-items-discounted",
+          title,
+          description: "Itens do pedido com desconto de cupom aplicado",
+          quantity: 1,
+          unit_price: Number((targetItemsCents / 100).toFixed(2)),
+          currency_id: "BRL",
+        });
+      } else {
+        const allocated = lines.map((l) => Math.max(1, Math.floor((l.lineCents * targetItemsCents) / subtotalCents)));
+        let diff = targetItemsCents - allocated.reduce((a, b) => a + b, 0);
+
+        // Distribui diferença de arredondamento priorizando as linhas de maior valor (sem nunca cair abaixo de 1c)
+        const orderBySize = lines
+          .map((l, idx) => ({ idx, lineCents: l.lineCents }))
+          .sort((a, b) => b.lineCents - a.lineCents);
+        let cursor = 0;
+        while (diff !== 0 && orderBySize.length > 0) {
+          const targetIdx = orderBySize[cursor % orderBySize.length].idx;
+          if (diff > 0) {
+            allocated[targetIdx] += 1;
+            diff -= 1;
+          } else if (allocated[targetIdx] > 1) {
+            allocated[targetIdx] -= 1;
+            diff += 1;
+          }
+          cursor += 1;
+          if (cursor > orderBySize.length * 1000) break;
+        }
+
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i];
+          const finalLineCents = allocated[i];
+          const divisible = l.qty === 1 || finalLineCents % l.qty === 0;
+          preferenceItems.push({
+            id: l.item.id,
+            title: divisible ? l.item.title : `${l.qty}x ${l.item.title}`.slice(0, 250),
+            description: l.item.description ? `${l.item.description} (cupom aplicado)` : "Cupom de desconto aplicado",
+            quantity: divisible ? l.qty : 1,
+            unit_price: Number(((divisible ? finalLineCents / l.qty : finalLineCents) / 100).toFixed(2)),
+            currency_id: "BRL",
+          });
+        }
+      }
+    }
+  }
+
+  if (shippingCents > 0) {
+    preferenceItems.push({
+      id: "shipping",
+      title: "Frete e Envio",
+      description: "Serviço de frete e envio",
+      quantity: 1,
+      unit_price: Number((shippingCents / 100).toFixed(2)),
+      currency_id: "BRL",
+    });
+  }
+
+  return preferenceItems;
+}
 
 export async function createPreference({
   orderCode,
@@ -114,6 +231,7 @@ export async function createPreference({
   payer,
   accessToken,
   shippingAmountCents = 0,
+  discountAmountCents = 0,
   returnBaseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev",
   webhookUrl,
   excludedPaymentTypes,
@@ -128,25 +246,10 @@ export async function createPreference({
     };
   }
 
-  const preferenceItems = items.map((i) => ({
-    id: i.id,
-    title: i.title,
-    description: i.description,
-    quantity: i.quantity,
-    unit_price: i.unit_price,
-    currency_id: "BRL",
-  }));
-
-  if (shippingAmountCents > 0) {
-    preferenceItems.push({
-      id: "shipping",
-      title: "Frete e Envio",
-      description: "Serviço de frete e envio",
-      quantity: 1,
-      unit_price: Number((shippingAmountCents / 100).toFixed(2)),
-      currency_id: "BRL",
-    });
-  }
+  const preferenceItems = buildMercadoPagoPreferenceItems(items, {
+    discountAmountCents,
+    shippingAmountCents,
+  });
 
   const resolvedNotificationUrl =
     webhookUrl ||

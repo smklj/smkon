@@ -381,3 +381,46 @@
 .dt-nowrap { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dt-danger { color: var(--danger); }
 .dt-danger:hover { color: var(--danger); }
+
+/* Gestão da Loja — formulários, seções e modal acessível */
+.store-admin-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.store-admin-kpi { background: var(--surface-2); padding: 20px; border-radius: var(--radius); border: 1px solid var(--line); display: grid; gap: 6px; }
+.store-admin-kpi-label { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.store-admin-kpi-value { font-size: 26px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.store-admin-kpi-value.is-ok { color: var(--ok); }
+.store-admin-kpi-value.is-warn { color: var(--warn); }
+.store-admin-section { display: grid; gap: 14px; padding-top: 20px; border-top: 1px solid var(--line); }
+.store-admin-section:first-child { padding-top: 0; border-top: 0; }
+.store-admin-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.store-admin-section-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--text); }
+.store-admin-section-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.store-admin-check { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); cursor: pointer; min-height: 36px; }
+.store-admin-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--text); flex: none; margin: 0; }
+.store-admin-checks { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+.store-admin-list { display: grid; gap: 12px; }
+.store-admin-card { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; gap: 12px; }
+.store-admin-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.store-admin-card-head strong { font-size: 13px; color: var(--text); }
+.store-admin-inline-confirm { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.store-admin-inline-confirm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-modal-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(4px); }
+.admin-modal { width: 100%; max-width: 720px; max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 24px; color: var(--text); }
+.admin-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.admin-modal-head h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--text); }
+.admin-modal-head p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.admin-modal-close { width: 34px; height: 34px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2); cursor: pointer; display: grid; place-items: center; font-size: 15px; flex: none; }
+.admin-modal-close:hover { border-color: var(--line-strong); color: var(--text); }
+.store-admin .field input, .store-admin .field select, .store-admin .field textarea { color: var(--text); }
+.store-subtabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.store-review-stars { color: var(--warn); letter-spacing: 0.06em; font-size: 14px; }
+.store-upload-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.store-upload-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.store-upload-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin: 8px 0; }
+.store-upload-thumb { position: relative; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); overflow: hidden; display: grid; gap: 4px; padding: 6px; }
+.store-upload-thumb img { width: 100%; height: 76px; object-fit: cover; border-radius: 4px; background: var(--bg); }
+.store-upload-thumb-actions { display: flex; justify-content: space-between; gap: 4px; }
+.store-upload-thumb-actions button { font-size: 10px; height: 24px; padding: 0 6px; }
+.store-upload-cover { position: absolute; top: 8px; left: 8px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--text); color: var(--bg); }
+@media (max-width: 720px) {
+  .admin-modal { padding: 18px; }
+}

@@ -155,13 +155,7 @@ export function OrderPixBox({
                 readOnly
                 value={qrCodeCopy}
                 onFocus={(e) => e.currentTarget.select()}
-                className="store-flow-input"
-                style={{
-                  flex: 1,
-                  minWidth: "200px",
-                  fontFamily: "var(--font-geist-mono), monospace",
-                  fontSize: "0.82rem",
-                }}
+                className="store-flow-input store-pix-copy-input"
               />
               <button
                 type="button"
