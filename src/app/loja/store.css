@@ -87,21 +87,49 @@
   color-scheme: light;
 }
 
-/* Fundo branco puro contínuo em overscroll / safe-area apenas na loja */
+/* Continuidade visual em overscroll e safe-area:
+ * - html/body usam o bege do rodapé (--gold-soft) com gradiente superior branco (--surface-primary)
+ *   para que o bounce/overscroll no topo permaneça branco (header) e no final da página/safe-area
+ *   permaneça bege contínuo com o rodapé, sem faixa branca em iOS Safari, Chrome, Samsung Internet e Firefox.
+ */
 html:has(.store-body),
 html:has(.store-body) body {
   color-scheme: light;
-  background-color: var(--surface-primary);
+  background-color: var(--gold-soft);
+  background-image: linear-gradient(
+    to bottom,
+    var(--surface-primary) 0%,
+    var(--surface-primary) 50%,
+    var(--gold-soft) 50%,
+    var(--gold-soft) 100%
+  );
+  background-attachment: fixed;
   color: var(--text-primary);
 }
 
+/* Em viewports touch/mobile onde background-attachment: fixed pode ser ignorado pelo WebKit,
+ * o canvas raiz permanece var(--gold-soft) no fundo e um ::before fixo garante branco no overscroll superior. */
+html:has(.store-body)::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 50vh;
+  background-color: var(--surface-primary);
+  z-index: -1;
+  pointer-events: none;
+}
+
 .store-body {
+  position: relative;
+  z-index: 0;
   background-color: var(--surface-primary);
   color: var(--text-primary);
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow-x: clip;
+  overflow-y: visible;
   max-width: 100%;
   font-family: var(--font-sans-stack);
   -webkit-font-smoothing: antialiased;
@@ -4184,7 +4212,7 @@ html:has(.store-body) body {
     font-variant-numeric: tabular-nums;
   }
 
-  .store-shell[data-flow-mode="pdp"] {
+  .store-shell[data-flow-mode="pdp"] .store-footer {
     padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -6227,12 +6255,14 @@ span.store-variant-label { display: block; }
    FOOTER EDITORIAL EM AREIA E MOSTARDA SUAVE
    ========================================================================== */
 .store-footer {
+  position: relative;
   width: 100%;
   background: var(--gold-soft);
   color: var(--text-secondary);
   border-top: 1px solid var(--gold-border);
-  padding: 64px 32px max(32px, env(safe-area-inset-bottom));
+  padding: 64px 32px calc(32px + env(safe-area-inset-bottom, 0px));
   font-size: 13px;
+  box-shadow: 0 100vh 0 0 var(--gold-soft);
 }
 
 .store-footer-container {
@@ -6385,7 +6415,7 @@ span.store-variant-label { display: block; }
 
 @media (max-width: 640px) {
   .store-footer {
-    padding: 44px 16px max(28px, env(safe-area-inset-bottom));
+    padding: 44px 16px calc(28px + env(safe-area-inset-bottom, 0px));
   }
 }
 
