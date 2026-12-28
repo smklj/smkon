@@ -45,7 +45,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const description =
     filters.category || filters.kind
       ? `${heading} na ${settings.store_name}: preço, prazo de entrega e condições de pagamento à vista em cada produto.`
-      : "Produtos físicos, digitais e achados da Shopee com preço, prazo e condições à vista.";
+      : "Produtos Físicos, infoprodutos e achados da Shopee com preço, prazo e condições à vista.";
   // Facetas e busca fora do índice; base, tipo, categoria e paginação deles com canonical próprio (L6).
   const { index, canonicalPath } = catalogIndexing(filters, settings.categories_nav.map((c) => c.slug));
   const url = canonicalPath ? `${storeSiteUrl()}${canonicalPath}` : null;

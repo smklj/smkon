@@ -21,17 +21,19 @@ type BotMessage = {
 const STORAGE_KEY = "smkon_support_chat_v1";
 const RETRY_SUGGESTION = "Tentar novamente";
 
-const INITIAL_MESSAGE: BotMessage = {
-  id: "welcome",
-  role: "bot",
-  text: "Olá! Sou o assistente do Suporte SMKON. Como posso ajudar hoje? Você pode tirar dúvidas sobre produtos, infoprodutos digitais, frete, PIX ou consultar um pedido (SMK-...).",
-  suggestions: [
-    "Como funciona a entrega digital?",
-    "Prazo e frete",
-    "Rastrear meu pedido",
-    "Falar com atendimento humano",
-  ],
-};
+function createInitialMessage(storeName: string): BotMessage {
+  return {
+    id: "welcome",
+    role: "bot",
+    text: `Olá! Sou o assistente virtual da ${storeName}. Posso ajudar com produtos, entrega digital, frete, pagamento ou orientar você a consultar um pedido.`,
+    suggestions: [
+      "Como funciona a entrega digital?",
+      "Prazo e frete",
+      "Rastrear meu pedido",
+      "Falar com atendimento humano",
+    ],
+  };
+}
 
 function readStoredMessages(): BotMessage[] | null {
   try {
@@ -51,15 +53,15 @@ function readStoredMessages(): BotMessage[] | null {
   }
 }
 
-export function StoreSupportBot({ storeName: _storeName }: { storeName: string }) {
-  void _storeName;
+export function StoreSupportBot({ storeName }: { storeName: string }) {
+  const displayStoreName = storeName.trim() || "SMKON";
   const pathname = usePathname();
   const { isCartOpen } = useCart();
   const { isWishlistOpen } = useWishlist();
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
-  const [messages, setMessages] = useState<BotMessage[]>([INITIAL_MESSAGE]);
+  const [messages, setMessages] = useState<BotMessage[]>(() => [createInitialMessage(displayStoreName)]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -127,7 +129,7 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
 
   const resetChat = () => {
     lastFailedTextRef.current = null;
-    setMessages([INITIAL_MESSAGE]);
+    setMessages([createInitialMessage(displayStoreName)]);
     setInput("");
     try {
       window.sessionStorage.removeItem(STORAGE_KEY);
@@ -160,19 +162,44 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
         body: JSON.stringify({ message: trimmed }),
       });
 
+      const data = (await res.json().catch(() => null)) as
+        | {
+            reply?: string;
+            error?: string;
+            suggestions?: string[];
+            links?: Array<{ label: string; href: string }>;
+          }
+        | null;
+
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const canRetry = res.status >= 500;
+        if (canRetry) lastFailedTextRef.current = trimmed;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: nextId(canRetry ? "bot-err" : "bot-status"),
+            role: "bot",
+            text: data?.reply || data?.error || "Não conseguimos processar sua solicitação agora.",
+            suggestions: Array.isArray(data?.suggestions)
+              ? data.suggestions
+              : canRetry
+                ? [RETRY_SUGGESTION]
+                : undefined,
+            links: Array.isArray(data?.links) ? data.links : undefined,
+            isError: res.status !== 429,
+          },
+        ]);
+        return;
       }
 
-      const data = await res.json();
       setMessages((prev) => [
         ...prev,
         {
           id: nextId("bot"),
           role: "bot",
-          text: data.reply || "Desculpe, não consegui processar sua pergunta agora.",
-          suggestions: Array.isArray(data.suggestions) ? data.suggestions : undefined,
-          links: Array.isArray(data.links) ? data.links : undefined,
+          text: data?.reply || "Desculpe, não consegui processar sua pergunta agora.",
+          suggestions: Array.isArray(data?.suggestions) ? data.suggestions : undefined,
+          links: Array.isArray(data?.links) ? data.links : undefined,
         },
       ]);
     } catch {
@@ -210,7 +237,7 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
             ref={dialogRef}
             role="dialog"
             aria-modal={isMobileViewport ? "true" : undefined}
-            aria-label="Suporte SMKON"
+            aria-label={`Suporte ${displayStoreName}`}
             className="store-support-bot-dialog"
           >
             <header className="store-support-head">
@@ -223,12 +250,11 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
                     height={42}
                     className="store-support-bot-mascot"
                   />
-                  <span className="store-support-online-dot" aria-hidden="true" />
                 </span>
                 <div className="store-support-head-text">
-                  <div className="store-support-head-title">Suporte SMKON</div>
+                  <div className="store-support-head-title">Suporte {displayStoreName}</div>
                   <div className="store-support-head-sub">
-                    Assistente virtual · Tickets 24h
+                    Assistente virtual · equipe humana via ticket
                   </div>
                 </div>
               </div>
@@ -257,7 +283,7 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
               </div>
             </header>
 
-            <div className="store-support-messages" aria-live="polite">
+            <div className="store-support-messages" aria-live="polite" aria-busy={loading}>
               {messages.map((msg) => (
                 <div
                   key={msg.id}
@@ -348,7 +374,7 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
               >
                 <div className="store-support-composer">
                   <label htmlFor="smkon-support-input" className="sr-only">
-                    Mensagem para o Suporte SMKON
+                    Mensagem para o Suporte {displayStoreName}
                   </label>
                   <input
                     id="smkon-support-input"
@@ -357,6 +383,7 @@ export function StoreSupportBot({ storeName: _storeName }: { storeName: string }
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="Escreva sua dúvida ou nº do pedido…"
                     className="store-support-input"
+                    maxLength={500}
                     autoComplete="off"
                   />
                   <button

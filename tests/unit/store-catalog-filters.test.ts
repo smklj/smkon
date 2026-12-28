@@ -33,6 +33,7 @@ test("tipo aceita o nome antigo 'shopee' e ignora valor desconhecido", () => {
   assert.equal(parseCatalogFilters({ tipo: "shopee" }).kind, "afiliado");
   assert.equal(parseCatalogFilters({ tipo: "afiliado" }).kind, "afiliado");
   assert.equal(parseCatalogFilters({ tipo: "fisico" }).kind, "fisico");
+  assert.equal(parseCatalogFilters({ tipo: "hardware" }).kind, "fisico");
   assert.equal(parseCatalogFilters({ tipo: "<script>" }).kind, null);
 });
 
@@ -120,7 +121,7 @@ test("opções do repositório: modo de entrega, preço, estoque e deslocamento"
 test("chips: um por filtro, cada um remove só o seu", () => {
   const f = parseCatalogFilters({ tipo: "fisico", categoria: "tecnologia", preco_max: "300", disponivel: "1", q: "mouse" });
   const chips = activeFilterChips(f, CATS);
-  assert.deepEqual(chips.map((c) => c.label), ["Busca: “mouse”", "Produtos físicos", "Tecnologia & Setup", "Até R$ 300", "Com estoque"]);
+  assert.deepEqual(chips.map((c) => c.label), ["Busca: “mouse”", "Produtos Físicos", "Tecnologia & Setup", "Até R$ 300", "Com estoque"]);
   const price = chips.find((c) => c.key === "preco")!;
   assert.equal(price.removeHref, "/loja/produtos?tipo=fisico&categoria=tecnologia&q=mouse&disponivel=1");
   assert.equal(countActiveFilters(f), 4);
@@ -138,7 +139,7 @@ test("trilha e título", () => {
   assert.deepEqual(catalogBreadcrumbs(f, CATS), [
     { label: "Início", href: "/loja" },
     { label: "Produtos", href: "/loja/produtos" },
-    { label: "Produtos físicos", href: "/loja/produtos?tipo=fisico" },
+    { label: "Produtos Físicos", href: "/loja/produtos?tipo=fisico" },
     { label: "Tecnologia & Setup", href: null },
   ]);
   assert.deepEqual(catalogBreadcrumbs(EMPTY_FILTERS, CATS).at(-1), { label: "Produtos", href: null });

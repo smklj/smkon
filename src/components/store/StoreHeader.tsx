@@ -19,7 +19,6 @@ import {
   IconChevronRight,
   IconClose,
   IconCode,
-  IconCpu,
   IconHeart,
   IconHistory,
   IconMessage,
@@ -39,16 +38,17 @@ const RECENT_SEARCHES_KEY = "smkon_recent_searches_v1";
 type SearchScope = "todos" | "fisico" | "digital" | "afiliado";
 
 const SCOPE_OPTIONS: Array<{ key: SearchScope; label: string }> = [
-  { key: "todos", label: "Tudo" },
-  { key: "fisico", label: "Hardware" },
-  { key: "digital", label: "Digital" },
-  { key: "afiliado", label: "Shopee" },
+  { key: "todos", label: "Todos" },
+  { key: "fisico", label: "Produtos Físicos" },
+  { key: "digital", label: "Infoprodutos" },
+  { key: "afiliado", label: "Achados da Shopee" },
 ];
 
 const QUICK_CATEGORIES = [
-  { label: "Hardware & Setup", href: "/loja/produtos?tipo=fisico" },
-  { label: "Infoprodutos & Digital", href: "/loja/produtos?tipo=digital" },
-  { label: "Achados Shopee", href: "/loja/produtos?tipo=afiliado" },
+  { label: "Produtos Físicos", href: "/loja/produtos?tipo=fisico" },
+  { label: "Infoprodutos", href: "/loja/produtos?tipo=digital" },
+  { label: "Achados da Shopee", href: "/loja/produtos?tipo=afiliado" },
+  { label: "Catálogos", href: "/loja/produtos" },
   { label: "Sites & APIs", href: "/loja/orcamentos" },
 ];
 
@@ -58,7 +58,7 @@ function resolveActiveKey(pathname: string, tipo: string | null): string {
   if (pathname.startsWith("/loja/rastrear") || pathname.startsWith("/loja/pedido")) return "rastrear";
   if (pathname.startsWith("/loja/suporte")) return "suporte";
   if (pathname.startsWith("/loja/produtos")) {
-    if (tipo === "fisico") return "fisico";
+    if (tipo === "fisico" || tipo === "hardware") return "fisico";
     if (tipo === "digital") return "digital";
     if (tipo === "afiliado" || tipo === "shopee") return "afiliado";
     return "todos";
@@ -404,7 +404,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                     {prod.fulfillment_mode === "external_affiliate"
                       ? " · Shopee"
                       : prod.fulfillment_mode === "internal_digital"
-                        ? " · Digital"
+                        ? " · Infoproduto"
                         : ""}
                   </div>
                 </div>
@@ -443,13 +443,11 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
   );
 
   const mobileNavItems = [
-    { key: "home", label: "Início", href: "/", icon: <IconStar size={18} /> },
-    { key: "fisico", label: "Hardware", href: "/loja/produtos?tipo=fisico", icon: <IconCpu size={18} /> },
-    { key: "todos", label: "Catálogo", href: "/loja/produtos", icon: <IconBag size={18} /> },
+    { key: "fisico", label: "Produtos Físicos", href: "/loja/produtos?tipo=fisico", icon: <IconPackage size={18} /> },
     { key: "digital", label: "Infoprodutos", href: "/loja/produtos?tipo=digital", icon: <IconZap size={18} /> },
-    { key: "afiliado", label: "Achados Shopee", href: "/loja/produtos?tipo=afiliado", icon: <IconPackage size={18} /> },
+    { key: "afiliado", label: "Achados da Shopee", href: "/loja/produtos?tipo=afiliado", icon: <IconStar size={18} /> },
+    { key: "todos", label: "Catálogos", href: "/loja/produtos", icon: <IconBag size={18} /> },
     { key: "orcamentos", label: "Sites & APIs", href: "/loja/orcamentos", icon: <IconCode size={18} /> },
-    { key: "rastrear", label: "Rastrear pedido", href: "/loja/rastrear", icon: <IconTruck size={18} /> },
   ];
 
   const isClient = useSyncExternalStore(noopSubscribe, getClientSnapshot, getServerSnapshot);
@@ -469,18 +467,11 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
 
           <Link href="/" className="store-logo" aria-label={settings.store_name}>
             {isDefaultLogo || !settings.logo_url ? (
-              <>
-                <Logo
-                  variant="wordmark-matte"
-                  className="store-header-wordmark-desktop"
-                  title="SMKON"
-                />
-                <Logo
-                  variant="horizontal-matte"
-                  className="store-header-official-mobile"
-                  title="SMKON"
-                />
-              </>
+              <Logo
+                variant="horizontal-matte"
+                className="store-header-official"
+                title="SMKON"
+              />
             ) : (
               <Image
                 src={settings.logo_url}
@@ -510,7 +501,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
               aria-activedescendant={
                 selectedIndex >= 0 && results[selectedIndex] ? `${listboxId}-opt-${selectedIndex}` : undefined
               }
-              placeholder="Buscar hardware, infoprodutos ou achados Shopee..."
+              placeholder="Buscar produtos físicos, infoprodutos ou achados da Shopee..."
               className="store-search-bar-input"
               value={searchTerm}
               onFocus={() => setSearchFocused(true)}
@@ -709,6 +700,7 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                     <Link
                       key={item.key}
                       href={item.href}
+                      data-store-primary-nav-item={item.key}
                       onClick={closeMobileMenu}
                       className={`store-mobile-nav-link store-mobile-nav-stagger ${isActive ? "active" : ""}`}
                       aria-current={isActive ? "page" : undefined}
@@ -759,6 +751,21 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                   </span>
                   <IconChevronRight size={16} />
                 </button>
+
+                <Link
+                  href="/loja/rastrear"
+                  onClick={closeMobileMenu}
+                  className={`store-mobile-nav-link ${activeKey === "rastrear" ? "active" : ""}`}
+                  tabIndex={mobileMenuOpen ? 0 : -1}
+                >
+                  <span className="store-mobile-nav-link-left">
+                    <span className="store-mobile-nav-link-icon" aria-hidden="true">
+                      <IconTruck size={18} />
+                    </span>
+                    <span>Rastrear pedido</span>
+                  </span>
+                  <IconChevronRight size={16} />
+                </Link>
 
                 <Link
                   href="/loja/suporte"

@@ -477,7 +477,7 @@ export function CompositorLab() {
 
       {fatal ? (
         <p className="feedback feedback-error" role="alert">
-          O motor não iniciou: {fatal} Use uma versão recente do Chrome, Edge, Firefox ou Safari com aceleração de hardware ligada.
+          O motor não iniciou: {fatal} Use uma versão recente do Chrome, Edge, Firefox ou Safari com aceleração gráfica ativada.
         </p>
       ) : null}
       {notice ? (

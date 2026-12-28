@@ -3,14 +3,12 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
 import {
   IconBag,
   IconChevronLeft,
   IconChevronRight,
   IconCode,
-  IconCpu,
   IconMessage,
   IconPackage,
   IconStar,
@@ -26,11 +24,10 @@ type StoreSidebarItem = {
 };
 
 const PRIMARY_ITEMS: StoreSidebarItem[] = [
-  { key: "home", label: "Início", href: "/", icon: <IconStar size={17} /> },
-  { key: "fisico", label: "Hardware", href: "/loja/produtos?tipo=fisico", icon: <IconCpu size={17} /> },
-  { key: "todos", label: "Catálogo", href: "/loja/produtos", icon: <IconBag size={17} /> },
+  { key: "fisico", label: "Produtos Físicos", href: "/loja/produtos?tipo=fisico", icon: <IconPackage size={17} /> },
   { key: "digital", label: "Infoprodutos", href: "/loja/produtos?tipo=digital", icon: <IconZap size={17} /> },
-  { key: "afiliado", label: "Achados Shopee", href: "/loja/produtos?tipo=afiliado", icon: <IconPackage size={17} /> },
+  { key: "afiliado", label: "Achados da Shopee", href: "/loja/produtos?tipo=afiliado", icon: <IconStar size={17} /> },
+  { key: "todos", label: "Catálogos", href: "/loja/produtos", icon: <IconBag size={17} /> },
   { key: "orcamentos", label: "Sites & APIs", href: "/loja/orcamentos", icon: <IconCode size={17} /> },
 ];
 
@@ -45,7 +42,7 @@ function resolveStoreKey(pathname: string, tipo: string | null): string {
   if (pathname.startsWith("/loja/rastrear") || pathname.startsWith("/loja/pedido")) return "rastrear";
   if (pathname.startsWith("/loja/suporte")) return "suporte";
   if (pathname.startsWith("/loja/produtos")) {
-    if (tipo === "fisico") return "fisico";
+    if (tipo === "fisico" || tipo === "hardware") return "fisico";
     if (tipo === "digital") return "digital";
     if (tipo === "afiliado" || tipo === "shopee") return "afiliado";
     return "todos";
@@ -93,45 +90,10 @@ export function StoreShell({
       {/* Sidebar vertical arquitetônica (Desktop) */}
       <aside
         className="store-sidebar"
-        aria-label="Navegação principal da loja"
+        aria-label={`${settings.store_name} — navegação principal`}
         data-expanded={expanded ? "true" : "false"}
       >
-        <div className="store-sidebar-top">
-          <Link
-            href="/"
-            draggable={false}
-            className="store-sidebar-brand"
-            aria-label={settings.store_name}
-            onClick={() => setExpanded(false)}
-          >
-            {expanded ? (
-              <Logo
-                variant="horizontal-matte"
-                className="store-sidebar-brand-full"
-                title="SMKON"
-              />
-            ) : (
-              <Logo
-                variant="symbol-matte"
-                className="store-sidebar-monogram"
-                title="SMKON"
-              />
-            )}
-          </Link>
-
-          {expanded && (
-            <button
-              type="button"
-              className="store-sidebar-toggle"
-              onClick={() => setExpanded(false)}
-              aria-expanded={true}
-              aria-label="Recolher menu lateral"
-              title="Recolher"
-            >
-              <IconChevronLeft size={15} />
-            </button>
-          )}
-        </div>
+        <div className="store-sidebar-top" aria-hidden="true" />
 
         <nav className="store-sidebar-nav" aria-label="Seções da loja">
           {expanded && <span className="store-sidebar-section-label">Loja</span>}
@@ -144,6 +106,7 @@ export function StoreShell({
                     href={item.href}
                     draggable={false}
                     data-tooltip={item.label}
+                    data-store-primary-nav-item={PRIMARY_ITEMS.includes(item) ? item.key : undefined}
                     className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
                     aria-current={isItemActive ? "page" : undefined}
                     onClick={() => setExpanded(false)}
@@ -168,6 +131,7 @@ export function StoreShell({
                     href={item.href}
                     draggable={false}
                     data-tooltip={item.label}
+                    data-store-primary-nav-item={PRIMARY_ITEMS.includes(item) ? item.key : undefined}
                     className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
                     aria-current={isItemActive ? "page" : undefined}
                     onClick={() => setExpanded(false)}
@@ -180,18 +144,20 @@ export function StoreShell({
             })}
           </ul>
 
-          {!expanded && (
-            <button
-              type="button"
-              className="store-sidebar-expand-rail"
-              onClick={() => setExpanded(true)}
-              aria-expanded={false}
-              aria-label="Expandir menu lateral"
-              data-tooltip="Expandir menu"
-            >
-              <IconChevronRight size={15} />
-            </button>
-          )}
+          <button
+            type="button"
+            className="store-sidebar-expand-rail"
+            onClick={() => setExpanded((current) => !current)}
+            aria-expanded={expanded}
+            aria-label={expanded ? "Recolher menu lateral" : "Expandir menu lateral"}
+            title={expanded ? "Recolher menu" : "Expandir menu"}
+            data-tooltip={expanded ? undefined : "Expandir menu"}
+          >
+            <span className="store-sidebar-icon" aria-hidden="true">
+              {expanded ? <IconChevronLeft size={16} /> : <IconChevronRight size={16} />}
+            </span>
+            {expanded && <span className="store-sidebar-label">Recolher menu</span>}
+          </button>
         </div>
       </aside>
 

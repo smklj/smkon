@@ -235,6 +235,7 @@ export default function LojaSuportePage() {
 
   async function handleReopen() {
     if (!ticketView) return;
+    setTrackError(null);
     setReplyLoading(true);
     try {
       const res = await fetch(`/api/store/support/tickets/${encodeURIComponent(ticketView.ticket.protocol)}`, {
@@ -242,12 +243,14 @@ export default function LojaSuportePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "reopen", email: trackEmail || undefined }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
       if (!res.ok) {
-        setTrackError(data.error || "Não foi possível reabrir este protocolo.");
+        setTrackError(data?.error || "Não foi possível reabrir este protocolo.");
         return;
       }
       await loadProtocol(ticketView.ticket.protocol, trackEmail);
+    } catch {
+      setTrackError("Falha de conexão ao reabrir o protocolo. Tente novamente.");
     } finally {
       setReplyLoading(false);
     }
@@ -256,6 +259,7 @@ export default function LojaSuportePage() {
   async function handleCsat(e: React.FormEvent) {
     e.preventDefault();
     if (!ticketView) return;
+    setTrackError(null);
     setReplyLoading(true);
     try {
       const res = await fetch(`/api/store/support/tickets/${encodeURIComponent(ticketView.ticket.protocol)}`, {
@@ -269,10 +273,15 @@ export default function LojaSuportePage() {
           comment: csatComment.trim() || undefined,
         }),
       });
-      if (res.ok) {
-        setCsatSent(true);
-        await loadProtocol(ticketView.ticket.protocol, trackEmail);
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        setTrackError(data?.error || "Não foi possível registrar sua avaliação. Tente novamente.");
+        return;
       }
+      setCsatSent(true);
+      await loadProtocol(ticketView.ticket.protocol, trackEmail);
+    } catch {
+      setTrackError("Falha de conexão ao enviar sua avaliação. Tente novamente.");
     } finally {
       setReplyLoading(false);
     }
@@ -301,18 +310,21 @@ export default function LojaSuportePage() {
             </h1>
 
             <p className="store-ticket-sub">
-              {meta && !meta.inBusinessHours
-                ? meta.outOfHoursMessage
-                : `Abra um chamado com protocolo único ou acompanhe uma solicitação em andamento. Meta de primeira resposta humana: até ${meta?.firstResponseTargetBusinessDays ?? 1} dia útil (prazo estimado padrão: até ${meta?.standardResponseEstimateBusinessDays ?? 3} dias úteis).`}
+              {meta
+                ? !meta.inBusinessHours
+                  ? meta.outOfHoursMessage
+                  : `Abra um chamado com protocolo único ou acompanhe uma solicitação em andamento. Meta de primeira resposta humana: até ${meta.firstResponseTargetBusinessDays} dia útil (prazo estimado padrão: até ${meta.standardResponseEstimateBusinessDays} dias úteis).`
+                : "Abra um chamado com protocolo único ou acompanhe uma solicitação. O prazo de resposta será informado pela equipe ao registrar o protocolo."}
             </p>
           </div>
         </header>
 
         {/* Seletor de modo */}
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "22px" }}>
+        <div className="store-ticket-mode-switch" role="group" aria-label="Ações da central de suporte">
           <button
             type="button"
             className={mode === "open" ? "store-btn store-btn-primary" : "store-btn store-btn-secondary"}
+            aria-pressed={mode === "open"}
             onClick={() => setMode("open")}
           >
             Abrir Ticket
@@ -320,6 +332,7 @@ export default function LojaSuportePage() {
           <button
             type="button"
             className={mode === "track" ? "store-btn store-btn-primary" : "store-btn store-btn-secondary"}
+            aria-pressed={mode === "track"}
             onClick={() => setMode("track")}
           >
             Consultar Protocolo
@@ -327,6 +340,7 @@ export default function LojaSuportePage() {
           <button
             type="button"
             className={mode === "kb" ? "store-btn store-btn-primary" : "store-btn store-btn-secondary"}
+            aria-pressed={mode === "kb"}
             onClick={() => setMode("kb")}
           >
             Base de Conhecimento
@@ -368,11 +382,11 @@ export default function LojaSuportePage() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
                 <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
                   Nome completo *
-                  <input className="store-input" value={customerName} onChange={(e) => setCustomerName(e.target.value)} required minLength={2} maxLength={120} />
+                  <input className="store-input" value={customerName} onChange={(e) => setCustomerName(e.target.value)} required minLength={2} maxLength={120} autoComplete="name" />
                 </label>
                 <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
                   E-mail *
-                  <input className="store-input" type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} required maxLength={254} />
+                  <input className="store-input" type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} required maxLength={254} autoComplete="email" />
                 </label>
               </div>
 
@@ -393,7 +407,7 @@ export default function LojaSuportePage() {
 
               <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
                 WhatsApp / Telefone (opcional)
-                <input className="store-input" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={32} placeholder="(11) 99999-9999" />
+                <input className="store-input" type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} maxLength={32} autoComplete="tel" placeholder="(11) 99999-9999" />
               </label>
 
               <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
@@ -556,6 +570,8 @@ export default function LojaSuportePage() {
                           type="button"
                           className={csatRating === n ? "store-btn store-btn-primary" : "store-btn store-btn-secondary"}
                           onClick={() => setCsatRating(n)}
+                          aria-label={`Nota ${n} de 5`}
+                          aria-pressed={csatRating === n}
                           style={{ padding: "4px 10px" }}
                         >
                           {n} ★
