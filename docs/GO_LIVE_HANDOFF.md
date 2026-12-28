@@ -72,12 +72,12 @@ npx cf secret put SMKON_ENV                     # valor: production
 3. Evento: **Pagamentos (`payment`)**.
 4. Copie a **Assinatura Secreta** gerada e salve em `MERCADO_PAGO_WEBHOOK_SECRET` no Passo 1.
 
-### Passo 3 — Aplicar Migrations Pendentes no Supabase Produção (`hpplboyysmfcjsnjrdmw`)
-> ⚠️ **Exige autorização explícita do owner antes de aplicar no banco remoto.**
-1. **`supabase/migrations/20261212160000_store_digital_products_bucket.sql`** — cria o bucket privado `digital-products` (necessário se vender infoprodutos com arquivo hospedado no Supabase Storage).
-2. **`supabase/migrations/20261228120000_store_public_rate_limit_rpc.sql`** — adiciona a RPC atômica `rate_limit_consume_store` (opcional hoje porque o código já usa `rate_limit_buckets` como fallback, mas recomendada para atomicidade sob alta concorrência).
-3. *(Opcional — somente para o Content Studio)* `supabase/migrations/20261206120000_studio_projects.sql`.
-4. **Supabase Dashboard → Authentication → Settings:** ativar **Leaked Password Protection**.
+### Passo 3 — Supabase Produção (`hpplboyysmfcjsnjrdmw`) — QUASE TUDO JÁ APLICADO
+- `[x]` **`20261212160000_store_digital_products_bucket.sql`** — **APLICADA em produção** (bucket privado `digital-products` ativo).
+- `[x]` **`20261228120000_store_public_rate_limit_rpc.sql`** — **APLICADA em produção** (RPC atômica `rate_limit_consume_store` ativa).
+- `[x]` **Base de Conhecimento (`/loja/suporte`)** — **6 artigos públicos publicados em produção** (`pagamentos`, `entregas`, `produtos-digitais`, `trocas`, `pedidos`, `atendimento`).
+- `[ ]` **Supabase Dashboard → Authentication → Settings:** ativar **Leaked Password Protection** (1 clique).
+- `[ ]` *(Opcional — somente para o Content Studio)* `supabase/migrations/20261206120000_studio_projects.sql`.
 
 ### Passo 4 — Domínio Próprio (Fortemente Recomendado antes de divulgar)
 1. Adicionar o domínio definitivo na Cloudflare e vincular como Custom Domain do Worker `smkon`.
