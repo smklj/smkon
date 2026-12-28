@@ -41,9 +41,8 @@ export function getDefaultStoreSettings(organizationId: string = "default"): Sto
       },
     ],
     announcement_bar: {
-      enabled: true,
-      text: "Devolução em até 7 dias após o recebimento",
-      link: "/loja/trocas",
+      enabled: false,
+      text: "",
     },
     categories_nav: [
       { id: "cat-1", name: "Tecnologia & Setup", slug: "tecnologia", icon: "tech", description: "Hardware e acessórios de produtividade" },
