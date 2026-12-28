@@ -87,41 +87,18 @@
   color-scheme: light;
 }
 
-/* Continuidade visual em overscroll e safe-area:
- * - html/body usam o bege do rodapé (--gold-soft) com gradiente superior branco (--surface-primary)
- *   para que o bounce/overscroll no topo permaneça branco (header) e no final da página/safe-area
- *   permaneça bege contínuo com o rodapé, sem faixa branca em iOS Safari, Chrome, Samsung Internet e Firefox.
- */
+/* Fundo branco puro no documento e barra superior do navegador (iOS Safari / Android)
+ * sincronizado com o cabeçalho; o overscroll inferior do rodapé é coberto pelo próprio
+ * .store-footer (box-shadow estendido + safe-area-inset-bottom) sem pintar o html/body de bege. */
 html:has(.store-body),
 html:has(.store-body) body {
   color-scheme: light;
-  background-color: var(--gold-soft);
-  background-image: linear-gradient(
-    to bottom,
-    var(--surface-primary) 0%,
-    var(--surface-primary) 50%,
-    var(--gold-soft) 50%,
-    var(--gold-soft) 100%
-  );
-  background-attachment: fixed;
-  color: var(--text-primary);
-}
-
-/* Em viewports touch/mobile onde background-attachment: fixed pode ser ignorado pelo WebKit,
- * o canvas raiz permanece var(--gold-soft) no fundo e um ::before fixo garante branco no overscroll superior. */
-html:has(.store-body)::before {
-  content: "";
-  position: fixed;
-  inset: 0 0 auto 0;
-  height: 50vh;
   background-color: var(--surface-primary);
-  z-index: -1;
-  pointer-events: none;
+  color: var(--text-primary);
 }
 
 .store-body {
   position: relative;
-  z-index: 0;
   background-color: var(--surface-primary);
   color: var(--text-primary);
   min-height: 100vh;
@@ -473,6 +450,7 @@ html:has(.store-body)::before {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   padding-top: env(safe-area-inset-top, 0px);
+  box-shadow: 0 -100vh 0 0 var(--surface-primary);
 }
 
 /* Mantém o painel expandido acima do cabeçalho; ao expandir, oculta o logo duplicado no cabeçalho. */
