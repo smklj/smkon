@@ -9,7 +9,7 @@ import { useWishlist } from "@/lib/store/wishlist-context";
 import { hasVariants } from "@/lib/commerce/variants";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import type { StoreProduct } from "@/lib/store/types";
-import { IconArrowUpRight, IconCart, IconClose, IconHeart, IconHistory } from "./StoreIcons";
+import { IconArrowUpRight, IconClose, IconHeart, IconHistory } from "./StoreIcons";
 import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
 
 function formatBRL(cents: number): string {
@@ -118,42 +118,31 @@ export function WishlistDrawer() {
           <span className="sheet-handle-pill" />
         </div>
         <div className="store-drawer-header" data-sheet-drag-handle="true">
-          <h2 id={titleId} className="store-drawer-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-            <IconHeart size={16} filled />
-            <span>Sua Seleção</span>
+          <h2 id={titleId} className="store-drawer-title">
+            Sua Seleção
           </h2>
           <button
             type="button"
             onClick={closeWishlist}
             aria-label="Fechar janela"
             data-autofocus
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--store-muted)",
-              cursor: "pointer",
-              display: "grid",
-              placeItems: "center",
-              width: "44px",
-              height: "44px",
-            }}
+            className="cart-close"
           >
             <IconClose size={18} />
           </button>
         </div>
 
-        <div style={{ padding: "12px 18px 4px", borderBottom: "1px solid var(--store-border)" }}>
-          <div ref={containerRef} className="store-pill-tabs-wrap" style={{ width: "100%" }}>
+        <div className="wdrawer-tabs-bar">
+          <div ref={containerRef} className="store-pill-tabs-wrap wdrawer-tabs-wrap">
             <div ref={pillRef} className="store-pill-indicator" aria-hidden="true">
               <div ref={sheenRef} className="store-pill-indicator-sheen" />
             </div>
-            <div className="store-pill-tabs-list" style={{ width: "100%" }}>
+            <div className="store-pill-tabs-list wdrawer-tabs-list">
               <button
                 type="button"
                 data-sliding-key="salvos"
                 onClick={() => setTab("salvos")}
                 className={tab === "salvos" ? "store-pill-tab active" : "store-pill-tab"}
-                style={{ flex: 1, justifyContent: "center" }}
               >
                 <IconHeart size={13} filled={tab === "salvos"} />
                 <span>Salvos ({favorites.length})</span>
@@ -163,7 +152,6 @@ export function WishlistDrawer() {
                 data-sliding-key="recentes"
                 onClick={() => setTab("recentes")}
                 className={tab === "recentes" ? "store-pill-tab active" : "store-pill-tab"}
-                style={{ flex: 1, justifyContent: "center" }}
               >
                 <IconHistory size={13} />
                 <span>Vistos ({recentIds.length})</span>
@@ -173,46 +161,38 @@ export function WishlistDrawer() {
         </div>
 
         {loading && resolvedProducts.length === 0 ? (
-          <div style={{ flex: 1, display: "grid", placeContent: "center", color: "var(--store-muted)", fontSize: "13px" }}>
-            Carregando seleção...
+          <div className="wdrawer-empty">
+            <p className="wdrawer-empty-sub">Carregando seleção...</p>
           </div>
         ) : resolvedProducts.length === 0 ? (
-          <div style={{ flex: 1, display: "grid", placeContent: "center", textAlign: "center", padding: "36px" }}>
-            <div style={{ color: "var(--store-accent)", margin: "0 auto 12px" }}>
-              {tab === "salvos" ? <IconHeart size={32} /> : <IconHistory size={32} />}
-            </div>
-            <h3 style={{ fontSize: "15px", color: "var(--store-text)", marginBottom: "6px" }}>
-              {tab === "salvos" ? "Nenhum item favoritado ainda" : "Nenhum produto visto recentemente"}
+          <div className="wdrawer-empty">
+            <span className="wdrawer-empty-icon" aria-hidden="true">
+              {tab === "salvos" ? <IconHeart size={24} /> : <IconHistory size={24} />}
+            </span>
+            <h3 className="wdrawer-empty-title">
+              {tab === "salvos" ? "Nenhum item favoritado" : "Nenhum produto visto recentemente"}
             </h3>
-            <p style={{ fontSize: "12px", color: "var(--store-muted)", marginBottom: "18px", lineHeight: 1.5 }}>
+            <p className="wdrawer-empty-sub">
               {tab === "salvos"
-                ? "Toque no coração de qualquer produto para salvar e comparar preços depois."
-                : "Abra a visualização rápida ou visite qualquer item para montar seu histórico."}
+                ? "Toque no coração de qualquer produto para guardar na sua seleção."
+                : "Os produtos que você visitar aparecem aqui para retomada rápida."}
             </p>
             <Link
               href="/loja/produtos"
               onClick={closeWishlist}
-              className="store-btn store-btn-primary"
-              style={{ padding: "10px 18px", fontSize: "13px" }}
+              className="store-btn store-btn-primary store-btn-sm"
             >
-              Explorar Catálogo
+              Explorar catálogo
             </Link>
           </div>
         ) : (
           <div className="store-drawer-items">
             {tab === "recentes" && recentIds.length > 0 && (
-              <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "4px" }}>
+              <div className="wdrawer-clear-row">
                 <button
                   type="button"
                   onClick={clearRecent}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "var(--store-muted)",
-                    fontSize: "11px",
-                    cursor: "pointer",
-                    textDecoration: "underline",
-                  }}
+                  className="cart-link"
                 >
                   Limpar histórico
                 </button>
@@ -224,14 +204,13 @@ export function WishlistDrawer() {
               const img = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
               return (
                 <div key={product.id} className="store-drawer-item">
-                  <Link href={`/loja/produtos/${product.slug}`} onClick={closeWishlist} style={{ flexShrink: 0 }}>
+                  <Link href={`/loja/produtos/${product.slug}`} onClick={closeWishlist} className="wdrawer-thumb-link">
                     <Image
                       src={img}
                       alt={product.name}
                       className="store-drawer-item-img"
-                      width={64}
-                      height={64}
-                      style={{ objectFit: "cover", borderRadius: "6px" }}
+                      width={72}
+                      height={72}
                     />
                   </Link>
                   <div className="store-drawer-item-info">
@@ -239,20 +218,18 @@ export function WishlistDrawer() {
                       href={`/loja/produtos/${product.slug}`}
                       onClick={closeWishlist}
                       className="store-drawer-item-title"
-                      style={{ textDecoration: "none" }}
                     >
                       {product.name}
                     </Link>
                     <span className="store-drawer-item-price">{formatBRL(product.price_cents)}</span>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "auto" }}>
+                    <div className="wdrawer-item-actions">
                       {isShopee ? (
                         <a
                           href={product.affiliate_url || "#"}
                           target="_blank"
-                          rel="noopener noreferrer"
-                          className="store-btn store-btn-shopee"
-                          style={{ padding: "5px 10px", fontSize: "11px", borderRadius: "6px" }}
+                          rel="noopener noreferrer sponsored"
+                          className="wdrawer-action-pill"
                         >
                           <span>Shopee</span>
                           <IconArrowUpRight size={11} />
@@ -261,8 +238,7 @@ export function WishlistDrawer() {
                         <Link
                           href={`/loja/produtos/${product.slug}`}
                           onClick={closeWishlist}
-                          className="store-btn store-btn-primary"
-                          style={{ padding: "5px 10px", fontSize: "11px", borderRadius: "6px" }}
+                          className="wdrawer-action-pill"
                         >
                           <span>Escolher opções</span>
                         </Link>
@@ -272,11 +248,9 @@ export function WishlistDrawer() {
                           onClick={() => {
                             if (addItem(product, 1)) closeWishlist();
                           }}
-                          className="store-btn store-btn-primary"
-                          style={{ padding: "5px 10px", fontSize: "11px", borderRadius: "6px" }}
+                          className="wdrawer-action-pill is-solid"
                         >
-                          <IconCart size={12} />
-                          <span>Comprar</span>
+                          <span>Adicionar à sacola</span>
                         </button>
                       )}
 
@@ -284,14 +258,7 @@ export function WishlistDrawer() {
                         <button
                           type="button"
                           onClick={() => toggleFavorite(product.id)}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            color: "var(--store-muted)",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                            textDecoration: "underline",
-                          }}
+                          className="wdrawer-remove-btn"
                         >
                           Remover
                         </button>

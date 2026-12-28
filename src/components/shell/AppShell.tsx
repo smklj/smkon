@@ -30,6 +30,8 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
     try {
       const saved = window.localStorage.getItem(PANEL_THEME_KEY);
       const initial: PanelTheme = saved === "light" ? "light" : "dark";
+      // localStorage is available only after hydration, so sync the persisted preference here.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setTheme(initial);
       document.documentElement.dataset.theme = initial;
     } catch {
@@ -51,7 +53,7 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
   }
 
   // No modo claro usa exatamente a logo horizontal Matte Gold da loja; no modo escuro usa a versão clara.
-  const logoVariant = theme === "light" ? "horizontal-matte" : "horizontal";
+  const logoVariant = "horizontal-matte" as const;
 
   // Fecha o menu móvel ao navegar (ajuste durante o render, sem efeito).
   if (menuPath !== pathname) {

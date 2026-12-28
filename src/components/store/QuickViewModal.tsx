@@ -54,7 +54,7 @@ export function QuickViewModal({
         onClick={(e) => e.stopPropagation()}
       >
         <button type="button" onClick={onClose} className="store-quickview-close" aria-label="Fechar" data-autofocus>
-          <IconClose size={18} />
+          <IconClose size={17} />
         </button>
 
         <div className="store-quickview-grid">
@@ -63,9 +63,9 @@ export function QuickViewModal({
               <Image
                 src={imageUrl}
                 alt={product.name}
-                width={420}
-                height={420}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                width={460}
+                height={460}
+                className="store-quickview-img"
               />
             ) : (
               <span className="store-card-image-empty">Sem foto cadastrada</span>
@@ -73,31 +73,28 @@ export function QuickViewModal({
           </div>
 
           <div className="store-quickview-info">
-            <span className="store-card-category">{product.category}</span>
-            <h2 style={{ fontSize: "20px", fontWeight: 700, color: "var(--store-text)", lineHeight: 1.3 }}>
-              {product.name}
-            </h2>
+            <span className="pcard-category">{product.category}</span>
+            <h2 className="store-quickview-title">{product.name}</h2>
 
-
-            <div style={{ margin: "4px 0" }}>
+            <div className="store-quickview-price-block">
               {product.compare_at_price_cents && product.compare_at_price_cents > product.price_cents && (
                 <div className="store-compare-price">{formatBRL(product.compare_at_price_cents)}</div>
               )}
-              <div style={{ fontSize: "26px", fontWeight: 800, color: "var(--store-text)" }}>
+              <div className="store-quickview-price">
                 {formatBRL(product.price_cents)}
               </div>
               {installments && (
-                <div style={{ fontSize: "12px", color: "var(--store-success)", fontWeight: 600 }}>
+                <div className="store-quickview-installments">
                   ou {installments.count}x de {formatBRL(installments.installmentCents)} sem juros
                 </div>
               )}
             </div>
 
-            <p style={{ fontSize: "13px", color: "var(--store-muted)", lineHeight: 1.55 }}>
+            <p className="store-quickview-desc">
               {product.short_description || product.description || "Produto selecionado no catálogo oficial SMKON."}
             </p>
 
-            <div style={{ fontSize: "12px", color: "var(--store-muted)", display: "flex", alignItems: "center", gap: "6px" }}>
+            <div className="store-quickview-assurance">
               {isDigital ? (
                 <>
                   <IconZap size={14} />
@@ -113,33 +110,31 @@ export function QuickViewModal({
               )}
             </div>
 
-            <div style={{ display: "flex", gap: "10px", marginTop: "auto", paddingTop: "12px" }}>
+            <div className="store-quickview-actions">
               {isShopee ? (
                 <a
                   href={safeHttpUrl(product.affiliate_url) || "#"}
                   target="_blank"
-                  rel="noopener noreferrer"
-                  className="store-btn store-btn-shopee"
-                  style={{ flex: 1 }}
+                  rel="noopener noreferrer sponsored"
+                  className="store-btn store-btn-primary store-quickview-cta"
                 >
-                  <span>Comprar na Shopee</span>
+                  <span>Ver na Shopee</span>
                   <IconArrowUpRight size={14} />
                 </a>
               ) : hasVariants(product.variant_option_names) && canBuy ? (
                 <Link
                   href={`/loja/produtos/${product.slug}`}
                   onClick={onClose}
-                  className="store-btn store-btn-primary"
-                  style={{ flex: 1 }}
+                  className="store-btn store-btn-primary store-quickview-cta"
                 >
                   Escolher {product.variant_option_names.join(" e ").toLowerCase()}
                 </Link>
               ) : (
                 <>
                   <div className="store-qty-stepper">
-                    <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))}>-</button>
+                    <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Diminuir quantidade">−</button>
                     <span>{qty}</span>
-                    <button type="button" onClick={() => setQty((q) => Math.min(Math.max(1, stock.maxQuantity), q + 1))}>+</button>
+                    <button type="button" onClick={() => setQty((q) => Math.min(Math.max(1, stock.maxQuantity), q + 1))} aria-label="Aumentar quantidade">+</button>
                   </div>
                   <button
                     type="button"
@@ -148,10 +143,9 @@ export function QuickViewModal({
                       if (!canBuy) return;
                       if (addItem(product, qty, { openDrawer: true })) onClose();
                     }}
-                    className="store-btn store-btn-primary"
-                    style={{ flex: 1 }}
+                    className="store-btn store-btn-primary store-quickview-cta"
                   >
-                    {isDemo ? "Demonstração" : stock.state === "out" ? "Esgotado" : "Adicionar ao Carrinho"}
+                    {isDemo ? "Demonstração" : stock.state === "out" ? "Esgotado" : "Adicionar à sacola"}
                   </button>
                 </>
               )}
@@ -160,9 +154,10 @@ export function QuickViewModal({
             <Link
               href={`/loja/produtos/${product.slug}`}
               onClick={onClose}
-              style={{ fontSize: "12px", color: "var(--store-accent)", textDecoration: "none", textAlign: "center" }}
+              className="store-quickview-more"
             >
-              Ver especificações completas →
+              <span>Ver especificações completas</span>
+              <IconArrowUpRight size={13} />
             </Link>
           </div>
         </div>

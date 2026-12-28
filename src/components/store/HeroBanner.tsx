@@ -11,7 +11,7 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
   const items = activeList.length > 0 ? activeList : banners;
   const [index, setIndex] = useState(0);
 
-  const gridRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const dragStartXRef = useRef<number | null>(null);
   const draggedEnoughRef = useRef(false);
 
@@ -28,8 +28,8 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
     if ((e.target as HTMLElement)?.closest("a, button")) return;
     dragStartXRef.current = e.clientX;
     draggedEnoughRef.current = false;
-    if (gridRef.current) {
-      gridRef.current.style.transition = "none";
+    if (stageRef.current) {
+      stageRef.current.style.transition = "none";
     }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -39,22 +39,22 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (dragStartXRef.current === null || !gridRef.current) return;
+    if (dragStartXRef.current === null || !stageRef.current) return;
     const delta = e.clientX - dragStartXRef.current;
     if (Math.abs(delta) > 8) draggedEnoughRef.current = true;
-    const resisted = Math.max(-140, Math.min(140, delta * 0.45));
-    gridRef.current.style.transform = `translate3d(${resisted}px, 0, 0)`;
-    gridRef.current.style.opacity = String(Math.max(0.76, 1 - Math.abs(resisted) / 420));
+    const resisted = Math.max(-90, Math.min(90, delta * 0.35));
+    stageRef.current.style.transform = `translate3d(${resisted}px, 0, 0)`;
+    stageRef.current.style.opacity = String(Math.max(0.82, 1 - Math.abs(resisted) / 420));
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLElement>) => {
     if (dragStartXRef.current === null) return;
     const delta = e.clientX - dragStartXRef.current;
     dragStartXRef.current = null;
-    if (gridRef.current) {
-      gridRef.current.style.transition = "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease";
-      gridRef.current.style.transform = "";
-      gridRef.current.style.opacity = "";
+    if (stageRef.current) {
+      stageRef.current.style.transition = "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease";
+      stageRef.current.style.transform = "";
+      stageRef.current.style.opacity = "";
     }
 
     if (delta <= -45) {
@@ -81,7 +81,21 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
       }}
       data-draggable={items.length > 1 ? "true" : undefined}
     >
-      <div ref={gridRef} className="store-hero-grid">
+      <div className="store-hero-backdrop" aria-hidden="true">
+        <Image
+          key={resolvedImage}
+          src={resolvedImage}
+          alt=""
+          fill
+          sizes="(max-width: 780px) 100vw, 1320px"
+          priority
+          draggable={false}
+          className="store-hero-bg-image"
+        />
+        <div className="store-hero-scrim" />
+      </div>
+
+      <div ref={stageRef} className="store-hero-grid">
         <div className="store-hero-content">
           {current.badge_text && (
             <span className="store-hero-badge">{current.badge_text}</span>
@@ -94,24 +108,15 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
           )}
 
           <div className="store-hero-actions">
-            <Link href={current.cta_href || "/loja/produtos"} draggable={false} className="store-btn store-btn-primary">
+            <Link
+              href={current.cta_href || "/loja/produtos"}
+              draggable={false}
+              className="store-hero-cta"
+            >
               <span>{current.cta_text || "Explorar Produtos"}</span>
               <IconArrowUpRight size={15} />
             </Link>
           </div>
-        </div>
-
-        <div className="store-hero-media">
-          <Image
-            key={resolvedImage}
-            src={resolvedImage}
-            alt={current.title}
-            width={700}
-            height={420}
-            priority
-            draggable={false}
-            className="store-hero-image"
-          />
         </div>
       </div>
 
@@ -123,7 +128,7 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
             aria-label="Banner anterior"
             onClick={() => setIndex((prev) => (prev - 1 + items.length) % items.length)}
           >
-            <IconChevronLeft size={16} />
+            <IconChevronLeft size={15} />
           </button>
 
           <div className="store-hero-dots" role="tablist" aria-label="Selecionar banner">
@@ -146,7 +151,7 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
             aria-label="Próximo banner"
             onClick={() => setIndex((prev) => (prev + 1) % items.length)}
           >
-            <IconChevronRight size={16} />
+            <IconChevronRight size={15} />
           </button>
         </div>
       )}
