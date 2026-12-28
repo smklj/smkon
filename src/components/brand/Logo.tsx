@@ -60,7 +60,7 @@ export function Logo({
     return (
       <svg className={className} viewBox="0 0 840 760" role="img" aria-label={title}>
         <title>{title}</title>
-        <Symbol />
+        <Symbol fill={MATTE_GOLD} stroke={MATTE_GOLD} />
       </svg>
     );
   }
@@ -176,9 +176,9 @@ export function Logo({
     <svg className={className} viewBox="0 0 1180 300" role="img" aria-label={title}>
       <title>{title}</title>
       <g transform="translate(0 22) scale(0.33)">
-        <Symbol />
+        <Symbol fill={MATTE_GOLD} stroke={MATTE_GOLD} />
       </g>
-      <g transform="translate(370 90) scale(1.15)" fill="none" stroke="currentColor" strokeWidth="8" strokeMiterlimit="10">
+      <g transform="translate(370 90) scale(1.15)" fill="none" stroke={MATTE_GOLD} strokeWidth="8" strokeMiterlimit="10">
         {WORDMARK.map((letter) => (
           <path key={letter.x} transform={`translate(${letter.x} 0)`} d={letter.d} />
         ))}

@@ -9,6 +9,7 @@ import { formatBriefingCost, loadAgentBriefing, type AgentBriefing } from "@/lib
 import { formatMoney } from "@/lib/finance/commissions";
 import { mapOrderSummary, type AdminOrderSummary } from "@/lib/admin/store-orders";
 import { formatBRL } from "@/lib/commerce/pricing";
+import { runSecurityAdminDiagnostics } from "@/lib/integrations/core/diagnostics";
 import { NAV_ITEMS, STATUS_LABEL } from "@/lib/navigation";
 import { onboardingSteps, type OnboardingStep } from "@/lib/overview/onboarding";
 import { loadWorkspaceOverview } from "@/lib/overview/server";
@@ -221,6 +222,7 @@ export default async function OverviewPage() {
   const overview = await loadOverview();
   const data = overview.state === "ok" ? overview.data : null;
   const complete = overview.state === "ok" && overview.complete;
+  const hubsDiagnostics = runSecurityAdminDiagnostics(process.env);
   // Só mostra números dos módulos quando vieram do banco; sem a função S12, "—" em vez de zero.
   const show = (value: number | undefined, available = complete) =>
     data && available ? integer.format(value ?? 0) : "—";
@@ -313,6 +315,36 @@ export default async function OverviewPage() {
       ) : null}
 
       {overview.state === "ok" && overview.briefing ? <AgentBriefingPanel briefing={overview.briefing} /> : null}
+
+      <section className="panel hub-overview-panel" aria-labelledby="hubs-overview-titulo">
+        <SectionHeading
+          id="hubs-overview-titulo"
+          title={`Hubs de Integração · ${hubsDiagnostics.total} conectores`}
+          aside={<Link className="link" href="/admin/integracoes#hubs-17">Gerenciar 17 hubs</Link>}
+        />
+        <div className="metrics" aria-label="Status dos hubs de integração">
+          <Metric
+            label="Operacionais"
+            value={hubsDiagnostics.operational}
+            hint={`de ${hubsDiagnostics.total} hubs mapeados`}
+          />
+          <Metric
+            label="Aguardando credenciais"
+            value={hubsDiagnostics.ready_for_credentials}
+            hint="prontos para ativação imediata"
+          />
+          <Metric
+            label="Revisão de plataforma"
+            value={hubsDiagnostics.pending_platform_review}
+            hint="aguardando App Review / Audit"
+          />
+          <Metric
+            label="Cofre de tokens"
+            value={hubsDiagnostics.encryptionKeyConfigured ? "AES-256-GCM" : "Pendente"}
+            hint={hubsDiagnostics.encryptionKeyConfigured ? "cifragem ativa no servidor" : "defina INTEGRATION_TOKEN_ENCRYPTION_KEY"}
+          />
+        </div>
+      </section>
 
       <div className="split">
         <section className="panel" aria-labelledby="fila-titulo">

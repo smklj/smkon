@@ -5,6 +5,8 @@ import { IntegrationCenter } from "@/components/admin/integrations/IntegrationCe
 import { PageHeader } from "@/components/ui/PageHeader";
 import { loadWorkspaceIntegrations } from "@/lib/admin/integrations-workspace";
 import { integrationCenter } from "@/lib/integrations/center";
+import { ALL_PROVIDER_ADAPTERS } from "@/lib/integrations/adapters";
+import { runSecurityAdminDiagnostics } from "@/lib/integrations/core/diagnostics";
 import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/service";
 import { can } from "@/lib/admin/permissions";
@@ -56,11 +58,20 @@ export default async function IntegrationCenterPage() {
 
   const workspaceState = await loadWorkspaceIntegrations(supabase, workspace.organizationId);
   const items = integrationCenter(process.env, workspaceState);
+  const diagnostics = runSecurityAdminDiagnostics(process.env);
+  const hubsMeta = ALL_PROVIDER_ADAPTERS.map((adapter) => ({
+    id: adapter.id,
+    displayName: adapter.displayName,
+    category: adapter.category,
+    authType: adapter.authType,
+    requiresExternalApproval: adapter.requiresExternalApproval,
+    developerPortalUrl: adapter.developerPortalUrl,
+  }));
 
   return (
     <div className="page">
       {header}
-      <IntegrationCenter items={items} workspace={workspaceState} />
+      <IntegrationCenter items={items} workspace={workspaceState} diagnostics={diagnostics} hubsMeta={hubsMeta} />
     </div>
   );
 }
