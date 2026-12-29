@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { CookiePreferencesLink } from "./CookieConsent";
+import { StoreOverscrollSync } from "./StoreOverscrollSync";
 import { Logo } from "@/components/brand/Logo";
 import type { StoreSettings } from "@/lib/store/types";
 import { IconLock, IconPackage, IconShield, IconZap } from "./StoreIcons";
@@ -17,6 +18,7 @@ export function StoreFooter({ settings }: { settings: StoreSettings }) {
 
   return (
     <footer className="store-footer">
+      <StoreOverscrollSync />
       <div className="store-footer-container">
         <div className="store-footer-col store-footer-brand">
           {customLogoUrl ? (

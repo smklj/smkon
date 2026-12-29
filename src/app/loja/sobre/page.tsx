@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getStoreSettings } from "@/lib/store/repository";
-import { breadcrumbJsonLd, serializeJsonLd, storeSiteUrl } from "@/lib/store/seo";
+import { breadcrumbJsonLd, storeSiteUrl } from "@/lib/store/seo";
 import { storeOpenGraph, storeRobots } from "@/lib/store/seo-metadata";
+import { JsonLd } from "@/components/store/JsonLd";
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getStoreSettings();
@@ -34,12 +35,7 @@ export default async function SobrePage() {
 
   return (
     <div className="store-about-page">
-      {breadcrumbLd && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbLd) }}
-        />
-      )}
+      <JsonLd data={breadcrumbLd} />
 
       <nav className="store-legal-crumb" aria-label="Navegação">
         <Link href="/loja">Início</Link>

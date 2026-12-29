@@ -15,13 +15,13 @@ function escapeHtml(value: string): string {
 // A CSP da loja exige nonce em <style>; atributo style é permitido (style-src-attr), então o
 // visual vai inline em cada elemento.
 const S = {
-  body: "margin:0;background:#0b0b0c;color:#f4f4f5;font:16px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif",
-  main: "max-width:560px;margin:0 auto;padding:56px 20px",
-  kicker: "font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#a1a1aa;margin-bottom:8px",
-  h1: "font-size:22px;margin:0 0 12px;letter-spacing:-.01em",
-  p: "color:#d4d4d8;margin:0 0 16px;white-space:pre-line",
-  a: "color:#fff;font-weight:600",
-  button: "min-height:48px;padding:0 20px;border:0;border-radius:8px;background:#fff;color:#0a0a0a;font:600 16px system-ui,sans-serif;cursor:pointer",
+  body: "margin:0;background:#FAF8F3;color:#26231D;font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif",
+  main: "max-width:560px;margin:48px auto;padding:36px 28px;background:#FFFFFF;border:1px solid #E5DED0;border-radius:16px;box-shadow:0 16px 40px -24px rgba(72,56,25,0.18)",
+  kicker: "font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#80611F;margin-bottom:10px",
+  h1: "font-size:24px;font-weight:600;margin:0 0 14px;letter-spacing:-.02em;color:#17140F",
+  p: "color:#5A5347;margin:0 0 18px;white-space:pre-line",
+  a: "color:#80611F;font-weight:600;text-underline-offset:3px",
+  button: "min-height:48px;padding:0 24px;border:1px solid #17140F;border-radius:999px;background:#17140F;color:#FAF8F3;font:600 15px system-ui,sans-serif;cursor:pointer",
 };
 
 function para(text: string): string {

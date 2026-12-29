@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import { Logo } from "@/components/brand/Logo";
 import { safeNextPath } from "@/lib/http/safe-redirect";
-import { signIn } from "./actions";
+import { requestPasswordReset, signIn } from "./actions";
 
 export const metadata: Metadata = { title: "Entrar" };
 
 type LoginPageProps = {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: string; next?: string; reset?: string }>;
 };
 
 const errorMessages: Record<string, string> = {
   "invalid-input": "Confira o e-mail e use uma senha entre 8 e 128 caracteres.",
+  "invalid-email": "Informe um e-mail válido para receber o link de redefinição.",
   "invalid-credentials": "E-mail ou senha inválidos.",
   "rate-limited": "Muitas tentativas. Aguarde alguns minutos e tente novamente.",
   "workspace-setup": "Não foi possível preparar seu workspace. Tente novamente em instantes.",
@@ -20,6 +21,7 @@ const errorMessages: Record<string, string> = {
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
   const error = params.error ? errorMessages[params.error] : undefined;
+  const resetSent = params.reset === "sent";
   const next = safeNextPath(params.next, "/painel");
   const invited = next.startsWith("/convite");
 
@@ -35,6 +37,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             : "Entre na sua conta para continuar no ambiente privado da SMKON."}
         </p>
         {error ? <p className="auth-alert" role="alert">{error}</p> : null}
+        {resetSent ? (
+          <p className="auth-success" role="status">
+            Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha em instantes.
+          </p>
+        ) : null}
         <form action={signIn} className="auth-form">
           <input type="hidden" name="next" value={next} />
           <label htmlFor="email">E-mail</label>
@@ -43,6 +50,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <input id="password" name="password" type="password" autoComplete="current-password" required minLength={8} maxLength={128} />
           <button type="submit" className="button button-primary">Entrar</button>
         </form>
+        <details style={{ marginTop: "16px" }}>
+          <summary className="link" style={{ cursor: "pointer" }}>Esqueci minha senha</summary>
+          <form action={requestPasswordReset} className="auth-form" style={{ marginTop: "10px" }}>
+            <label htmlFor="reset-email">E-mail cadastrado</label>
+            <input id="reset-email" name="email" type="email" autoComplete="email" required maxLength={254} />
+            <button type="submit" className="button button-secondary">Enviar link de redefinição</button>
+          </form>
+        </details>
         <p className="auth-footnote">Acesso somente por convite. Se você ainda não tem conta, peça um convite ao administrador do workspace.</p>
       </section>
     </main>

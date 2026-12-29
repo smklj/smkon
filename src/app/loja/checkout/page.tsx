@@ -195,6 +195,7 @@ export default function LojaCheckoutPage() {
             subtotalCents: current.reduce((acc, i) => acc + i.priceCents * i.quantity, 0),
             items: current.map((i) => ({
               productId: i.productId,
+              variantId: i.variantId ?? null,
               quantity: i.quantity,
               priceCents: i.priceCents,
               weightGrams: i.weightGrams,

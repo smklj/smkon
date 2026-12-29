@@ -69,21 +69,21 @@ export function printProposalPdf(proposal: StoredQuoteProposal): void {
           .map(
             (integ) => `
         <tr>
-          <td><strong>${escapeHtml(integ.name)}</strong></td>
-          <td>${escapeHtml(integ.implementationType)}</td>
-          <td class="num">${formatProposalBRL(integ.devCostCents)}</td>
-          <td>${escapeHtml(integ.externalRecurringHint)}</td>
+          <td style="border-bottom:1px solid #E8E5DF;padding:7px 8px"><strong>${escapeHtml(integ.name)}</strong></td>
+          <td style="border-bottom:1px solid #E8E5DF;padding:7px 8px">${escapeHtml(integ.implementationType)}</td>
+          <td style="border-bottom:1px solid #E8E5DF;padding:7px 8px;text-align:right;white-space:nowrap">${formatProposalBRL(integ.devCostCents)}</td>
+          <td style="border-bottom:1px solid #E8E5DF;padding:7px 8px">${escapeHtml(integ.externalRecurringHint)}</td>
         </tr>`,
           )
           .join("")
-      : `<tr><td colspan="4" class="muted">Nenhuma integração externa adicional selecionada.</td></tr>`;
+      : `<tr><td colspan="4" style="border-bottom:1px solid #E8E5DF;padding:7px 8px;color:#626262">Nenhuma integração externa adicional selecionada.</td></tr>`;
 
   const modulesHtml = [
     ...result.includedModules.map(
-      (m) => `<li><strong>${escapeHtml(m.name)}</strong> <span class="badge">Incluído no pacote base</span></li>`,
+      (m) => `<li style="margin-bottom:4px"><strong>${escapeHtml(m.name)}</strong> <span style="display:inline-block;background:#F4EFE2;color:#8A6B2F;border:1px solid #DFD2B2;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:600">Incluído no pacote base</span></li>`,
     ),
     ...result.billedModules.map(
-      (m) => `<li><strong>${escapeHtml(m.name)}</strong> — ${formatProposalBRL(m.priceCents)}</li>`,
+      (m) => `<li style="margin-bottom:4px"><strong>${escapeHtml(m.name)}</strong> — ${formatProposalBRL(m.priceCents)}</li>`,
     ),
   ].join("");
 
@@ -92,122 +92,30 @@ export function printProposalPdf(proposal: StoredQuoteProposal): void {
 <head>
   <meta charset="utf-8" />
   <title>Proposta Comercial ${escapeHtml(protocol)} — SMKON Engineering</title>
-  <style>
-    @page { size: A4; margin: 16mm 14mm; }
-    * { box-sizing: border-box; }
-    body {
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      color: #141414;
-      background: #ffffff;
-      margin: 0;
-      font-size: 11px;
-      line-height: 1.5;
-    }
-    .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      border-bottom: 2px solid #B8964A;
-      padding-bottom: 14px;
-      margin-bottom: 18px;
-    }
-    .brand {
-      font-size: 20px;
-      font-weight: 800;
-      letter-spacing: 0.14em;
-      color: #141414;
-    }
-    .brand span { color: #B8964A; }
-    .subtitle { font-size: 10px; color: #626262; letter-spacing: 0.08em; text-transform: uppercase; margin-top: 2px; }
-    .meta { text-align: right; font-size: 10.5px; color: #3a3a3a; }
-    .meta strong { color: #141414; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-    .card {
-      border: 1px solid #E8E5DF;
-      border-radius: 8px;
-      padding: 12px;
-      background: #FAF9F6;
-    }
-    .card h3 {
-      margin: 0 0 8px;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #8A6B2F;
-    }
-    .section { margin-bottom: 16px; page-break-inside: avoid; }
-    .section h2 {
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #141414;
-      border-left: 3px solid #B8964A;
-      padding-left: 8px;
-      margin: 0 0 10px;
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-    th, td { border-bottom: 1px solid #E8E5DF; padding: 7px 8px; text-align: left; vertical-align: top; }
-    th { background: #F4EFE2; color: #141414; font-weight: 700; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
-    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .muted { color: #626262; font-size: 9.5px; }
-    .total-box {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #80611F;
-      color: #ffffff;
-      border-radius: 8px;
-      padding: 14px 16px;
-      margin-top: 10px;
-    }
-    .total-box .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #DFD2B2; }
-    .total-box .val { font-size: 20px; font-weight: 800; color: #F4EFE2; }
-    ul { margin: 0; padding-left: 16px; }
-    li { margin-bottom: 4px; }
-    .badge {
-      display: inline-block;
-      background: #F4EFE2;
-      color: #8A6B2F;
-      border: 1px solid #DFD2B2;
-      border-radius: 999px;
-      padding: 1px 6px;
-      font-size: 9px;
-      font-weight: 600;
-    }
-    .footer {
-      margin-top: 22px;
-      padding-top: 10px;
-      border-top: 1px solid #E8E5DF;
-      display: flex;
-      justify-content: space-between;
-      font-size: 9.5px;
-      color: #626262;
-    }
-  </style>
 </head>
-<body>
-  <div class="header">
+<body style="font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#141414;background:#ffffff;margin:0;padding:24px 28px;font-size:12px;line-height:1.55">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #B8964A;padding-bottom:14px;margin-bottom:18px">
     <div>
-      <div class="brand">SMKON <span>ENGINEERING</span></div>
-      <div class="subtitle">Proposta Comercial de Engenharia de Software</div>
+      <div style="font-size:20px;font-weight:800;letter-spacing:0.14em;color:#141414">SMKON <span style="color:#B8964A">ENGINEERING</span></div>
+      <div style="font-size:10px;color:#626262;letter-spacing:0.08em;text-transform:uppercase;margin-top:2px">Proposta Comercial de Engenharia de Software</div>
     </div>
-    <div class="meta">
+    <div style="text-align:right;font-size:11px;color:#3a3a3a">
       <div><strong>Protocolo:</strong> ${escapeHtml(protocol)}</div>
       <div><strong>Emissão:</strong> ${escapeHtml(formatDateBR(createdAt))}</div>
       <div><strong>Validade:</strong> ${escapeHtml(formatDateBR(validUntil))} (${result.validityDays} dias)</div>
     </div>
   </div>
 
-  <div class="grid-2">
-    <div class="card">
-      <h3>Dados do Cliente</h3>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">
+    <div style="border:1px solid #E8E5DF;border-radius:8px;padding:12px;background:#FAF9F6">
+      <h3 style="margin:0 0 8px;font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:#8A6B2F">Dados do Cliente</h3>
       <div><strong>${escapeHtml(client.name)}</strong></div>
       ${client.company ? `<div>Empresa: ${escapeHtml(client.company)}</div>` : ""}
       ${client.email ? `<div>E-mail: ${escapeHtml(client.email)}</div>` : ""}
       ${client.phone ? `<div>Telefone/WhatsApp: ${escapeHtml(client.phone)}</div>` : ""}
     </div>
-    <div class="card">
-      <h3>Identificação do Projeto</h3>
+    <div style="border:1px solid #E8E5DF;border-radius:8px;padding:12px;background:#FAF9F6">
+      <h3 style="margin:0 0 8px;font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:#8A6B2F">Identificação do Projeto</h3>
       <div><strong>${escapeHtml(client.projectName || result.solutionName)}</strong></div>
       <div>Solução: ${escapeHtml(result.solutionName)} (${escapeHtml(result.categoryName)})</div>
       <div>Complexidade: ${escapeHtml(result.complexity.toUpperCase())} · Prazo: ${result.estimatedDays} dias úteis</div>

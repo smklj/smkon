@@ -11,7 +11,7 @@ import { defaultTableState, parseTableState } from "@/lib/admin/table";
 import { StoreAdminClient } from "./StoreAdminClient";
 
 export const metadata: Metadata = {
-  title: "Gestão da Loja Virtual | SMKON Admin",
+  title: "Gestão da Loja Virtual",
   description: "Gerenciamento completo de produtos físicos, digitais, achados Shopee, pedidos e aparência da loja.",
 };
 
@@ -47,7 +47,7 @@ export default async function AdminLojaPage({ searchParams }: { searchParams: Se
     return (
       <div className="page">
         <PageHeader eyebrow="09 · Loja Virtual & Comercial" title="Gestão da Loja Virtual" />
-        <p className="feedback-error" role="alert">
+        <p className="feedback feedback-error" role="alert">
           Seu papel não tem acesso à Gestão da Loja. Peça ao dono do workspace para ajustar seu papel em Administração.
         </p>
         <Link className="link" href="/painel">Voltar ao painel</Link>

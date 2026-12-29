@@ -12,10 +12,15 @@ import type { CommissionHistoryRow, CommissionSummary } from "@/lib/finance/type
 import { createClient } from "@/lib/supabase/server";
 import { errorFields, log } from "@/lib/observability/log";
 import { findWorkspace } from "@/lib/tenancy/service";
+import { can } from "@/lib/admin/permissions";
 
 export const metadata: Metadata = { title: "Financeiro" };
 
-type Data = { state: "no-workspace" } | { state: "error" } | { state: "ok"; summaries: CommissionSummary[]; history: CommissionHistoryRow[] };
+type Data =
+  | { state: "no-workspace" }
+  | { state: "forbidden" }
+  | { state: "error" }
+  | { state: "ok"; summaries: CommissionSummary[]; history: CommissionHistoryRow[] };
 
 const STATE_COLUMNS: Array<{ status: CommissionStatus; key: keyof CommissionSummary }> = [
   { status: "pending", key: "forecast_amount" },
@@ -42,6 +47,7 @@ async function load(): Promise<Data> {
     if (!user) return { state: "no-workspace" };
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return { state: "no-workspace" };
+    if (!can(workspace.role, "store.revenue.read")) return { state: "forbidden" };
 
     const { summaries, history } = await loadCommissionOverview(supabase, workspace.organizationId);
     return { state: "ok", summaries, history };
@@ -62,6 +68,11 @@ export default async function FinancePage() {
         title="Financeiro"
         description="Comissões de afiliado por estado. Cada mudança de estado gera histórico e lançamento imutável no ledger."
       />
+      {data.state === "forbidden" ? (
+        <p className="feedback feedback-error" role="alert">
+          Seu papel não tem permissão para consultar dados financeiros e receita. Peça ao dono do workspace se precisar de acesso.
+        </p>
+      ) : null}
 
       {data.state === "error" ? (
         <p className="feedback feedback-error" role="alert">Não foi possível carregar os dados financeiros agora.</p>

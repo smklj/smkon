@@ -7,6 +7,8 @@ import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import { hasVariants } from "@/lib/commerce/variants";
+import { describeStock } from "@/lib/commerce/stock";
+import { isDemoProductId } from "@/lib/store/catalog-source";
 import { safeHttpUrl } from "@/lib/security/url-safety";
 import { useSlidingPill } from "@/components/ui/SlidingPill";
 import type { StoreProduct } from "@/lib/store/types";
@@ -204,6 +206,9 @@ export function WishlistDrawer() {
               const isShopee = product.fulfillment_mode === "external_affiliate";
               const affiliateHref = isShopee ? safeHttpUrl(product.affiliate_url) : null;
               const img = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
+              const stock = describeStock(product);
+              const isDemo = isDemoProductId(product.id);
+              const canBuy = stock.purchasable && !isDemo;
               return (
                 <div key={product.id} className="store-drawer-item">
                   <Link href={`/loja/produtos/${product.slug}`} onClick={closeWishlist} className="wdrawer-thumb-link">
@@ -242,7 +247,7 @@ export function WishlistDrawer() {
                             Link indisponível
                           </span>
                         )
-                      ) : hasVariants(product.variant_option_names) ? (
+                      ) : hasVariants(product.variant_option_names) && canBuy ? (
                         <Link
                           href={`/loja/produtos/${product.slug}`}
                           onClick={closeWishlist}
@@ -253,12 +258,14 @@ export function WishlistDrawer() {
                       ) : (
                         <button
                           type="button"
+                          disabled={!canBuy}
                           onClick={() => {
+                            if (!canBuy) return;
                             if (addItem(product, 1)) closeWishlist();
                           }}
                           className="wdrawer-action-pill is-solid"
                         >
-                          <span>Adicionar à sacola</span>
+                          <span>{isDemo ? "Demonstração" : stock.state === "out" ? "Esgotado" : "Adicionar à sacola"}</span>
                         </button>
                       )}
 

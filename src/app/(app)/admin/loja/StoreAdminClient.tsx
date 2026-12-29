@@ -920,7 +920,7 @@ export function StoreAdminClient({
       </div>
 
       {tabs.length === 0 && (
-        <p className="feedback-error" role="alert">
+        <p className="feedback feedback-error" role="alert">
           Seu papel não tem acesso à Gestão da Loja. Peça ao dono do workspace para ajustar seu papel.
         </p>
       )}
@@ -1040,22 +1040,22 @@ export function StoreAdminClient({
           <div className="store-admin-metrics">
             <div className="store-admin-kpi">
               <span className="store-admin-kpi-label">Receita aprovada</span>
-              <strong className="store-admin-kpi-value">{formatBRL(summary.approvedRevenueCents)}</strong>
+              <strong className="store-admin-kpi-value">{summaryLoaded ? formatBRL(summary.approvedRevenueCents) : "Carregando…"}</strong>
             </div>
 
             <div className="store-admin-kpi">
               <span className="store-admin-kpi-label">Pedidos aprovados</span>
-              <strong className="store-admin-kpi-value is-ok">{formatInteger(summary.approvedOrders)}</strong>
+              <strong className="store-admin-kpi-value is-ok">{summaryLoaded ? formatInteger(summary.approvedOrders) : "—"}</strong>
             </div>
 
             <div className="store-admin-kpi">
               <span className="store-admin-kpi-label">Ticket médio (aprovados)</span>
-              <strong className="store-admin-kpi-value">{formatBRL(summary.approvedAverageTicketCents)}</strong>
+              <strong className="store-admin-kpi-value">{summaryLoaded ? formatBRL(summary.approvedAverageTicketCents) : "—"}</strong>
             </div>
 
             <div className="store-admin-kpi">
               <span className="store-admin-kpi-label">Aguardando pagamento</span>
-              <strong className="store-admin-kpi-value is-warn">{formatInteger(summary.pendingPaymentOrders)}</strong>
+              <strong className="store-admin-kpi-value is-warn">{summaryLoaded ? formatInteger(summary.pendingPaymentOrders) : "—"}</strong>
             </div>
           </div>
         </section>

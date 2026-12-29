@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { log } from "@/lib/observability/log";
 import { getStoreSettings } from "@/lib/store/repository";
@@ -85,6 +86,14 @@ export async function GET(request: NextRequest) {
     const token = searchParams.get("token");
 
     if (protocol && token) {
+      const ip = getClientIp(request);
+      const rate = checkStoreRateLimit(`quotes-share:${ip}`, 20, 5 * 60 * 1000);
+      if (!rate.allowed) {
+        return NextResponse.json(
+          { error: "Muitas consultas de proposta. Aguarde alguns instantes." },
+          { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } },
+        );
+      }
       const proposal = await getSharedQuoteProposal(protocol, token);
       if (!proposal) {
         return NextResponse.json({ error: "Proposta não encontrada ou link inválido." }, { status: 404 });
@@ -146,7 +155,7 @@ export async function POST(request: NextRequest) {
     const config = await getQuoteAdminConfig();
     const result = calculateEngineeringQuote(input, config);
 
-    const protocol = `ORC-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const protocol = `ORC-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${randomBytes(3).toString("hex").toUpperCase()}`;
     const shareToken = generateProposalShareToken(protocol);
     const createdAt = new Date().toISOString();
     const validUntil = new Date(Date.now() + result.validityDays * 24 * 60 * 60 * 1000).toISOString();

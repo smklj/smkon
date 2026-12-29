@@ -66,7 +66,7 @@ const RATCHET: { id: string; why: string; pattern: RegExp; max: number }[] = [
     id: "classe-btn-inexistente",
     why: 'className="btn ..." não existe no CSS do app (o padrão é "button button-*"): botões sem estilo',
     pattern: /className="btn /,
-    max: 5,
+    max: 0,
   },
   {
     id: "catch-silencioso",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { StoreSettings } from "@/lib/store/types";
@@ -50,6 +50,71 @@ function resolveStoreKey(pathname: string, tipo: string | null): string {
   return "home";
 }
 
+function StoreSidebarMenus({
+  pathname,
+  expanded,
+  onNavigate,
+}: {
+  pathname: string;
+  expanded: boolean;
+  onNavigate: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const routeKey = resolveStoreKey(pathname, searchParams.get("tipo"));
+  return (
+    <>
+      <nav className="store-sidebar-nav" aria-label="Seções da loja">
+        {expanded && <span className="store-sidebar-section-label">Loja</span>}
+        <ul className="store-sidebar-list">
+          {PRIMARY_ITEMS.map((item) => {
+            const isItemActive = routeKey === item.key;
+            return (
+              <li key={item.key}>
+                <Link
+                  href={item.href}
+                  draggable={false}
+                  data-tooltip={item.label}
+                  data-store-primary-nav-item={PRIMARY_ITEMS.includes(item) ? item.key : undefined}
+                  className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
+                  aria-current={isItemActive ? "page" : undefined}
+                  onClick={onNavigate}
+                >
+                  <span className="store-sidebar-icon" aria-hidden="true">{item.icon}</span>
+                  <span className="store-sidebar-label">{item.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <div className="store-sidebar-footer-links">
+        {expanded && <span className="store-sidebar-section-label">Atendimento</span>}
+        <ul className="store-sidebar-list">
+          {UTILITY_ITEMS.map((item) => {
+            const isItemActive = routeKey === item.key;
+            return (
+              <li key={item.key}>
+                <Link
+                  href={item.href}
+                  draggable={false}
+                  data-tooltip={item.label}
+                  className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
+                  aria-current={isItemActive ? "page" : undefined}
+                  onClick={onNavigate}
+                >
+                  <span className="store-sidebar-icon" aria-hidden="true">{item.icon}</span>
+                  <span className="store-sidebar-label">{item.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </>
+  );
+}
+
 export function StoreShell({
   settings,
   header,
@@ -64,8 +129,6 @@ export function StoreShell({
   footer: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const routeKey = resolveStoreKey(pathname, searchParams.get("tipo"));
   const isCheckoutFlow = pathname.startsWith("/loja/carrinho") || pathname.startsWith("/loja/checkout");
   const isPdpRoute = pathname.startsWith("/loja/produtos/") && pathname !== "/loja/produtos";
   const flowMode = isCheckoutFlow ? "checkout" : isPdpRoute ? "pdp" : "browse";
@@ -95,55 +158,26 @@ export function StoreShell({
       >
         <div className="store-sidebar-top" aria-hidden="true" />
 
-        <nav className="store-sidebar-nav" aria-label="Seções da loja">
-          {expanded && <span className="store-sidebar-section-label">Loja</span>}
-          <ul className="store-sidebar-list">
-            {PRIMARY_ITEMS.map((item) => {
-              const isItemActive = routeKey === item.key;
-              return (
-                <li key={item.key}>
-                  <Link
-                    href={item.href}
-                    draggable={false}
-                    data-tooltip={item.label}
-                    data-store-primary-nav-item={PRIMARY_ITEMS.includes(item) ? item.key : undefined}
-                    className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
-                    aria-current={isItemActive ? "page" : undefined}
-                    onClick={() => setExpanded(false)}
-                  >
-                    <span className="store-sidebar-icon" aria-hidden="true">{item.icon}</span>
-                    <span className="store-sidebar-label">{item.label}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        <Suspense
+          fallback={
+            <nav className="store-sidebar-nav" aria-label="Seções da loja">
+              <ul className="store-sidebar-list">
+                {PRIMARY_ITEMS.map((item) => (
+                  <li key={item.key}>
+                    <Link href={item.href} className="store-sidebar-item" data-tooltip={item.label}>
+                      <span className="store-sidebar-icon" aria-hidden="true">{item.icon}</span>
+                      <span className="store-sidebar-label">{item.label}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          }
+        >
+          <StoreSidebarMenus pathname={pathname} expanded={expanded} onNavigate={() => setExpanded(false)} />
+        </Suspense>
 
         <div className="store-sidebar-footer">
-          {expanded && <span className="store-sidebar-section-label">Atendimento</span>}
-          <ul className="store-sidebar-list">
-            {UTILITY_ITEMS.map((item) => {
-              const isItemActive = routeKey === item.key;
-              return (
-                <li key={item.key}>
-                  <Link
-                    href={item.href}
-                    draggable={false}
-                    data-tooltip={item.label}
-                    data-store-primary-nav-item={PRIMARY_ITEMS.includes(item) ? item.key : undefined}
-                    className={isItemActive ? "store-sidebar-item active" : "store-sidebar-item"}
-                    aria-current={isItemActive ? "page" : undefined}
-                    onClick={() => setExpanded(false)}
-                  >
-                    <span className="store-sidebar-icon" aria-hidden="true">{item.icon}</span>
-                    <span className="store-sidebar-label">{item.label}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-
           <button
             type="button"
             className="store-sidebar-expand-rail"

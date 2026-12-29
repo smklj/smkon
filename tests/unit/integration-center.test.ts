@@ -57,16 +57,21 @@ test("ambiente vazio: pendente de credencial, sem teste, e honestidade sobre sim
   assert.equal(items["melhor-envio"].state, "pending_credential");
   assert.match(items["melhor-envio"].notes.join(" "), /estimada/);
   assert.equal(items.stripe.state, "not_implemented");
-  assert.equal(items.email.state, "not_implemented");
-  assert.equal(items.analytics.state, "not_implemented");
+  assert.equal(items.email.state, "pending_credential");
+  assert.equal(items.analytics.state, "pending_credential");
   assert.equal(items["studio-whisper"].state, "local");
   assert.equal(items["log-drain"].state, "off");
   assert.equal(items.kiwify.state, "off");
 });
 
 test("credenciais presentes: conectado e com teste disponível", () => {
-  const items = byId({ ...BASE, ...SECRETS });
-  for (const id of ["supabase", "supabase-service", "site-url", "mercado-pago", "melhor-envio", "gemini"]) {
+  const items = byId({
+    ...BASE,
+    ...SECRETS,
+    RESEND_API_KEY: "re_test_1234567890abcdef",
+    STORE_EMAIL_FROM: "SMKON <noreply@smkon.com.br>",
+  });
+  for (const id of ["supabase", "supabase-service", "site-url", "mercado-pago", "melhor-envio", "gemini", "email", "analytics"]) {
     assert.equal(items[id].state, "connected", id);
   }
   assert.equal(items.supabase.testId, "supabase_public");

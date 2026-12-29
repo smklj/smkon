@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { isStoreIndexable, storeHomeTitle, storeSiteUrl } from "./seo";
+import { isStoreIndexable, storeHomeTitle, storeSiteUrl } from "./seo.ts";
 
 /**
  * Metadados comuns da loja (L6). O layout raiz do app é `noindex` (painel, studio etc.) e,
@@ -46,7 +46,14 @@ export const PRIVATE_PAGE_ROBOTS: NonNullable<Metadata["robots"]> = { index: fal
 /** Open Graph de página da loja: o objeto do filho substitui o do layout inteiro (fusão rasa). */
 export function storeOpenGraph(
   storeName: string,
-  og: { title: string; description?: string; url: string; images?: Array<{ url: string; alt?: string }> },
+  og: { title: string; description?: string; url: string; images?: Array<{ url: string; width?: number; height?: number; alt?: string }> },
 ): NonNullable<Metadata["openGraph"]> {
-  return { siteName: storeName, locale: "pt_BR", type: "website", ...og };
+  const defaultImages = [{ url: `${storeSiteUrl()}/brand/og-store.jpg`, width: 1200, height: 630, alt: storeName }];
+  return {
+    siteName: storeName,
+    locale: "pt_BR",
+    type: "website",
+    ...og,
+    images: og.images && og.images.length > 0 ? og.images : defaultImages,
+  };
 }

@@ -7,7 +7,7 @@ import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import { Logo } from "@/components/brand/Logo";
 import { IconArrowUpRight, IconClose, IconMessage, IconRefresh } from "./StoreIcons";
-import { useOverlayDialog, useVisualViewportOffset } from "./useOverlayManager";
+import { useOverlayDialog, useSheetDrag, useVisualViewportOffset } from "./useOverlayManager";
 
 type BotMessage = {
   id: string;
@@ -67,17 +67,27 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const messagesListRef = useRef<HTMLDivElement | null>(null);
   const msgCounterRef = useRef(0);
   const lastFailedTextRef = useRef<string | null>(null);
   const hydratedRef = useRef(false);
 
+  const isDedicatedSupportRoute = Boolean(pathname?.startsWith("/loja/suporte"));
+
   const hideLauncher = Boolean(
     isCartOpen ||
       isWishlistOpen ||
+      isDedicatedSupportRoute ||
       pathname?.startsWith("/loja/checkout") ||
       (isMobileViewport && pathname?.startsWith("/loja/orcamentos")),
   );
+
+  // Fecha o assistente automaticamente caso sacola, favoritos ou página dedicada de suporte abram
+  useEffect(() => {
+    if (isOpen && (isCartOpen || isWishlistOpen || isDedicatedSupportRoute)) {
+      setIsOpen(false);
+    }
+  }, [isOpen, isCartOpen, isWishlistOpen, isDedicatedSupportRoute]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 768px)");
@@ -119,11 +129,21 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
 
   useVisualViewportOffset(dialogRef, isOpen && isMobileViewport);
 
+  useSheetDrag({
+    sheetRef: dialogRef,
+    enabled: isOpen && isMobileViewport,
+    direction: "down",
+    onClose: () => setIsOpen(false),
+  });
+
+  // Rolagem isolada no container interno (evita rolar o body no iOS Safari)
   useEffect(() => {
-    if (isOpen) {
-      endRef.current?.scrollIntoView({ behavior: "auto" });
+    if (!isOpen) return;
+    const node = messagesListRef.current;
+    if (node) {
+      node.scrollTop = node.scrollHeight;
     }
-  }, [messages, isOpen]);
+  }, [messages, loading, isOpen]);
 
   const nextId = (prefix: string) => {
     msgCounterRef.current += 1;
@@ -228,7 +248,10 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
   }
 
   return (
-    <div className="store-support-bot-wrap" data-store-portal="true">
+    <div
+      className={isOpen ? "store-support-bot-wrap is-open" : "store-support-bot-wrap"}
+      data-store-portal="true"
+    >
       {isOpen && (
         <>
           <div
@@ -239,11 +262,17 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           <div
             ref={dialogRef}
             role="dialog"
+            tabIndex={-1}
+            data-autofocus={isMobileViewport ? "" : undefined}
             aria-modal={isMobileViewport ? "true" : undefined}
             aria-label={`Suporte ${displayStoreName}`}
             className="store-support-bot-dialog"
           >
-            <header className="store-support-head">
+            <div className="store-support-sheet-handle" data-sheet-drag-handle aria-hidden="true">
+              <span />
+            </div>
+
+            <header className="store-support-head" data-sheet-drag-handle>
               <div className="store-support-head-info">
                 <span className="store-support-avatar-ring" aria-hidden="true">
                   <Logo variant="symbol-matte" className="store-support-brand-symbol" title="SMKON" />
@@ -273,14 +302,20 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                   onClick={() => setIsOpen(false)}
                   aria-label="Fechar suporte"
                   className="store-support-close"
-                  data-autofocus
                 >
                   <IconClose size={18} />
                 </button>
               </div>
             </header>
 
-            <div className="store-support-messages" aria-live="polite" aria-busy={loading}>
+            <div
+              ref={messagesListRef}
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions"
+              aria-busy={loading}
+              className="store-support-messages"
+            >
               {messages.map((msg) => (
                 <div
                   key={msg.id}
@@ -348,7 +383,6 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                   </div>
                 </div>
               )}
-              <div ref={endRef} />
             </div>
 
             <div className="store-support-foot">
@@ -366,6 +400,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                   <input
                     id="smkon-support-input"
                     type="text"
+                    data-autofocus={!isMobileViewport ? "" : undefined}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="Escreva sua dúvida ou nº do pedido…"
@@ -373,6 +408,11 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                     maxLength={500}
                     autoComplete="off"
                   />
+                  {input.length >= 400 && (
+                    <span className="store-support-char-count" aria-live="off">
+                      {input.length}/500
+                    </span>
+                  )}
                   <button
                     type="submit"
                     disabled={loading || !input.trim()}
@@ -409,7 +449,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           className="store-support-bot-trigger"
         >
           <span className="store-support-trigger-icon" aria-hidden="true">
-            {isOpen ? <IconClose size={17} /> : <IconMessage size={17} />}
+            {isOpen ? <IconClose size={18} /> : <IconMessage size={18} />}
           </span>
           <span className="store-support-bot-label">
             {isOpen ? "Fechar" : "Suporte"}

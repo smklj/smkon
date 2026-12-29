@@ -18,7 +18,7 @@ export type NavItem = {
  * Atualize o status somente quando a funcionalidade estiver validada.
  */
 export const NAV_ITEMS: NavItem[] = [
-  { area: "01", label: "Visão geral", href: "/painel", icon: "overview", status: "available", accent: "#FFFFFF", summary: "Indicadores e fila de aprovação do workspace." },
+  { area: "01", label: "Visão geral", href: "/painel", icon: "overview", status: "available", accent: "#B8964A", summary: "Indicadores e fila de aprovação do workspace." },
   { area: "02", label: "Produtos", href: "/produtos", icon: "products", status: "building", accent: "#6EA8FE", summary: "Catálogo persistente com evidências verificadas e score explicável. Sem coleta automática ainda." },
   { area: "03", label: "Content Studio", href: "/studio", icon: "content", status: "available", accent: "#C084FC", summary: "Roteiros, versões, aprovação humana da versão exata e calendário em dry-run." },
   { area: "03b", label: "Aprovações", href: "/aprovacoes", icon: "check", status: "available", accent: "#3DDC97", summary: "Caixa única de aprovação humana: roteiros, publicações, rascunhos e licenças." },
@@ -38,5 +38,14 @@ export const STATUS_LABEL: Record<ModuleStatus, string> = {
 };
 
 export function isActive(pathname: string, href: string): boolean {
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  if (href === "/") return pathname === "/";
+  if (href === "/admin") {
+    return (
+      pathname === "/admin" ||
+      (pathname.startsWith("/admin/") &&
+        !pathname.startsWith("/admin/loja") &&
+        !pathname.startsWith("/admin/suporte"))
+    );
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
 }

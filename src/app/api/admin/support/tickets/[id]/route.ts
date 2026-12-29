@@ -300,6 +300,8 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     if (parsed.value.status && parsed.value.status !== current.status) {
       const label = TICKET_STATUS_LABEL[parsed.value.status as TicketStatus];
+      const esc = (v: string) =>
+        v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
       await dispatchSupportNotification(db, {
         organization_id: organizationId,
         ticket_id: id,
@@ -308,7 +310,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         event_type: `status_${parsed.value.status}`,
         subject: `[SMKON] Atualização do protocolo ${current.protocol}: ${label}`,
         text: `Olá, ${current.customer_name}!\n\nSeu atendimento (${current.protocol}) teve o status atualizado para: ${label}.\nAcompanhe os detalhes na Central de Suporte da SMKON.`,
-        html: `<p>Olá, <strong>${current.customer_name}</strong>!</p><p>Seu atendimento <strong>${current.protocol}</strong> teve o status atualizado para: <strong>${label}</strong>.</p>`,
+        html: `<p>Olá, <strong>${esc(current.customer_name)}</strong>!</p><p>Seu atendimento <strong>${esc(current.protocol)}</strong> teve o status atualizado para: <strong>${esc(label)}</strong>.</p>`,
       });
     }
 
@@ -430,6 +432,9 @@ export async function POST(request: Request, context: RouteContext) {
       payload: { message_id: message.id, next_status: nextStatus },
     });
 
+    const escHtml = (v: string) =>
+      v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
     await dispatchSupportNotification(db, {
       organization_id: organizationId,
       ticket_id: id,
@@ -438,7 +443,7 @@ export async function POST(request: Request, context: RouteContext) {
       event_type: "agent_reply",
       subject: `[SMKON] Nova resposta no protocolo ${ticket.protocol}`,
       text: `Olá, ${ticket.customer_name}!\n\nNossa equipe respondeu ao seu protocolo ${ticket.protocol}:\n\n${parsedMsg.value.body}\n\nVocê pode responder diretamente na Central de Suporte da loja SMKON.`,
-      html: `<p>Olá, <strong>${ticket.customer_name}</strong>!</p><p>Nossa equipe respondeu ao seu protocolo <strong>${ticket.protocol}</strong>:</p><blockquote>${parsedMsg.value.body.replace(/</g, "&lt;")}</blockquote>`,
+      html: `<p>Olá, <strong>${escHtml(ticket.customer_name)}</strong>!</p><p>Nossa equipe respondeu ao seu protocolo <strong>${escHtml(ticket.protocol)}</strong>:</p><blockquote style="border-left:3px solid #B8964A;padding-left:12px;margin:12px 0;white-space:pre-wrap">${escHtml(parsedMsg.value.body)}</blockquote>`,
     });
 
     return NextResponse.json({ message, status: nextStatus }, { status: 201 });

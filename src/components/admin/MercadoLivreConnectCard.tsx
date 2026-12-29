@@ -27,7 +27,9 @@ type SyncResponse = {
 
 export function MercadoLivreConnectCard({ connected, canManage }: { connected: boolean; canManage: boolean }) {
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [isConnected, setIsConnected] = useState(connected);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [syncResult, setSyncResult] = useState<string | null>(null);
 
@@ -35,13 +37,16 @@ export function MercadoLivreConnectCard({ connected, canManage }: { connected: b
     const params = new URLSearchParams(window.location.search);
     if (params.get("mercadoLivre") === "connected") {
       window.history.replaceState({}, "", window.location.pathname);
-      queueMicrotask(() => setMessage("Conta Mercado Livre conectada com sucesso."));
+      queueMicrotask(() => {
+        setIsConnected(true);
+        setNotice({ type: "ok", text: "Conta Mercado Livre conectada com sucesso." });
+      });
     }
   }, []);
 
   async function runPreview() {
     setBusy(true);
-    setMessage(null);
+    setNotice(null);
     setPreview(null);
     setSyncResult(null);
     try {
@@ -56,7 +61,7 @@ export function MercadoLivreConnectCard({ connected, canManage }: { connected: b
         (result.providerTotal ?? "indisponível") + ". " + currencySummary + ". Nenhum dado foi gravado."
       );
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha na validação.");
+      setNotice({ type: "err", text: error instanceof Error ? error.message : "Falha na validação." });
     } finally {
       setBusy(false);
     }
@@ -68,7 +73,7 @@ export function MercadoLivreConnectCard({ connected, canManage }: { connected: b
     }
 
     setBusy(true);
-    setMessage(null);
+    setNotice(null);
     setPreview(null);
     setSyncResult(null);
     try {
@@ -100,7 +105,7 @@ export function MercadoLivreConnectCard({ connected, canManage }: { connected: b
         ". " + stateMessage + " " + (result.message ?? "Nenhum lançamento de liquidação foi criado.")
       );
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha na importação.");
+      setNotice({ type: "err", text: error instanceof Error ? error.message : "Falha na importação." });
     } finally {
       setBusy(false);
     }
@@ -108,7 +113,7 @@ export function MercadoLivreConnectCard({ connected, canManage }: { connected: b
 
   async function connect() {
     setBusy(true);
-    setMessage(null);
+    setNotice(null);
     try {
       const prepared = await fetch("/api/integrations/mercado-livre/connect", {
         method: "POST",
@@ -138,7 +143,29 @@ export function MercadoLivreConnectCard({ connected, canManage }: { connected: b
       }
       window.location.assign(authorization.authorizationUrl);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha ao iniciar a conexão.");
+      setNotice({ type: "err", text: error instanceof Error ? error.message : "Falha ao iniciar a conexão." });
+      setBusy(false);
+    }
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const response = await fetch("/api/integrations/mercado-livre/disconnect", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível desconectar a conta.");
+      setIsConnected(false);
+      setConfirmDisconnect(false);
+      setPreview(null);
+      setSyncResult(null);
+      setNotice({ type: "ok", text: "Conta Mercado Livre desconectada e tokens revogados." });
+    } catch (error) {
+      setNotice({ type: "err", text: error instanceof Error ? error.message : "Falha ao desconectar." });
+    } finally {
       setBusy(false);
     }
   }
@@ -149,33 +176,51 @@ export function MercadoLivreConnectCard({ connected, canManage }: { connected: b
         <div className="row-main">
           <p className="row-title">Mercado Livre</p>
           <p className="row-meta">
-            {connected
+            {isConnected
               ? "Conta autorizada. A importação manual grava snapshots sem PII; não gera liquidação financeira."
               : "Conecte sua conta para autorizar a leitura dos dados de vendas."}
           </p>
         </div>
         <button className="button button-primary" type="button" onClick={connect} disabled={busy || !canManage}>
-          {busy ? "Preparando…" : connected ? "Renovar autorização" : "Conectar Mercado Livre"}
+          {busy ? "Preparando…" : isConnected ? "Renovar autorização" : "Conectar Mercado Livre"}
         </button>
       </div>
-      {connected ? (
-        <div className="row">
-          <button className="button" type="button" onClick={runPreview} disabled={busy || !canManage}>
+      {isConnected ? (
+        <div className="row" style={{ flexWrap: "wrap", gap: "8px" }}>
+          <button className="button button-secondary" type="button" onClick={runPreview} disabled={busy || !canManage}>
             Testar leitura
           </button>
           <button className="button button-primary" type="button" onClick={() => runSync("next")} disabled={busy || !canManage}>
             {busy ? "Importando…" : "Importar / retomar histórico"}
           </button>
-          <button className="button" type="button" onClick={() => runSync("restart")} disabled={busy || !canManage}>
+          <button className="button button-secondary" type="button" onClick={() => runSync("restart")} disabled={busy || !canManage}>
             Reiniciar histórico
           </button>
+          {confirmDisconnect ? (
+            <>
+              <button className="button button-danger" type="button" onClick={disconnect} disabled={busy || !canManage}>
+                Confirmar desconexão
+              </button>
+              <button className="button button-ghost" type="button" onClick={() => setConfirmDisconnect(false)} disabled={busy}>
+                Cancelar
+              </button>
+            </>
+          ) : (
+            <button className="button button-danger" type="button" onClick={() => setConfirmDisconnect(true)} disabled={busy || !canManage}>
+              Desconectar
+            </button>
+          )}
         </div>
       ) : null}
-      {message ? <p className="feedback feedback-error" role="alert">{message}</p> : null}
+      {notice ? (
+        <p className={`feedback ${notice.type === "ok" ? "feedback-ok" : "feedback-error"}`} role={notice.type === "ok" ? "status" : "alert"}>
+          {notice.text}
+        </p>
+      ) : null}
       {preview ? <p className="feedback" role="status">{preview}</p> : null}
       {syncResult ? <p className="feedback" role="status">{syncResult}</p> : null}
       <p className="row-meta">
-        A importação percorre os últimos 12 meses disponíveis em páginas de até 50 pedidos. O cursor fica no servidor e é retomado após recarregar a tela; repetir páginas é idempotente. A busca de vendedor pode filtrar pedidos cancelados. {!canManage ? "Somente Owner ou Admin pode gerenciar esta integração." : "Nenhum lançamento financeiro ou valor liquidado é criado nesta etapa."}
+        A importação percorre os últimos 12 meses disponíveis em páginas de até 50 pedidos. O cursor fica no servidor e é retomado após recarregar a tela; repetir páginas é idempotente. A busca de vendedor pode filtrar pedidos cancelados. {!canManage ? "Somente Dono ou Administrador pode gerenciar esta integração." : "Nenhum lançamento financeiro ou valor liquidado é criado nesta etapa."}
       </p>
     </div>
   );

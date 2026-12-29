@@ -4,7 +4,10 @@
  * - Worker dos agentes (S14): /api/agents/worker
  * - Webhooks externos (S18+): /api/webhooks/*
  */
-const MACHINE_API_PATHS = new Set(["/api/agents/worker"]);
+const MACHINE_API_PATHS = new Set([
+  "/api/agents/worker",
+  "/api/cron/expire-pix-orders",
+]);
 
 export function isMachineRoute(pathname: string): boolean {
   return MACHINE_API_PATHS.has(pathname) || pathname.startsWith("/api/webhooks/");

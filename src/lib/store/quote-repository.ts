@@ -67,13 +67,19 @@ function mergeConfig(raw: unknown): QuoteAdminConfig {
   };
 }
 
+let ephemeralQuoteKey: string | null = null;
+
+function getQuoteShareSecret(): string {
+  const configured = (process.env.STORE_TOKEN_ENCRYPTION_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
+  if (configured) return configured;
+  if (!ephemeralQuoteKey) {
+    ephemeralQuoteKey = crypto.randomBytes(32).toString("hex");
+  }
+  return ephemeralQuoteKey;
+}
+
 export function generateProposalShareToken(protocol: string): string {
-  const secret =
-    process.env.STORE_TOKEN_ENCRYPTION_KEY ||
-    process.env.SUPABASE_SECRET_KEY ||
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    "smkon-quote-share-v2";
-  return crypto.createHmac("sha256", secret).update(protocol).digest("hex").slice(0, 24);
+  return crypto.createHmac("sha256", getQuoteShareSecret()).update(protocol).digest("hex").slice(0, 24);
 }
 
 async function readBlob(orgId?: string): Promise<{ orgId: string | null; socialLinks: Record<string, unknown>; blob: QuoteStoreBlob }> {

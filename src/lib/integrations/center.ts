@@ -580,27 +580,38 @@ export function integrationCenter(env: Env, workspace: WorkspaceIntegrations = E
     notes: ["Depende do conector Metricool acima."],
   });
 
-  // ── E-mail e analytics (sem integração no código) ─────────────────────────
-  items.push({
-    id: "email",
-    category: "email",
-    title: "E-mail transacional",
-    purpose: "Avisos de pedido, carrinho abandonado e alertas do painel.",
-    state: "not_implemented",
-    fields: [],
-    notes: [
-      "Não há provedor de e-mail no código. Confirmação de conta e convites saem pelo Supabase Auth (SMTP configurado no painel do Supabase).",
-    ],
-  });
-  items.push({
-    id: "analytics",
-    category: "analytics",
-    title: "Funil da loja",
-    purpose: "Eventos view_item → add_to_cart → begin_checkout → purchase com UTMs.",
-    state: "not_implemented",
-    fields: [],
-    notes: ["Os eventos chegam com o marco L5 da Loja (src/lib/analytics). Nenhum analytics de terceiro está ligado."],
-  });
+  // ── E-mail transacional (Resend) e analytics próprio (L5) ─────────────────
+  {
+    const fields = [
+      field(env, "RESEND_API_KEY", "secret", true, (v) => v.length >= 16 && !/\s/.test(v)),
+      field(env, "STORE_EMAIL_FROM", "config", true, (v) => /@/.test(v)),
+    ];
+    const state = stateFromFields(fields);
+    items.push({
+      id: "email",
+      category: "email",
+      title: "E-mail transacional (Resend)",
+      purpose: "Confirmação de pedidos, entrega digital, código de rastreio e respostas da central de suporte.",
+      state,
+      fields,
+      notes:
+        state === "connected"
+          ? ["Envio ativo via API HTTP do Resend. Confirmação de conta e convites continuam pelo Supabase Auth."]
+          : ["Sem RESEND_API_KEY e STORE_EMAIL_FROM os e-mails da loja e do suporte não são disparados; o pedido segue visível em /loja/pedido/[codigo]."],
+    });
+  }
+  {
+    const state = serviceField.present ? "connected" : "pending_credential";
+    items.push({
+      id: "analytics",
+      category: "analytics",
+      title: "Funil da loja (próprio)",
+      purpose: "Eventos view_item → add_to_cart → begin_checkout → purchase gravados no Supabase com consentimento LGPD.",
+      state,
+      fields: [serviceField],
+      notes: ["Coleta first-party sem tracker de terceiros (/api/store/analytics), condicionada ao consentimento no banner de cookies."],
+    });
+  }
 
   // ── Observabilidade ───────────────────────────────────────────────────────
   {

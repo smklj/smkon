@@ -38,8 +38,17 @@ export function QuickViewModal({
   const isDemo = isDemoProductId(product.id);
   const stock = describeStock(product);
   const canBuy = stock.purchasable && !isDemo;
-  const pixCents = isShopee ? null : pixPriceCents(product.price_cents, paymentTerms);
-  const installments = isShopee ? null : interestFreeOffer(product.price_cents, paymentTerms);
+  const productHasVariants = hasVariants(product.variant_option_names);
+  const displayPriceCents =
+    productHasVariants && product.variant_summary?.minPriceCents != null
+      ? product.variant_summary.minPriceCents
+      : product.price_cents;
+  const hasPriceRange =
+    productHasVariants &&
+    product.variant_summary != null &&
+    product.variant_summary.minPriceCents < product.variant_summary.maxPriceCents;
+  const pixCents = isShopee ? null : pixPriceCents(displayPriceCents, paymentTerms);
+  const installments = isShopee ? null : interestFreeOffer(displayPriceCents, paymentTerms);
   const affiliateHref = safeHttpUrl(product.affiliate_url);
 
   return (
@@ -80,11 +89,11 @@ export function QuickViewModal({
             <h2 className="store-quickview-title">{product.name}</h2>
 
             <div className="store-quickview-price-block">
-              {product.compare_at_price_cents && product.compare_at_price_cents > product.price_cents && (
+              {!hasPriceRange && product.compare_at_price_cents && product.compare_at_price_cents > displayPriceCents && (
                 <div className="store-compare-price">{formatBRL(product.compare_at_price_cents)}</div>
               )}
               <div className="store-quickview-price">
-                {formatBRL(product.price_cents)}
+                {hasPriceRange ? `A partir de ${formatBRL(displayPriceCents)}` : formatBRL(displayPriceCents)}
               </div>
               {pixCents !== null && (
                 <div className="store-quickview-pix">
@@ -137,7 +146,7 @@ export function QuickViewModal({
                     Link indisponível
                   </span>
                 )
-              ) : hasVariants(product.variant_option_names) && canBuy ? (
+              ) : productHasVariants && canBuy ? (
                 <Link
                   href={`/loja/produtos/${product.slug}`}
                   onClick={onClose}
@@ -147,17 +156,19 @@ export function QuickViewModal({
                 </Link>
               ) : (
                 <>
-                  <div className="store-qty-stepper">
-                    <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Diminuir quantidade">−</button>
-                    <span>{qty}</span>
-                    <button type="button" onClick={() => setQty((q) => Math.min(Math.max(1, stock.maxQuantity), q + 1))} aria-label="Aumentar quantidade">+</button>
-                  </div>
+                  {!isDigital && canBuy && (
+                    <div className="store-qty-stepper">
+                      <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Diminuir quantidade">−</button>
+                      <span>{qty}</span>
+                      <button type="button" onClick={() => setQty((q) => Math.min(Math.max(1, stock.maxQuantity), q + 1))} aria-label="Aumentar quantidade">+</button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     disabled={!canBuy}
                     onClick={() => {
                       if (!canBuy) return;
-                      if (addItem(product, qty, { openDrawer: true })) onClose();
+                      if (addItem(product, isDigital ? 1 : qty, { openDrawer: true })) onClose();
                     }}
                     className="store-btn store-btn-primary store-quickview-cta"
                   >

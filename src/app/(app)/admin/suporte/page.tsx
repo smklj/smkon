@@ -7,7 +7,7 @@ import { can } from "@/lib/admin/permissions";
 import { SupportAdminClient } from "./SupportAdminClient";
 
 export const metadata: Metadata = {
-  title: "Central de Suporte | SMKON Admin",
+  title: "Central de Suporte",
   description: "Operação completa de atendimento ao cliente: tickets, filas, SLA, incidentes, base de conhecimento e satisfação.",
 };
 
@@ -30,7 +30,7 @@ export default async function AdminSuportePage() {
     return (
       <div className="page">
         <PageHeader eyebrow="10 · Central de Suporte" title="Central de Suporte" />
-        <p className="feedback-error" role="alert">
+        <p className="feedback feedback-error" role="alert">
           Seu papel não tem acesso à Central de Suporte. Peça ao dono do workspace para ajustar seu papel em Administração.
         </p>
         <Link className="link" href="/painel">

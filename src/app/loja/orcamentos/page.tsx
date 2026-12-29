@@ -79,7 +79,7 @@ const DEFAULT_INPUT: EngineeringQuoteInput = {
 
 export default function OrcamentosPage() {
   const [step, setStep] = useState<number>(1);
-  const [draftTimestamp] = useState<number>(() => Date.now());
+  const [draftTimestamp, setDraftTimestamp] = useState<number>(0);
   const [input, setInput] = useState<EngineeringQuoteInput>(DEFAULT_INPUT);
 
   // Catálogo carregado da API pública (reflete preços e itens ativos do Admin, sem margens internas)
@@ -98,15 +98,7 @@ export default function OrcamentosPage() {
   const [activeModuleGroup, setActiveModuleGroup] = useState<string>("all");
   const [moduleSearch, setModuleSearch] = useState("");
   const [onlyFavoriteModules, setOnlyFavoriteModules] = useState(false);
-  const [favoriteModules, setFavoriteModules] = useState<string[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = localStorage.getItem(STORAGE_FAV_MODS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [favoriteModules, setFavoriteModules] = useState<string[]>([]);
   const [activeIntegrationGroup, setActiveIntegrationGroup] = useState<string>("all");
   const [integrationSearch, setIntegrationSearch] = useState("");
 
@@ -128,19 +120,30 @@ export default function OrcamentosPage() {
   const [whatsappUrl, setWhatsappUrl] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Configurações salvas, comparação e resumo mobile
-  const [savedConfigs, setSavedConfigs] = useState<SavedConfigEntry[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = localStorage.getItem(STORAGE_SAVED_KEY);
-      return raw ? (JSON.parse(raw) as SavedConfigEntry[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Configurações salvas, comparação e resumo mobile (carregadas em efeito para evitar hydration mismatch)
+  const [savedConfigs, setSavedConfigs] = useState<SavedConfigEntry[]>([]);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
   const [sharedBanner, setSharedBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDraftTimestamp(Date.now());
+      try {
+        const rawFav = localStorage.getItem(STORAGE_FAV_MODS_KEY);
+        if (rawFav) setFavoriteModules(JSON.parse(rawFav) as string[]);
+      } catch {
+        // Ignora storage indisponível
+      }
+      try {
+        const rawSaved = localStorage.getItem(STORAGE_SAVED_KEY);
+        if (rawSaved) setSavedConfigs(JSON.parse(rawSaved) as SavedConfigEntry[]);
+      } catch {
+        // Ignora storage indisponível
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
 
   // Carrega catálogo público + proposta compartilhada (se houver ?proposta=...&token=...)
   useEffect(() => {

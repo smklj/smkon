@@ -36,5 +36,5 @@ export async function acceptInvitation(_prev: AcceptState, formData: FormData): 
       if (!isMissingSchemaObject(switchError as { code?: string })) log("warn", "invite.accept.switch", errorFields(switchError));
     }
   }
-  redirect("/?convite=aceito");
+  redirect("/painel?convite=aceito");
 }

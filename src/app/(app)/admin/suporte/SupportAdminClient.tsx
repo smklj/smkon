@@ -175,7 +175,10 @@ export function SupportAdminClient({
     try {
       const res = await fetch("/api/admin/support/resources");
       const data = await res.json();
-      if (!res.ok) return;
+      if (!res.ok) {
+        setFeedback({ kind: "err", text: data.error || "Não foi possível carregar configurações e recursos de suporte." });
+        return;
+      }
       setResources(data as ResourcesResponse);
       if (data.settings) {
         setOutOfHoursMsg(data.settings.out_of_hours_message || "");
@@ -446,7 +449,7 @@ export function SupportAdminClient({
       header: "Status",
       width: "150px",
       render: (row) => (
-        <span className="pill">{TICKET_STATUS_LABEL[row.status]}</span>
+        <span className="badge">{TICKET_STATUS_LABEL[row.status]}</span>
       ),
     },
     {
@@ -455,7 +458,7 @@ export function SupportAdminClient({
       width: "110px",
       render: (row) => (
         <span
-          className="pill"
+          className="badge"
           style={row.priority === "urgent" ? { borderColor: "#ef4444", color: "#ef4444" } : undefined}
         >
           {TICKET_PRIORITY_LABEL[row.priority]}
@@ -486,7 +489,7 @@ export function SupportAdminClient({
   return (
     <div style={{ display: "grid", gap: "18px" }}>
       {/* Navegação interna da Central de Suporte */}
-      <nav aria-label="Seções da Central de Suporte" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+      <nav role="tablist" aria-label="Seções da Central de Suporte" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
         {(
           [
             ["overview", "Visão geral & Relatórios"],
@@ -500,6 +503,8 @@ export function SupportAdminClient({
           <button
             key={key}
             type="button"
+            role="tab"
+            aria-selected={tab === key}
             className={tab === key ? "button button-primary" : "button button-secondary"}
             onClick={() => setTab(key)}
           >
@@ -509,7 +514,11 @@ export function SupportAdminClient({
       </nav>
 
       {feedback ? (
-        <p className={feedback.kind === "err" ? "feedback-error" : "panel"} role="status" style={{ margin: 0, padding: "12px 14px" }}>
+        <p
+          className={feedback.kind === "err" ? "feedback feedback-error" : "feedback feedback-ok"}
+          role={feedback.kind === "err" ? "alert" : "status"}
+          style={{ margin: 0 }}
+        >
           {feedback.text}
         </p>
       ) : null}
@@ -519,7 +528,7 @@ export function SupportAdminClient({
         <div style={{ display: "grid", gap: "16px" }}>
           {dashboardError ? (
             <div className="panel">
-              <p className="feedback-error" role="alert">{dashboardError}</p>
+              <p className="feedback feedback-error" role="alert">{dashboardError}</p>
               <button type="button" className="button button-secondary" onClick={() => void loadDashboard()}>
                 Tentar novamente
               </button>
@@ -573,7 +582,7 @@ export function SupportAdminClient({
                   ["Cumprimento SLA", metrics.sla_compliance_percent !== null ? `${metrics.sla_compliance_percent}%` : "—"],
                   ["Satisfação (CSAT)", metrics.avg_csat !== null ? `${metrics.avg_csat} / 5 (${metrics.csat_count})` : "—"],
                 ].map(([label, value]) => (
-                  <div key={label} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                  <div key={label} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                     <div className="row-meta" style={{ fontSize: "11px" }}>{label}</div>
                     <div style={{ fontSize: "20px", fontWeight: 700, marginTop: "4px", fontVariantNumeric: "tabular-nums" }}>{value}</div>
                   </div>
@@ -734,14 +743,14 @@ export function SupportAdminClient({
                   </div>
 
                   {detail.otherViewerActive ? (
-                    <p className="feedback-error" role="alert" style={{ margin: 0 }}>
+                    <p className="feedback feedback-error" role="alert" style={{ margin: 0 }}>
                       Atenção: outro atendente visualizou este ticket nos últimos 5 minutos. O controle de concorrência otimista protege contra sobrescrita.
                     </p>
                   ) : null}
 
                   {/* Controles rápidos de gestão */}
                   {canWrite ? (
-                    <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                    <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                       <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
                         Status
                         <select
@@ -796,7 +805,7 @@ export function SupportAdminClient({
 
                   {/* Triagem assistiva + duplicidades + escalonamento */}
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px" }}>
-                    <div style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                    <div style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                       <strong style={{ fontSize: "12px" }}>Triagem assistiva (revisão humana)</strong>
                       <p className="row-meta" style={{ margin: "6px 0 0" }}>
                         Sugestão: categoria <strong>{detail.assistive.triage.suggestedCategorySlug}</strong> · prioridade{" "}
@@ -818,7 +827,7 @@ export function SupportAdminClient({
                     </div>
 
                     {/* Perfil contextual do cliente (sem dados de pagamento) */}
-                    <div style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                    <div style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                       <strong style={{ fontSize: "12px" }}>Perfil & Histórico do Cliente</strong>
                       <p className="row-meta" style={{ margin: "6px 0 0" }}>
                         Tickets anteriores: {detail.customerProfile.ticketHistory.length} · Pedidos recentes: {detail.customerProfile.recentOrders.length}
@@ -834,15 +843,15 @@ export function SupportAdminClient({
                   {/* Conversa pública */}
                   <div>
                     <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Conversa com o cliente</h3>
-                    <div style={{ display: "grid", gap: "8px", maxHeight: "340px", overflowY: "auto", padding: "8px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                    <div style={{ display: "grid", gap: "8px", maxHeight: "340px", overflowY: "auto", padding: "8px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                       {detail.messages.map((m) => (
                         <div
                           key={m.id}
                           style={{
                             padding: "10px 12px",
                             borderRadius: "8px",
-                            background: m.sender_type === "agent" ? "rgba(110, 168, 254, 0.1)" : "rgba(255, 255, 255, 0.04)",
-                            border: "1px solid var(--border)",
+                            background: m.sender_type === "agent" ? "rgba(110, 168, 254, 0.12)" : "var(--surface-2)",
+                            border: "1px solid var(--line)",
                           }}
                         >
                           <div className="row-meta" style={{ marginBottom: "4px" }}>
@@ -860,7 +869,7 @@ export function SupportAdminClient({
                       <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Anexos privados</h3>
                       <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
                         {detail.attachments.map((att) => (
-                          <div key={att.id} style={{ padding: "8px 12px", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "12px" }}>
+                          <div key={att.id} style={{ padding: "8px 12px", border: "1px solid var(--line)", borderRadius: "8px", fontSize: "12px" }}>
                             <span>{att.file_name} ({Math.round(att.size_bytes / 1024)} KB)</span>
                             {att.signed_url ? (
                               <>
@@ -932,7 +941,7 @@ export function SupportAdminClient({
                     ) : (
                       <div style={{ display: "grid", gap: "6px", marginBottom: "10px" }}>
                         {detail.internalNotes.map((n) => (
-                          <div key={n.id} style={{ padding: "8px", border: "1px solid var(--border)", borderRadius: "6px", fontSize: "12px" }}>
+                          <div key={n.id} style={{ padding: "8px", border: "1px solid var(--line)", borderRadius: "6px", fontSize: "12px" }}>
                             <div className="row-meta">
                               <strong>{n.author_name}</strong> [{n.note_type}] · {fmtDate(n.created_at)}
                             </div>
@@ -1023,7 +1032,7 @@ export function SupportAdminClient({
               <p className="muted">Nenhuma resposta pronta cadastrada ainda.</p>
             ) : (
               (resources?.templates ?? []).map((t) => (
-                <div key={t.id} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                <div key={t.id} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <strong>[{t.category}] {t.title}</strong>
                     {canManage ? (
@@ -1076,10 +1085,10 @@ export function SupportAdminClient({
               <p className="muted">Nenhum artigo cadastrado na base de conhecimento.</p>
             ) : (
               (resources?.articles ?? []).map((a) => (
-                <div key={a.id} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                <div key={a.id} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                     <div>
-                      <strong>{a.title}</strong> <span className="pill">{a.status}</span>
+                      <strong>{a.title}</strong> <span className="badge">{a.status === "published" ? "Publicado" : "Arquivado"}</span>
                       <div className="row-meta">Categoria: {a.category}</div>
                     </div>
                     {canManage ? (
@@ -1148,7 +1157,7 @@ export function SupportAdminClient({
               <p className="muted">Nenhum incidente registrado.</p>
             ) : (
               (resources?.incidents ?? []).map((inc) => (
-                <div key={inc.id} style={{ padding: "12px", border: "1px solid var(--border)", borderRadius: "10px" }}>
+                <div key={inc.id} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
                     <div>
                       <strong>{inc.code} — {inc.title}</strong>
@@ -1223,6 +1232,62 @@ export function SupportAdminClient({
                   Salvar configurações
                 </button>
               ) : null}
+            </div>
+          </section>
+
+          <section className="panel">
+            <SectionHeading
+              id="cfg-estrutura"
+              title="Filas, equipe e regras de SLA"
+              aside={<span className="muted">estrutura ativa do workspace</span>}
+            />
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px" }}>
+              <div>
+                <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>Filas ({resources?.queues.length ?? 0})</h3>
+                {(resources?.queues ?? []).length === 0 ? (
+                  <p className="row-meta">Nenhuma fila cadastrada.</p>
+                ) : (
+                  <ul className="rows">
+                    {(resources?.queues ?? []).map((q) => (
+                      <li key={q.id} className="row-meta" style={{ padding: "4px 0" }}>
+                        <strong>{q.name}</strong> {q.is_default ? <span className="badge">Padrão</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>Equipe de atendimento ({resources?.agents.length ?? 0})</h3>
+                {(resources?.agents ?? []).length === 0 ? (
+                  <p className="row-meta">Nenhum atendente configurado ainda.</p>
+                ) : (
+                  <ul className="rows">
+                    {(resources?.agents ?? []).map((ag) => (
+                      <li key={ag.user_id} className="row-meta" style={{ padding: "4px 0" }}>
+                        <strong>{ag.display_name}</strong>{" "}
+                        <span className="badge">{ag.is_available && ag.is_active ? "Disponível" : "Indisponível"}</span>
+                        {ag.is_supervisor ? " · Supervisor" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>Regras de SLA ({resources?.slaRules.length ?? 0})</h3>
+                {(resources?.slaRules ?? []).length === 0 ? (
+                  <p className="row-meta">Usando metas padrão configuradas acima.</p>
+                ) : (
+                  <ul className="rows">
+                    {(resources?.slaRules ?? []).map((rule) => (
+                      <li key={rule.id} className="row-meta" style={{ padding: "4px 0" }}>
+                        <strong>{TICKET_PRIORITY_LABEL[rule.priority]}</strong> · 1ª resp. {fmtMinutes(rule.first_response_minutes)} · resolução {fmtMinutes(rule.resolution_minutes)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           </section>
 

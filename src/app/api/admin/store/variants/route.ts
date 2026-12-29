@@ -254,6 +254,25 @@ export async function PATCH(request: Request) {
       return jsonError(400, "empty_patch", "Nenhum campo enviado para atualizar.");
     }
 
+    if ("price_cents" in patch || "compare_at_price_cents" in patch) {
+      const { data: currentVar } = await ctx.supabase
+        .from("product_variants")
+        .select("price_cents, compare_at_price_cents")
+        .eq("id", id)
+        .eq("organization_id", ctx.workspace.organizationId)
+        .maybeSingle();
+      const effectivePrice = "price_cents" in patch ? patch.price_cents : currentVar?.price_cents ?? null;
+      const effectiveCompare =
+        "compare_at_price_cents" in patch ? patch.compare_at_price_cents : currentVar?.compare_at_price_cents ?? null;
+      if (
+        typeof effectivePrice === "number" &&
+        typeof effectiveCompare === "number" &&
+        effectiveCompare <= effectivePrice
+      ) {
+        return jsonError(400, "invalid_compare_price", 'Preço "de" precisa ser maior que o preço de venda.');
+      }
+    }
+
     const { data, error } = await ctx.supabase
       .from("product_variants")
       .update(patch)

@@ -63,7 +63,7 @@
 @media (max-width: 960px) {
   .app-mobilebar {
     position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between;
-    height: 60px; padding: 0 16px; background: rgba(11, 11, 11, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+    height: 60px; padding: 0 16px; background: var(--surface); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
   }
   .app-mobilebar .app-logo svg { height: 22px; }
   .app-logo-desktop { display: none; }

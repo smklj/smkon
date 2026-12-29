@@ -61,6 +61,16 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
     setMenuOpen(false);
   }
 
+  // Fecha drawer mobile ao pressionar Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
   return (
     <div className="app">
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -150,6 +160,10 @@ export function AppShell({ children, userEmail, workspaces, activeWorkspaceId, s
           </button>
           <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} />
           {userEmail ? <p className="app-user" title={userEmail}>{userEmail}</p> : null}
+          <Link href="/conta/senha" className={isActive(pathname, "/conta/senha") ? "app-nav-item active" : "app-nav-item"}>
+            <span className="app-nav-icon"><Icon name="security" /></span>
+            <span className="app-nav-label">Alterar senha</span>
+          </Link>
           <form action={signOutAction}>
             <button type="submit" className="app-nav-item app-signout">
               <span className="app-nav-icon"><Icon name="logout" /></span>

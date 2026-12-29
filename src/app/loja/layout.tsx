@@ -51,26 +51,28 @@ export default async function LojaLayout({
     <PaymentTermsProvider terms={settings.payment_terms}>
       <CartProvider freeShippingMinCents={settings.free_shipping_min_cents}>
         <WishlistProvider>
-          <Suspense fallback={<div style={{ minHeight: "100dvh", background: "#FFFFFF" }} />}>
-            <StoreShell
-              settings={settings}
-              header={<StoreHeader settings={settings} />}
-              overlays={
-                <>
-                  <CartDrawer />
-                  <CartToast />
-                  <WishlistToast />
-                  <WishlistDrawer />
-                  <StoreSupportBot storeName={settings.store_name} />
-                  <AttributionCapture />
-                  <CookieConsent serverSnapshot={consent} />
-                </>
-              }
-              footer={<StoreFooter settings={settings} />}
-            >
-              {children}
-            </StoreShell>
-          </Suspense>
+          <StoreShell
+            settings={settings}
+            header={
+              <Suspense fallback={<header className="store-header" aria-hidden="true" />}>
+                <StoreHeader settings={settings} />
+              </Suspense>
+            }
+            overlays={
+              <Suspense fallback={null}>
+                <CartDrawer />
+                <CartToast />
+                <WishlistToast />
+                <WishlistDrawer />
+                <StoreSupportBot storeName={settings.store_name} />
+                <AttributionCapture />
+                <CookieConsent serverSnapshot={consent} />
+              </Suspense>
+            }
+            footer={<StoreFooter settings={settings} />}
+          >
+            {children}
+          </StoreShell>
         </WishlistProvider>
       </CartProvider>
     </PaymentTermsProvider>

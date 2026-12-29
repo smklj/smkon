@@ -207,9 +207,11 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           {canOperate ? (
             <section className="panel" aria-labelledby="nova-titulo">
               <SectionHeading id="nova-titulo" title="Nova execução" />
-              <p className="feedback feedback-info agents-note" role="status">
-                O executor do servidor (S14) ainda não está ativo: execuções novas ficam na fila até ele ser ligado.
-              </p>
+              {process.env.AGENT_EXECUTOR_ENABLED !== "true" ? (
+                <p className="feedback feedback-info agents-note" role="status">
+                  O executor do servidor está desligado neste ambiente (`AGENT_EXECUTOR_ENABLED`): execuções novas ficam na fila até ele ser ligado.
+                </p>
+              ) : null}
               <StartRunForm limit={settings.max_steps_per_run} disabled={settings.kill_switch} />
             </section>
           ) : null}

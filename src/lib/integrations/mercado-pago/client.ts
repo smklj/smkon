@@ -18,6 +18,8 @@ export type CreatePixPaymentParams = {
   payer: MercadoPagoPayer;
   accessToken?: string;
   webhookUrl?: string;
+  /** Validade do QR Code PIX em minutos (padrão 45 min, alinhado ao cron de expiração). */
+  expiresInMinutes?: number;
 };
 
 export async function createPixPayment({
@@ -26,9 +28,12 @@ export async function createPixPayment({
   payer,
   accessToken,
   webhookUrl,
+  expiresInMinutes = 45,
 }: CreatePixPaymentParams): Promise<MercadoPagoPixResponse> {
   const token = getMercadoPagoAccessToken(accessToken);
   const amountReais = Number((amountCents / 100).toFixed(2));
+  const clampedMinutes = Math.max(15, Math.min(1440, Math.round(expiresInMinutes)));
+  const expirationIso = new Date(Date.now() + clampedMinutes * 60 * 1000).toISOString();
 
   // Simulação segura caso ainda não haja credenciais configuradas em desenvolvimento
   if (!token) {
@@ -40,7 +45,7 @@ export async function createPixPayment({
       qr_code: dummyQr,
       qr_code_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
       ticket_url: `${(process.env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "")}/loja/pedido/${orderCode}`,
-      date_of_expiration: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      date_of_expiration: expirationIso,
     };
   }
 
@@ -49,6 +54,7 @@ export async function createPixPayment({
     description: `Pedido SMKON #${orderCode}`,
     payment_method_id: "pix",
     external_reference: orderCode,
+    date_of_expiration: expirationIso,
     payer: {
       email: payer.email,
       first_name: payer.first_name || payer.email.split("@")[0],
@@ -335,4 +341,31 @@ export async function getMercadoPagoPayment(
   }
 
   return res.json();
+}
+
+/** Cancela uma cobrança pendente (ex.: PIX expirado) diretamente no Mercado Pago para evitar pagamento tardio. */
+export async function cancelMercadoPagoPayment(
+  paymentId: string | number,
+  accessToken?: string,
+): Promise<{ ok: boolean; status?: number }> {
+  const token = getMercadoPagoAccessToken(accessToken);
+  if (!token) return { ok: false };
+
+  const cleanId = String(paymentId || "").trim();
+  if (!/^[0-9A-Za-z_-]{1,64}$/.test(cleanId)) return { ok: false };
+
+  try {
+    const res = await fetch(`${MP_BASE_URL}/v1/payments/${encodeURIComponent(cleanId)}`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "cancelled" }),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (err) {
+    log("warn", "mp.cancelPayment.error", { paymentId: cleanId, error: String(err) });
+    return { ok: false };
+  }
 }

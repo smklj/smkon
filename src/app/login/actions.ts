@@ -54,3 +54,37 @@ export async function signIn(formData: FormData) {
 
   redirect(next);
 }
+
+/** Envia e-mail de redefinição de senha (resposta sempre neutra para não vazar se o e-mail existe). */
+export async function requestPasswordReset(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    redirect("/login?error=invalid-email");
+  }
+
+  const hdrs = await headers();
+  const ip = clientIp(hdrs);
+  const service = createServiceClient();
+  const [byIp, byEmail] = await Promise.all([
+    consumeLoginRateLimit(service, "login_ip", rateLimitSubject(ip)),
+    consumeLoginRateLimit(service, "login_email", rateLimitSubject(email)),
+  ]);
+  if (!byIp.allowed || !byEmail.allowed) {
+    redirect("/login?error=rate-limited");
+  }
+
+  const origin = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://smkon.smkonlj.workers.dev"
+  ).replace(/\/+$/, "");
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${origin}/auth/callback?type=recovery`,
+  });
+  if (error) {
+    log("warn", "auth.resetPassword.error", { message: error.message });
+  }
+  redirect("/login?reset=sent");
+}

@@ -1,7 +1,7 @@
 # GO_LIVE_HANDOFF.md — Checklist Completo para Retomada e Go-Live da Loja SMKON
 
-> **Última atualização:** 28/12/2026 · **Branch:** `main` · **URL atual:** `https://smkon.smkonlj.workers.dev`
-> **Qualidade validada antes deste push:** `npm run typecheck` (0 erros) · `npm run test:unit` (1.015/1.015 passando) · `npx eslint` nos arquivos alterados (0 erros) · `npm run build:vinext` + `npm run check:worker` (1,12 MB gzip / limite 3,00 MB).
+> **Última atualização:** 29/12/2026 · **Branch:** `main` · **URL atual:** `https://smkon.smkonlj.workers.dev`
+> **Qualidade validada antes deste push:** `npm run typecheck` (0 erros) · `npm run test:unit` (1.018/1.018 passando; todas as 10 catracas do painel em `0`) · `npx eslint` nos arquivos alterados (0 erros) · `npm run build:vinext` + `npm run check:worker` (494 arquivos, 1,12 MB gzip / limite 3,00 MB).
 > **Regra para a próxima IA:** Leia este arquivo inteiro + `docs/CONTINUITY_STATE.md` + `AGENTS.md` antes de qualquer ação. **Nunca** reescreva o que já está marcado como concluído abaixo sem evidência real de bug.
 
 ---
@@ -33,7 +33,14 @@
 - **Expiração automática de pedidos PIX:** `GET/POST /api/cron/expire-pix-orders` (protegido por `Authorization: Bearer <CRON_SECRET>`) consulta status real no Mercado Pago antes de cancelar e chama `store_confirm_payment(..., 'cancelled')` para devolver o estoque atomicamente após 45 min (`PIX_ORDER_EXPIRY_MINUTES`). Agendado em `cloudflare.config.ts` (`*/30 * * * *`) e roteado por `cloudflare/worker.ts`.
 - **Rate limit persistente no Postgres:** `src/lib/security/store-rate-limit.ts` aplicado em `/api/store/checkout`, `/api/store/orders/[code]/verify` e `/api/store/support/tickets` (tenta RPC atômica `rate_limit_consume_store`, faz fallback para a tabela `rate_limit_buckets` existente e, se offline, para memória).
 - **Headers:** `Permissions-Policy` ajustado para `payment=(self)` em `src/lib/http/security-headers.ts`.
-- **Migrations no Git:** espelhadas `20261219193857_restore_audit_server_actor_and_support_grants.sql` e `20261219194114_harmonize_store_confirm_payment_and_order_audit.sql`, e criada aditiva `20261228120000_store_public_rate_limit_rpc.sql`.
+- **Migrations no Git:** espelhadas `20261219193857_restore_audit_server_actor_and_support_grants.sql` e `20261219194114_harmonize_store_confirm_payment_and_order_audit.sql`, e criadas `20261228120000_store_public_rate_limit_rpc.sql` e `20261228183000_store_confirm_payment_card_retry_and_paid_at.sql`.
+
+### 1.5 Auditoria Completa V2 — Loja & Painel de Controles (10 P0 + 31 P1 + P2 Concluídos)
+- **Cron & 404 real:** `/api/cron/expire-pix-orders` incluído em `MACHINE_API_PATHS` (`src/lib/supabase/machine-routes.ts`), deixando o cron da Cloudflare passar pelo proxy; removido `<Suspense>` de topo em `src/app/loja/layout.tsx` + `StoreShell.tsx` e removido `produtos/[slug]/loading.tsx` para HTTP 404 real em slugs inexistentes.
+- **Checkout, MP & Cron blindados:** `checkout/route.ts` exige produto `active`, organização única, bloqueia afiliado, limita digital a qty 1, valida alteração de frete (`409 shipping_quote_changed`), valor mínimo (`>= R\$ 1,00`), e faz rollback atômico do estoque quando a API do Mercado Pago falha; `createPixPayment` envia `date_of_expiration` e o cron cancela o PIX pendente no MP antes de cancelar localmente, reconcilia pagos e também expira cartão/Checkout Pro (24h) e boleto (5d); `webhooks/mercadopago/route.ts` extrai `fee_cents` real, mapeia `ticket` → `boleto` e dispara e-mail duplo em carrinho misto; `store_confirm_payment` grava `paid_at` e preserva `pending_payment` em cartão recusado no Checkout Pro para permitir retentativa sem `refund_due`.
+- **Rastreio, Poller, Frete & Segurança da Loja:** `/loja/rastrear` migrou para `POST /verify` (sem `?email=` na URL), `GET /api/store/orders/[code]` uniforme `401` e cota separada para `?mode=status`, `OrderStatusPoller` em `10s`, `variantId` propagado nas 3 cotações de frete, catálogo público filtrando `.eq("status", "active")`, `JsonLd` com nonce CSP em `/loja/sobre`, segredo efêmero em `quote-repository.ts`, rate limit em `GET /api/store/quotes`, hidratação limpa em `/loja/orcamentos` e impressão sem `<style>` bloqueado por CSP.
+- **Painel de Controles (P0 + P1):** escape de HTML nos e-mails de resposta do suporte (`tickets/[id]/route.ts`), redirecionamento pós-convite para `/painel?convite=aceito`, `QuotesAdminPanel` e `ExternalActionsPanel` padronizados (catraca `classe-btn-inexistente = 0`), contraste corrigido no modo claro em `01-tokens-base.css`..`15-studio-workspace.css`, RBAC `store.revenue.read` em `/financeiro` e `/api/integrations/mercado-livre/reconciliation`, `integrations.manage` no diagnóstico de `/painel`, destaque exclusivo da sidebar + tecla `Escape` + link `/conta/senha`, recuperação de senha em `/login`, botão "Desconectar" no card Mercado Livre, Central de Integrações (`center.ts`) atualizada com Resend e Analytics próprios, e `SupportAdminClient` com abas acessíveis, feedback real e resumo de filas/equipe/SLA.
+- **Polimento P2 da Loja:** `src/app/loja/suporte/layout.tsx` com título/canonical/OG, `storeOpenGraph` preservando `og-store.jpg` padrão, `/loja/preview-pdv` sem sufixo duplicado, `score` interno omitido em `/api/store/products`, página de download digital em tema claro Quiet Luxury, `QuickViewModal` com preço de variação e sem stepper em digitais, `WishlistDrawer` bloqueando esgotados/demo, e CSS limpo (`.store-legal-crumb`, `.consent-btn`, sem classes mortas/duplicadas).
 
 ---
 
@@ -75,6 +82,7 @@ npx cf secret put SMKON_ENV                     # valor: production
 ### Passo 3 — Supabase Produção (`hpplboyysmfcjsnjrdmw`) — QUASE TUDO JÁ APLICADO
 - `[x]` **`20261212160000_store_digital_products_bucket.sql`** — **APLICADA em produção** (bucket privado `digital-products` ativo).
 - `[x]` **`20261228120000_store_public_rate_limit_rpc.sql`** — **APLICADA em produção** (RPC atômica `rate_limit_consume_store` ativa).
+- `[x]` **`20261228183000_store_confirm_payment_card_retry_and_paid_at.sql`** — **APLICADA em produção** (`paid_at` automático e retentativa de cartão no Checkout Pro sem `refund_due`).
 - `[x]` **Base de Conhecimento (`/loja/suporte`)** — **6 artigos públicos publicados em produção** (`pagamentos`, `entregas`, `produtos-digitais`, `trocas`, `pedidos`, `atendimento`).
 - `[ ]` **Supabase Dashboard → Authentication → Settings:** ativar **Leaked Password Protection** (1 clique).
 - `[ ]` *(Opcional — somente para o Content Studio)* `supabase/migrations/20261206120000_studio_projects.sql`.

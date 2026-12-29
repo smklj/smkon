@@ -36,12 +36,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
       .eq("protocol", protocol)
       .maybeSingle();
 
-    if (!ticketRow) return NextResponse.json({ error: "Protocolo não encontrado." }, { status: 404 });
-    const ticket = ticketRow as SupportTicket;
-
     const cookieToken = request.cookies.get(supportTicketCookieName(protocol))?.value;
-    if (!verifySupportAccessToken(cookieToken, protocol, ticket.customer_email)) {
-      return NextResponse.json({ error: "Valide seu protocolo e e-mail antes de enviar anexos." }, { status: 403 });
+    const ticket = ticketRow as SupportTicket | null;
+    if (!ticket || !verifySupportAccessToken(cookieToken, protocol, ticket.customer_email)) {
+      return NextResponse.json({ error: "Protocolo não encontrado ou sessão expirada." }, { status: 404 });
+    }
+
+    if (ticket.status === "closed") {
+      return NextResponse.json(
+        { error: "Este atendimento já foi encerrado e não aceita novos anexos." },
+        { status: 409 },
+      );
     }
 
     const formData = await request.formData().catch(() => null);

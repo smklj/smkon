@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
       .select("*")
       .in("id", productIds)
       .eq("is_published_in_store", true)
-      .neq("status", "archived");
+      .eq("status", "active");
 
     if (prodError || !dbProducts || dbProducts.length === 0) {
       return NextResponse.json(
@@ -170,6 +170,13 @@ export async function POST(request: NextRequest) {
     const mpItems: Array<{ id: string; title: string; quantity: number; unit_price: number; description: string }> = [];
 
     const organizationId = dbProducts[0]?.organization_id;
+    const hasMixedOrganizations = (dbProducts as unknown as DbProduct[]).some((p) => p.organization_id !== organizationId);
+    if (!organizationId || hasMixedOrganizations) {
+      return NextResponse.json(
+        { error: "Os itens do carrinho pertencem a catálogos distintos. Revise sua sacola.", code: "mixed_organizations" },
+        { status: 400 },
+      );
+    }
     const settings = await getStoreSettings(organizationId);
     if (!settings.is_store_active) {
       return NextResponse.json(
@@ -191,10 +198,23 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      if (prod.fulfillment_mode === "external_affiliate") {
+        return NextResponse.json(
+          { error: `"${prod.name}" é um achado de afiliado e deve ser adquirido diretamente na loja parceira.`, code: "external_product_cannot_checkout" },
+          { status: 400 },
+        );
+      }
+
       const rawQty = Math.round(Number(item.quantity) || 1);
       if (!Number.isFinite(rawQty) || rawQty <= 0 || rawQty > 100) {
         return NextResponse.json(
           { error: "Quantidade inválida para item do carrinho.", code: "invalid_quantity" },
+          { status: 400 },
+        );
+      }
+      if (prod.fulfillment_mode === "internal_digital" && rawQty > 1) {
+        return NextResponse.json(
+          { error: `Produtos digitais como "${prod.name}" permitem apenas 1 unidade por pedido.`, code: "digital_quantity_limit" },
           { status: 400 },
         );
       }
@@ -346,7 +366,31 @@ export async function POST(request: NextRequest) {
       }
 
       const requestedId = String(shippingOption?.serviceId || "").trim();
-      const matchedQuote = serverQuotes.find((q) => q.serviceId === requestedId) || serverQuotes[0];
+      const matchedQuote = requestedId
+        ? serverQuotes.find((q) => q.serviceId === requestedId)
+        : serverQuotes[0];
+      if (!matchedQuote) {
+        return NextResponse.json(
+          {
+            error: "A opção de frete escolhida não está mais disponível para este carrinho. Recalcule o frete e escolha uma nova opção.",
+            code: "shipping_quote_changed",
+          },
+          { status: 409 },
+        );
+      }
+      if (
+        typeof shippingOption?.priceCents === "number" &&
+        Number.isFinite(shippingOption.priceCents) &&
+        Math.abs(Math.round(shippingOption.priceCents) - Math.round(Number(matchedQuote.priceCents))) > 1
+      ) {
+        return NextResponse.json(
+          {
+            error: "O valor do frete foi atualizado pela transportadora. Recalcule o frete antes de concluir o pedido.",
+            code: "shipping_quote_changed",
+          },
+          { status: 409 },
+        );
+      }
       shippingAmountCents = Math.max(0, Number(matchedQuote.priceCents));
       resolvedShippingOption = {
         serviceId: matchedQuote.serviceId,
@@ -368,7 +412,16 @@ export async function POST(request: NextRequest) {
     const discountAmountCents = couponResult.discountCents;
     const appliedCouponCode = couponResult.code;
 
-    const totalAmountCents = Math.max(1, itemsSubtotalCents - discountAmountCents + shippingAmountCents);
+    const totalAmountCents = Math.max(0, itemsSubtotalCents - discountAmountCents + shippingAmountCents);
+    if (totalAmountCents < 100) {
+      return NextResponse.json(
+        {
+          error: "O valor final após descontos precisa ser de pelo menos R$ 1,00 para processar o pagamento.",
+          code: "order_total_below_minimum",
+        },
+        { status: 400 },
+      );
+    }
 
     // 4. Criação do Pedido no banco (via RPC atômica `store_create_order` ou fallback seguro)
     const generatedCode = generateValidOrderCode();
@@ -426,6 +479,8 @@ export async function POST(request: NextRequest) {
         coupon_limit_reached: { status: 400, error: "Este cupom atingiu o limite máximo de utilizações." },
         coupon_min_order_not_met: { status: 400, error: "O valor mínimo para uso do cupom não foi atingido." },
         shipping_address_required: { status: 400, error: "Endereço de entrega completo é obrigatório." },
+        external_product_cannot_checkout: { status: 400, error: "Itens de afiliado não podem ser finalizados no checkout interno." },
+        product_price_unavailable: { status: 400, error: "Um ou mais produtos estão sem preço válido configurado." },
         variant_required: { status: 400, error: "Escolha as opções do produto antes de finalizar." },
         variant_unavailable: { status: 400, error: "Uma opção escolhida não está mais à venda. Escolha outra na página do produto." },
       };
@@ -505,6 +560,26 @@ export async function POST(request: NextRequest) {
         log("warn", "store.checkout.email_failed", { orderCode, error: String(err) });
       });
 
+    // Rollback atômico: se o provedor de pagamento falhar após reservar estoque/cupom, cancela o pedido imediatamente.
+    const rollbackOrderOnGatewayFailure = async (reason: string) => {
+      if (!orderId) return;
+      const { error: cancelErr } = await supabase.rpc("store_confirm_payment", {
+        p_order_id: orderId,
+        p_provider: paymentProvider,
+        p_external_payment_id: `gateway-init-failed:${orderCode}`,
+        p_payment_status: "cancelled",
+        p_payment_method: resolvedPaymentMethod,
+        p_amount_cents: persistedTotalCents,
+        p_fee_cents: 0,
+      });
+      if (cancelErr) {
+        log("error", "store.checkout.rollback_failed", { orderCode, reason, error: cancelErr.message });
+      } else {
+        revalidateStorefront({ slugs: Array.from(prodMap.values()).map((p) => p.slug) });
+        log("warn", "store.checkout.rolled_back", { orderCode, reason });
+      }
+    };
+
     // 5. Integração com Provedor de Pagamentos + persistência no pedido
     if (resolvedPaymentMethod === "credit_card" || resolvedPaymentMethod === "boleto" || resolvedPaymentMethod === "checkout_pro") {
       const excludedPaymentTypes =
@@ -514,15 +589,27 @@ export async function POST(request: NextRequest) {
             ? ["credit_card", "debit_card"]
             : undefined;
 
-      const preference = await createPreference({
-        orderCode,
-        items: mpItems,
-        payer,
-        shippingAmountCents,
-        discountAmountCents,
-        returnBaseUrl,
-        excludedPaymentTypes,
-      });
+      let preference;
+      try {
+        preference = await createPreference({
+          orderCode,
+          items: mpItems,
+          payer,
+          shippingAmountCents,
+          discountAmountCents,
+          returnBaseUrl,
+          excludedPaymentTypes,
+        });
+      } catch (gatewayErr) {
+        await rollbackOrderOnGatewayFailure(String(gatewayErr));
+        return NextResponse.json(
+          {
+            error: "O meio de pagamento não respondeu ao iniciar a cobrança. Nenhum valor foi cobrado e seu estoque foi liberado. Tente novamente.",
+            code: "payment_gateway_unavailable",
+          },
+          { status: 502 },
+        );
+      }
 
       const checkoutUrl = preference.init_point || preference.sandbox_init_point;
 
@@ -560,11 +647,25 @@ export async function POST(request: NextRequest) {
     }
 
     // PIX padrão
-    const pixData = await createPixPayment({
-      orderCode,
-      amountCents: persistedTotalCents,
-      payer,
-    });
+    const pixExpiryMin = Number(process.env.PIX_ORDER_EXPIRY_MINUTES);
+    let pixData;
+    try {
+      pixData = await createPixPayment({
+        orderCode,
+        amountCents: persistedTotalCents,
+        payer,
+        expiresInMinutes: Number.isFinite(pixExpiryMin) ? pixExpiryMin : 45,
+      });
+    } catch (gatewayErr) {
+      await rollbackOrderOnGatewayFailure(String(gatewayErr));
+      return NextResponse.json(
+        {
+          error: "Não foi possível gerar o QR Code PIX no momento. Nenhum valor foi cobrado e seu pedido não foi confirmado. Tente novamente.",
+          code: "payment_gateway_unavailable",
+        },
+        { status: 502 },
+      );
+    }
 
     if (orderId) {
       await supabase

@@ -37,7 +37,9 @@ export function OrderStatusPoller({
         if (
           (newPaymentStatus && newPaymentStatus !== initialPaymentStatus) ||
           newStatus === "paid" ||
-          newStatus === "payment_confirmed"
+          newStatus === "payment_confirmed" ||
+          newStatus === "cancelled" ||
+          newStatus === "refunded"
         ) {
           router.refresh();
         }
@@ -53,7 +55,7 @@ export function OrderStatusPoller({
   useEffect(() => {
     const timer = setInterval(() => {
       void checkStatus(false);
-    }, 5000);
+    }, 10000);
     return () => clearInterval(timer);
   }, [checkStatus]);
 
@@ -66,7 +68,7 @@ export function OrderStatusPoller({
       <span>
         {networkError
           ? "Sem conexão ao verificar o pagamento. Tentaremos novamente automaticamente."
-          : `Verificação automática de pagamento ativa a cada 5s${lastCheckedAt ? ` · última consulta às ${lastCheckedAt}` : ""}`}
+          : `Verificação automática de pagamento ativa a cada 10s${lastCheckedAt ? ` · última consulta às ${lastCheckedAt}` : ""}`}
       </span>
       <button
         type="button"

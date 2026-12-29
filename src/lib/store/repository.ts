@@ -473,7 +473,7 @@ export async function listStoreProducts(
       .from("products")
       .select("*", { count: "exact" })
       .eq("is_published_in_store", true)
-      .neq("status", "archived");
+      .eq("status", "active");
 
     if (options.organizationId) {
       query = query.eq("organization_id", options.organizationId);
@@ -594,7 +594,7 @@ export async function getStoreProductBySlug(
       .from("products")
       .select("*")
       .eq("is_published_in_store", true)
-      .neq("status", "archived");
+      .eq("status", "active");
 
     if (organizationId) {
       query = query.eq("organization_id", organizationId);
@@ -626,15 +626,17 @@ export async function getStoreProductBySlug(
       .select("*")
       .eq("organization_id", product.organization_id)
       .eq("is_published_in_store", true)
-      .neq("status", "archived")
+      .eq("status", "active")
       .neq("id", product.id)
       .ilike("category", `%${product.category}%`)
       .limit(4);
 
     const relatedRows = (relatedData ?? []) as unknown as Record<string, unknown>[];
+    const relatedProducts = relatedRows.map(mapProductRow);
+    await attachVariantSummaries(supabase, relatedProducts);
     return {
       product,
-      related: relatedRows.map(mapProductRow),
+      related: relatedProducts,
       source: "live",
     };
   } catch (err) {
@@ -760,7 +762,7 @@ export async function getCartCatalog(productIds: string[]): Promise<CartCatalog>
       .select("*")
       .in("id", realIds)
       .eq("is_published_in_store", true)
-      .neq("status", "archived");
+      .eq("status", "active");
     if (error) {
       log("error", "store.getCartCatalog", { error: error.message });
       return { products: [], crossSell: [], source: "unavailable" };

@@ -42,10 +42,20 @@ export default function RastrearPedidoPage() {
 
     try {
       const res = await fetch(
-        `/api/store/orders/${encodeURIComponent(cleanCode)}?email=${encodeURIComponent(cleanEmail)}`,
+        `/api/store/orders/${encodeURIComponent(cleanCode)}/verify`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: cleanEmail }),
+        },
       );
       if (!res.ok) {
-        setError("Pedido não encontrado ou e-mail não confere com a compra.");
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(
+          res.status === 429
+            ? errData.error || "Muitas tentativas. Aguarde alguns minutos e tente novamente."
+            : "Pedido não encontrado ou e-mail não confere com a compra.",
+        );
         setLoading(false);
         return;
       }

@@ -94,8 +94,8 @@
   color: var(--ws-text-2);
   background: var(--ws-bg);
 }
-.ws-btn-primary { background: var(--text); border-color: var(--text); color: #000; font-weight: 600; }
-.ws-btn-primary:hover:not(:disabled) { background: #e2e2e2; }
+.ws-btn-primary { background: var(--ws-text); border-color: var(--ws-text); color: var(--ws-bg); font-weight: 600; }
+.ws-btn-primary:hover:not(:disabled) { opacity: 0.88; }
 .ws-btn-ghost { background: transparent; border-color: transparent; color: var(--ws-text-2); }
 .ws-btn-ghost:hover:not(:disabled) { color: var(--ws-text); background: var(--ws-panel-2); }
 .ws-btn-danger { background: rgba(255, 107, 107, 0.14); border-color: rgba(255, 107, 107, 0.4); color: var(--danger); }

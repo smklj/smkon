@@ -140,12 +140,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Divergência no valor pago." }, { status: 400 });
     }
     const paymentMethodId = payment.payment_method_id ? String(payment.payment_method_id) : null;
+    const paymentTypeId = payment.payment_type_id ? String(payment.payment_type_id) : null;
     const mappedMethod =
       paymentMethodId === "pix"
         ? "pix"
-        : paymentMethodId === "bolbradesco" || paymentMethodId === "pec"
+        : paymentTypeId === "ticket" || paymentMethodId === "bolbradesco" || paymentMethodId === "pec"
           ? "boleto"
           : "credit_card";
+
+    // Extrai taxas reais cobradas pelo Mercado Pago (`fee_details[].amount`) para o ledger financeiro.
+    const feeDetails = Array.isArray(payment.fee_details)
+      ? (payment.fee_details as Array<{ amount?: unknown }>)
+      : [];
+    const feeCents = Math.max(
+      0,
+      Math.round(
+        feeDetails.reduce((sum, entry) => {
+          const val = Number(entry?.amount ?? 0);
+          return sum + (Number.isFinite(val) && val > 0 ? val * 100 : 0);
+        }, 0),
+      ),
+    );
 
     // Prepara tokens de entrega digital caso seja aprovado e haja produtos digitais
     // O token cru fica só em memória até o e-mail (L4); o banco recebe o hash.
@@ -174,7 +189,7 @@ export async function POST(request: NextRequest) {
       p_payment_status: mappedStatus,
       p_payment_method: mappedMethod,
       p_amount_cents: amountCents,
-      p_fee_cents: 0,
+      p_fee_cents: feeCents,
       p_payload_hash: payloadHash,
       p_delivery_tokens: deliveryTokens.map(({ order_item_id, token_hash, token_hint }) => ({ order_item_id, token_hash, token_hint })),
     });
@@ -225,7 +240,14 @@ export async function POST(request: NextRequest) {
     if (mappedStatus === "approved" && order.has_digital_items && !idempotent && !orderClosed) {
       const delivery = await finalizeDigitalDeliveries(supabase, { order, tokens: deliveryTokens });
       log("info", "mp.webhook.digital_delivery", { orderCode: externalReference, emailStatus: delivery.emailStatus });
-    } else if (mappedStatus === "approved" && order.payment_status !== "approved" && !idempotent && !orderClosed) {
+    }
+    if (
+      mappedStatus === "approved" &&
+      order.payment_status !== "approved" &&
+      !idempotent &&
+      !orderClosed &&
+      (!order.has_digital_items || order.has_physical_items)
+    ) {
       const storeSettings = await getStoreSettings(order.organization_id).catch(() => null);
       const emailRes = await sendStoreEmail({
         to: order.customer_email,

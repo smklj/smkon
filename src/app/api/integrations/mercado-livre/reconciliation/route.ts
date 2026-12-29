@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/workspace";
+import { can } from "@/lib/admin/permissions";
 import {
   generateReconciliationReport,
   type StoredSalesOrder,
@@ -23,6 +24,9 @@ export async function GET(request: Request) {
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) {
       return NextResponse.json({ error: "Workspace required." }, { status: 409 });
+    }
+    if (!can(workspace.role, "store.revenue.read")) {
+      return NextResponse.json({ error: "Sem permissão para consultar reconciliação financeira." }, { status: 403 });
     }
 
     const { searchParams } = new URL(request.url);

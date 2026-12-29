@@ -155,6 +155,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
           items: [
             {
               productId: product.id,
+              variantId: variant?.id ?? null,
               quantity: safeQty,
               priceCents,
               weightGrams: product.weight_grams,
@@ -189,7 +190,6 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
         return;
       }
       setQuote({ status: "done", options, notice: data.notice ?? null });
-      setShippingOption(options[0]);
     } catch {
       setQuote({ status: "error", message: "Sem conexão com o cálculo de frete. Verifique a internet e tente de novo." });
     }

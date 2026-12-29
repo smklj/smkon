@@ -182,7 +182,8 @@ export function ExternalActionsPanel() {
                 {typeof payload.caption === "string" && payload.caption.length > 0 ? (
                   <div
                     style={{
-                      background: "rgba(255, 255, 255, 0.04)",
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--line)",
                       padding: "0.75rem",
                       borderRadius: "6px",
                       marginBottom: "0.75rem",
@@ -217,23 +218,23 @@ export function ExternalActionsPanel() {
                     gap: "0.5rem",
                     fontSize: "0.8rem",
                     marginBottom: "1rem",
-                    background: "rgba(0, 0, 0, 0.2)",
+                    background: "var(--bg)",
+                    border: "1px solid var(--line)",
                     padding: "0.4rem 0.6rem",
                     borderRadius: "4px",
                   }}
                 >
                   <span className="muted">SHA-256 (Hash Aprovado):</span>
-                  <code style={{ fontSize: "0.75rem", letterSpacing: "0.03em" }}>{item.payload_hash}</code>
+                  <code style={{ fontSize: "0.75rem", letterSpacing: "0.03em", overflowWrap: "anywhere" }}>{item.payload_hash}</code>
                 </div>
 
                 {/* Botões de Ação */}
-                <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
+                <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", flexWrap: "wrap" }}>
                   <button
                     type="button"
-                    className="btn btn-secondary"
+                    className="button button-secondary button-small"
                     disabled={isBusy}
                     onClick={() => handleCancel(item.id)}
-                    style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
                   >
                     Cancelar
                   </button>
@@ -242,28 +243,25 @@ export function ExternalActionsPanel() {
                     <>
                       <button
                         type="button"
-                        className="btn btn-danger"
+                        className="button button-danger button-small"
                         disabled={isBusy}
                         onClick={() => handleDecide(item.id, "rejected", item.payload_hash)}
-                        style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
                       >
                         Recusar
                       </button>
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="button button-secondary button-small"
                         disabled={isBusy}
                         onClick={() => handleDecide(item.id, "approved", item.payload_hash, false)}
-                        style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
                       >
                         Apenas Aprovar
                       </button>
                       <button
                         type="button"
-                        className="btn btn-primary"
+                        className="button button-primary button-small"
                         disabled={isBusy}
                         onClick={() => handleDecide(item.id, "approved", item.payload_hash, true)}
-                        style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
                       >
                         {isBusy ? "Processando..." : "Aprovar & Publicar"}
                       </button>
@@ -271,10 +269,9 @@ export function ExternalActionsPanel() {
                   ) : (
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="button button-primary button-small"
                       disabled={isBusy}
                       onClick={() => handleExecute(item.id)}
-                      style={{ fontSize: "0.85rem", padding: "0.35rem 0.75rem" }}
                     >
                       {isBusy ? "Publicando..." : "Publicar no Metricool Agora ↗"}
                     </button>

@@ -27,6 +27,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { errorFields, log } from "@/lib/observability/log";
 import { findWorkspace } from "@/lib/tenancy/service";
+import { can } from "@/lib/admin/permissions";
 
 export const metadata: Metadata = { title: "Visão geral" };
 
@@ -35,6 +36,7 @@ type Overview =
   | { state: "error" }
   | {
       state: "ok";
+      role: string;
       data: WorkspaceOverview;
       complete: boolean;
       briefing: AgentBriefing | null;
@@ -71,7 +73,7 @@ async function loadOverview(): Promise<Overview> {
         : Promise.resolve(null),
     ]);
     if (!result.complete) log("warn", "page.overview.partial", { reason: "workspace_overview_missing" });
-    return { state: "ok", data: result.overview, complete: result.complete, briefing, storeSummary };
+    return { state: "ok", role: workspace.role, data: result.overview, complete: result.complete, briefing, storeSummary };
   } catch (error) {
     log("error", "page.overview", errorFields(error));
     return { state: "error" };
@@ -218,11 +220,16 @@ function FirstSteps({ steps }: { steps: OnboardingStep[] }) {
   );
 }
 
-export default async function OverviewPage() {
-  const overview = await loadOverview();
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ convite?: string; senha?: string }>;
+}) {
+  const [overview, params] = await Promise.all([loadOverview(), searchParams]);
   const data = overview.state === "ok" ? overview.data : null;
   const complete = overview.state === "ok" && overview.complete;
-  const hubsDiagnostics = runSecurityAdminDiagnostics(process.env);
+  const canManageIntegrations = overview.state === "ok" && can(overview.role, "integrations.manage");
+  const hubsDiagnostics = canManageIntegrations ? runSecurityAdminDiagnostics(process.env) : null;
   // Só mostra números dos módulos quando vieram do banco; sem a função S12, "—" em vez de zero.
   const show = (value: number | undefined, available = complete) =>
     data && available ? integer.format(value ?? 0) : "—";
@@ -239,6 +246,18 @@ export default async function OverviewPage() {
           </Link>
         }
       />
+
+      {params.convite === "aceito" ? (
+        <p className="feedback feedback-ok" role="status">
+          Convite aceito! Você agora faz parte deste workspace.
+        </p>
+      ) : null}
+
+      {params.senha === "ok" ? (
+        <p className="feedback feedback-ok" role="status">
+          Sua senha foi atualizada com sucesso.
+        </p>
+      ) : null}
 
       {overview.state === "error" ? (
         <p className="feedback feedback-error" role="alert">
@@ -316,35 +335,37 @@ export default async function OverviewPage() {
 
       {overview.state === "ok" && overview.briefing ? <AgentBriefingPanel briefing={overview.briefing} /> : null}
 
-      <section className="panel hub-overview-panel" aria-labelledby="hubs-overview-titulo">
-        <SectionHeading
-          id="hubs-overview-titulo"
-          title={`Hubs de Integração · ${hubsDiagnostics.total} conectores`}
-          aside={<Link className="link" href="/admin/integracoes#hubs-17">Gerenciar 17 hubs</Link>}
-        />
-        <div className="metrics" aria-label="Status dos hubs de integração">
-          <Metric
-            label="Operacionais"
-            value={hubsDiagnostics.operational}
-            hint={`de ${hubsDiagnostics.total} hubs mapeados`}
+      {hubsDiagnostics ? (
+        <section className="panel hub-overview-panel" aria-labelledby="hubs-overview-titulo">
+          <SectionHeading
+            id="hubs-overview-titulo"
+            title={`Hubs de Integração · ${hubsDiagnostics.total} conectores`}
+            aside={<Link className="link" href="/admin/integracoes#hubs-17">Gerenciar hubs</Link>}
           />
-          <Metric
-            label="Aguardando credenciais"
-            value={hubsDiagnostics.ready_for_credentials}
-            hint="prontos para ativação imediata"
-          />
-          <Metric
-            label="Revisão de plataforma"
-            value={hubsDiagnostics.pending_platform_review}
-            hint="aguardando App Review / Audit"
-          />
-          <Metric
-            label="Cofre de tokens"
-            value={hubsDiagnostics.encryptionKeyConfigured ? "AES-256-GCM" : "Pendente"}
-            hint={hubsDiagnostics.encryptionKeyConfigured ? "cifragem ativa no servidor" : "defina INTEGRATION_TOKEN_ENCRYPTION_KEY"}
-          />
-        </div>
-      </section>
+          <div className="metrics" aria-label="Status dos hubs de integração">
+            <Metric
+              label="Operacionais"
+              value={hubsDiagnostics.operational}
+              hint={`de ${hubsDiagnostics.total} hubs mapeados`}
+            />
+            <Metric
+              label="Aguardando credenciais"
+              value={hubsDiagnostics.ready_for_credentials}
+              hint="prontos para ativação imediata"
+            />
+            <Metric
+              label="Revisão de plataforma"
+              value={hubsDiagnostics.pending_platform_review}
+              hint="aguardando App Review / Audit"
+            />
+            <Metric
+              label="Cofre de tokens"
+              value={hubsDiagnostics.encryptionKeyConfigured ? "AES-256-GCM" : "Pendente"}
+              hint={hubsDiagnostics.encryptionKeyConfigured ? "cifragem ativa no servidor" : "defina INTEGRATION_TOKEN_ENCRYPTION_KEY"}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <div className="split">
         <section className="panel" aria-labelledby="fila-titulo">
