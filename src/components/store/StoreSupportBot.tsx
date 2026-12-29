@@ -82,12 +82,9 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
       (isMobileViewport && pathname?.startsWith("/loja/orcamentos")),
   );
 
-  // Fecha o assistente automaticamente caso sacola, favoritos ou página dedicada de suporte abram
-  useEffect(() => {
-    if (isOpen && (isCartOpen || isWishlistOpen || isDedicatedSupportRoute)) {
-      setIsOpen(false);
-    }
-  }, [isOpen, isCartOpen, isWishlistOpen, isDedicatedSupportRoute]);
+  const effectiveOpen = Boolean(
+    isOpen && !isCartOpen && !isWishlistOpen && !isDedicatedSupportRoute,
+  );
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 768px)");
@@ -120,30 +117,30 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
 
   useOverlayDialog({
     id: "support-chat",
-    open: isOpen,
+    open: effectiveOpen,
     panelRef: dialogRef,
     onClose: () => setIsOpen(false),
     lockScroll: isMobileViewport,
     returnFocusRef: triggerRef,
   });
 
-  useVisualViewportOffset(dialogRef, isOpen && isMobileViewport);
+  useVisualViewportOffset(dialogRef, effectiveOpen && isMobileViewport);
 
   useSheetDrag({
     sheetRef: dialogRef,
-    enabled: isOpen && isMobileViewport,
+    enabled: effectiveOpen && isMobileViewport,
     direction: "down",
     onClose: () => setIsOpen(false),
   });
 
   // Rolagem isolada no container interno (evita rolar o body no iOS Safari)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!effectiveOpen) return;
     const node = messagesListRef.current;
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [messages, loading, isOpen]);
+  }, [messages, loading, effectiveOpen]);
 
   const nextId = (prefix: string) => {
     msgCounterRef.current += 1;
@@ -243,16 +240,16 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
     }
   };
 
-  if (hideLauncher && !isOpen) {
+  if (hideLauncher && !effectiveOpen) {
     return null;
   }
 
   return (
     <div
-      className={isOpen ? "store-support-bot-wrap is-open" : "store-support-bot-wrap"}
+      className={effectiveOpen ? "store-support-bot-wrap is-open" : "store-support-bot-wrap"}
       data-store-portal="true"
     >
-      {isOpen && (
+      {effectiveOpen && (
         <>
           <div
             className="store-support-bot-backdrop"
@@ -444,15 +441,15 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           ref={triggerRef}
           type="button"
           onClick={() => setIsOpen((v) => !v)}
-          aria-label={isOpen ? "Fechar Suporte SMKON" : "Abrir Suporte SMKON"}
-          aria-expanded={isOpen}
+          aria-label={effectiveOpen ? "Fechar Suporte SMKON" : "Abrir Suporte SMKON"}
+          aria-expanded={effectiveOpen}
           className="store-support-bot-trigger"
         >
           <span className="store-support-trigger-icon" aria-hidden="true">
-            {isOpen ? <IconClose size={18} /> : <IconMessage size={18} />}
+            {effectiveOpen ? <IconClose size={18} /> : <IconMessage size={18} />}
           </span>
           <span className="store-support-bot-label">
-            {isOpen ? "Fechar" : "Suporte"}
+            {effectiveOpen ? "Fechar" : "Suporte"}
           </span>
         </button>
       )}

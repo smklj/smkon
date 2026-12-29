@@ -47,7 +47,7 @@ export default async function AdminSuportePage() {
         title="Central de Atendimento"
         description="Tickets, filas, SLA em dias úteis, respostas prontas, base de conhecimento, incidentes, satisfação e auditoria."
         actions={
-          <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
+          <div className="support-admin-header-actions">
             <Link className="button button-secondary" href="/loja/suporte" target="_blank">
               Abrir Central Pública ↗
             </Link>

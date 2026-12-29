@@ -93,6 +93,25 @@ function fmtMinutes(min: number | null): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
+function statusBadgeClass(status: TicketStatus): string {
+  if (status === "resolved") return "badge badge-ok";
+  if (status === "waiting_customer") return "badge badge-warn";
+  if (status === "open" || status === "waiting_support") return "badge badge-info";
+  return "badge";
+}
+
+function priorityBadgeClass(priority: TicketPriority): string {
+  if (priority === "urgent") return "badge badge-danger";
+  if (priority === "high") return "badge badge-warn";
+  return "badge";
+}
+
+function senderRoleLabel(senderType: SupportMessage["sender_type"]): string {
+  if (senderType === "agent") return "Equipe";
+  if (senderType === "system") return "Sistema";
+  return "Cliente";
+}
+
 export function SupportAdminClient({
   currentUserId,
   canWrite,
@@ -122,7 +141,7 @@ export function SupportAdminClient({
   const [ticketsStatus, setTicketsStatus] = useState<"loading" | "error" | "ready">("loading");
   const [ticketsError, setTicketsError] = useState<string | null>(null);
 
-  // Ticket detail state
+  // Ticket detail drawer state
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [detail, setDetail] = useState<TicketDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -155,6 +174,23 @@ export function SupportAdminClient({
   const [firstRespDays, setFirstRespDays] = useState(1);
   const [stdEstDays, setStdEstDays] = useState(3);
 
+  const closeDrawer = useCallback(() => {
+    setSelectedTicketId(null);
+    setDetail(null);
+    setReplyText("");
+    setNoteText("");
+  }, []);
+
+  // Fecha o drawer lateral ao pressionar Escape
+  useEffect(() => {
+    if (!selectedTicketId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeDrawer();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selectedTicketId, closeDrawer]);
+
   const loadDashboard = useCallback(async () => {
     setDashboardError(null);
     try {
@@ -175,10 +211,7 @@ export function SupportAdminClient({
     try {
       const res = await fetch("/api/admin/support/resources");
       const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Não foi possível carregar configurações e recursos de suporte." });
-        return;
-      }
+      if (!res.ok) return;
       setResources(data as ResourcesResponse);
       if (data.settings) {
         setOutOfHoursMsg(data.settings.out_of_hours_message || "");
@@ -256,6 +289,15 @@ export function SupportAdminClient({
     }, 0);
     return () => window.clearTimeout(t);
   }, [tab, loadTickets]);
+
+  function openQueueFilter(targetView: TicketView, targetStatus = "") {
+    setView(targetView);
+    setStatusFilter(targetStatus);
+    setPriorityFilter("");
+    setCategoryFilter("");
+    setPage(1);
+    setTab("tickets");
+  }
 
   async function patchSelectedTicket(patch: Record<string, unknown>) {
     if (!detail || !canWrite) return;
@@ -419,12 +461,12 @@ export function SupportAdminClient({
     {
       id: "protocol",
       header: "Protocolo",
-      width: "155px",
+      width: "165px",
       render: (row) => (
         <button
           type="button"
-          className="link"
-          style={{ fontWeight: 600, fontFamily: "monospace", background: "none", border: "none", padding: 0, cursor: "pointer" }}
+          className={selectedTicketId === row.id ? "support-proto-btn is-selected" : "support-proto-btn"}
+          aria-pressed={selectedTicketId === row.id}
           onClick={() => void loadTicketDetail(row.id)}
         >
           {row.protocol}
@@ -436,7 +478,7 @@ export function SupportAdminClient({
       header: "Assunto & Cliente",
       render: (row) => (
         <div>
-          <div style={{ fontWeight: 600 }}>{row.subject}</div>
+          <div className="support-subject-title">{row.subject}</div>
           <div className="row-meta">
             {row.customer_name} · {row.customer_email}
             {row.order_code ? ` · Pedido ${row.order_code}` : ""}
@@ -447,20 +489,19 @@ export function SupportAdminClient({
     {
       id: "status",
       header: "Status",
-      width: "150px",
+      width: "160px",
       render: (row) => (
-        <span className="badge">{TICKET_STATUS_LABEL[row.status]}</span>
+        <span className={statusBadgeClass(row.status)}>
+          {TICKET_STATUS_LABEL[row.status]}
+        </span>
       ),
     },
     {
       id: "priority",
       header: "Prioridade",
-      width: "110px",
+      width: "115px",
       render: (row) => (
-        <span
-          className="badge"
-          style={row.priority === "urgent" ? { borderColor: "#ef4444", color: "#ef4444" } : undefined}
-        >
+        <span className={priorityBadgeClass(row.priority)}>
           {TICKET_PRIORITY_LABEL[row.priority]}
         </span>
       ),
@@ -471,7 +512,15 @@ export function SupportAdminClient({
       width: "115px",
       hideOnMobile: true,
       render: (row) => (
-        <span style={{ color: row.sla.isOverdue ? "#ef4444" : "var(--muted)", fontSize: "12px", fontWeight: row.sla.isOverdue ? 700 : 400 }}>
+        <span
+          className={
+            row.sla.isOverdue
+              ? "support-sla-label is-overdue"
+              : row.sla.firstResponse === "at_risk"
+                ? "support-sla-label is-risk"
+                : "support-sla-label"
+          }
+        >
           {row.sla.isOverdue ? "Em atraso" : row.sla.firstResponse === "at_risk" ? "Risco SLA" : "No prazo"}
         </span>
       ),
@@ -482,77 +531,82 @@ export function SupportAdminClient({
       width: "140px",
       align: "end",
       hideOnMobile: true,
-      render: (row) => <span className="row-meta">{fmtDate(row.updated_at)}</span>,
+      render: (row) => <span className="row-meta dt-nowrap">{fmtDate(row.updated_at)}</span>,
     },
   ];
 
+  const tabs: Array<[AdminTab, string]> = [
+    ["overview", "Visão geral & Relatórios"],
+    ["tickets", "Tickets & Filas"],
+    ["templates", "Respostas prontas"],
+    ["articles", "Base de conhecimento"],
+    ["incidents", "Incidentes"],
+    ["config", "Equipe, SLA & Horários"],
+  ];
+
   return (
-    <div style={{ display: "grid", gap: "18px" }}>
-      {/* Navegação interna da Central de Suporte */}
-      <nav role="tablist" aria-label="Seções da Central de Suporte" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-        {(
-          [
-            ["overview", "Visão geral & Relatórios"],
-            ["tickets", "Tickets & Filas"],
-            ["templates", "Respostas prontas"],
-            ["articles", "Base de conhecimento"],
-            ["incidents", "Incidentes"],
-            ["config", "Equipe, SLA & Horários"],
-          ] as Array<[AdminTab, string]>
-        ).map(([key, label]) => (
+    <div className="support-admin">
+      {/* Navegação interna acessível */}
+      <div className="support-admin-tabs" role="tablist" aria-label="Seções da Central de Suporte">
+        {tabs.map(([key, label]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={tab === key}
-            className={tab === key ? "button button-primary" : "button button-secondary"}
+            className={tab === key ? "support-admin-tab is-active" : "support-admin-tab"}
             onClick={() => setTab(key)}
           >
             {label}
           </button>
         ))}
-      </nav>
+      </div>
 
       {feedback ? (
         <p
           className={feedback.kind === "err" ? "feedback feedback-error" : "feedback feedback-ok"}
           role={feedback.kind === "err" ? "alert" : "status"}
-          style={{ margin: 0 }}
         >
           {feedback.text}
         </p>
       ) : null}
 
-      {/* ABA 1: VISÃO GERAL & DASHBOARD REAL */}
+      {/* ABA 1: VISÃO GERAL & DASHBOARD REAL (3 Faixas Hierárquicas) */}
       {tab === "overview" ? (
-        <div style={{ display: "grid", gap: "16px" }}>
+        <div className="support-admin-stack">
           {dashboardError ? (
-            <div className="panel">
-              <p className="feedback feedback-error" role="alert">{dashboardError}</p>
-              <button type="button" className="button button-secondary" onClick={() => void loadDashboard()}>
-                Tentar novamente
-              </button>
+            <div className="panel support-admin-stack">
+              <p className="feedback feedback-error" role="alert">
+                {dashboardError}
+              </p>
+              <div>
+                <button type="button" className="button button-secondary" onClick={() => void loadDashboard()}>
+                  Tentar novamente
+                </button>
+              </div>
             </div>
           ) : null}
 
           {incidentSuggestion?.suggested ? (
-            <section className="panel" style={{ borderColor: "#f59e0b" }}>
+            <section className="panel support-admin-incident-alert">
               <SectionHeading
                 id="alerta-incidente"
                 title="Sugestão assistiva de incidente"
-                aside={<span className="muted">requer confirmação humana</span>}
+                aside={<span className="badge badge-warn">requer confirmação humana</span>}
               />
-              <p className="row-meta" style={{ margin: "0 0 10px" }}>
+              <p className="row-meta">
                 Foram detectados <strong>{incidentSuggestion.distinctCustomers}</strong> clientes distintos relatando ocorrências na categoria{" "}
                 <strong>{incidentSuggestion.categorySlug}</strong> nas últimas 2 horas.
               </p>
-              <button type="button" className="button button-primary" onClick={() => setTab("incidents")}>
-                Avaliar e abrir incidente
-              </button>
+              <div className="support-admin-form-actions">
+                <button type="button" className="button button-primary" onClick={() => setTab("incidents")}>
+                  Avaliar e abrir incidente
+                </button>
+              </div>
             </section>
           ) : null}
 
-          <section className="panel" aria-labelledby="kpis-suporte">
+          <section className="panel support-admin-stack" aria-labelledby="kpis-suporte">
             <SectionHeading
               id="kpis-suporte"
               title="Indicadores operacionais (dados reais)"
@@ -562,39 +616,101 @@ export function SupportAdminClient({
                 </button>
               }
             />
+
             {metrics ? (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "12px" }}>
-                {[
-                  ["Total de tickets", String(metrics.total)],
-                  ["Abertos", String(metrics.open)],
-                  ["Aguardando suporte", String(metrics.waiting_support)],
-                  ["Em análise", String(metrics.in_analysis)],
-                  ["Em andamento", String(metrics.in_progress)],
-                  ["Aguardando cliente", String(metrics.waiting_customer)],
-                  ["Resolvidos", String(metrics.resolved)],
-                  ["Encerrados", String(metrics.closed)],
-                  ["Em atraso (SLA)", String(metrics.overdue)],
-                  ["Urgentes ativos", String(metrics.urgent)],
-                  ["Sem responsável", String(metrics.unassigned)],
-                  ["Reabertos", String(metrics.reopened)],
-                  ["Média 1ª resposta", fmtMinutes(metrics.avg_first_response_minutes)],
-                  ["Média resolução", fmtMinutes(metrics.avg_resolution_minutes)],
-                  ["Cumprimento SLA", metrics.sla_compliance_percent !== null ? `${metrics.sla_compliance_percent}%` : "—"],
-                  ["Satisfação (CSAT)", metrics.avg_csat !== null ? `${metrics.avg_csat} / 5 (${metrics.csat_count})` : "—"],
-                ].map(([label, value]) => (
-                  <div key={label} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                    <div className="row-meta" style={{ fontSize: "11px" }}>{label}</div>
-                    <div style={{ fontSize: "20px", fontWeight: 700, marginTop: "4px", fontVariantNumeric: "tabular-nums" }}>{value}</div>
+              <>
+                {/* Faixa 1: Atenção Imediata (clicável para abrir a fila filtrada) */}
+                <div className="support-kpi-alert-grid">
+                  <button
+                    type="button"
+                    className={`support-kpi-card${metrics.overdue > 0 ? " is-danger" : ""}`}
+                    onClick={() => openQueueFilter("overdue")}
+                  >
+                    <span className="support-kpi-card-label">Em atraso (SLA)</span>
+                    <strong className="support-kpi-card-value">{metrics.overdue}</strong>
+                    <span className="support-kpi-card-hint">Abrir fila em atraso →</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`support-kpi-card${metrics.urgent > 0 ? " is-warn" : ""}`}
+                    onClick={() => openQueueFilter("urgent")}
+                  >
+                    <span className="support-kpi-card-label">Urgentes ativos</span>
+                    <strong className="support-kpi-card-value">{metrics.urgent}</strong>
+                    <span className="support-kpi-card-hint">Filtrar urgentes →</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`support-kpi-card${metrics.unassigned > 0 ? " is-gold" : ""}`}
+                    onClick={() => openQueueFilter("unassigned")}
+                  >
+                    <span className="support-kpi-card-label">Sem responsável</span>
+                    <strong className="support-kpi-card-value">{metrics.unassigned}</strong>
+                    <span className="support-kpi-card-hint">Assumir tickets →</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="support-kpi-card"
+                    onClick={() => openQueueFilter("all", "waiting_support")}
+                  >
+                    <span className="support-kpi-card-label">Aguardando suporte</span>
+                    <strong className="support-kpi-card-value">{metrics.waiting_support}</strong>
+                    <span className="support-kpi-card-hint">Ver pendentes →</span>
+                  </button>
+                </div>
+
+                {/* Faixa 2: Performance & Qualidade (componente .metrics nativo) */}
+                <div className="metrics">
+                  <div className="metric">
+                    <span>Cumprimento SLA</span>
+                    <strong>{metrics.sla_compliance_percent !== null ? `${metrics.sla_compliance_percent}%` : "—"}</strong>
                   </div>
-                ))}
-              </div>
+                  <div className="metric">
+                    <span>Média 1ª resposta</span>
+                    <strong>{fmtMinutes(metrics.avg_first_response_minutes)}</strong>
+                  </div>
+                  <div className="metric">
+                    <span>Média resolução</span>
+                    <strong>{fmtMinutes(metrics.avg_resolution_minutes)}</strong>
+                  </div>
+                  <div className="metric">
+                    <span>Satisfação (CSAT)</span>
+                    <strong>{metrics.avg_csat !== null ? `${metrics.avg_csat}/5 (${metrics.csat_count})` : "—"}</strong>
+                  </div>
+                </div>
+
+                {/* Faixa 3: Funil completo por status */}
+                <div className="support-kpi-funnel">
+                  {[
+                    ["Total", metrics.total],
+                    ["Abertos", metrics.open],
+                    ["Em análise", metrics.in_analysis],
+                    ["Em andamento", metrics.in_progress],
+                    ["Aguard. cliente", metrics.waiting_customer],
+                    ["Resolvidos", metrics.resolved],
+                    ["Encerrados", metrics.closed],
+                    ["Reabertos", metrics.reopened],
+                  ].map(([label, val]) => (
+                    <div key={String(label)} className="support-kpi-mini">
+                      <span>{label}</span>
+                      <strong>{val}</strong>
+                    </div>
+                  ))}
+                </div>
+              </>
             ) : (
-              <p className="muted">Carregando indicadores reais do banco...</p>
+              <div className="skeleton-list" aria-label="Carregando indicadores">
+                <span />
+                <span />
+              </div>
             )}
           </section>
 
           {metrics ? (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
+            <div className="support-admin-grid-2">
               <section className="panel">
                 <SectionHeading id="vol-cat" title="Volume por categoria" />
                 {metrics.by_category.length === 0 ? (
@@ -602,7 +718,7 @@ export function SupportAdminClient({
                 ) : (
                   <ul className="rows">
                     {metrics.by_category.map((c) => (
-                      <li key={c.category_slug} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+                      <li key={c.category_slug} className="support-admin-volume-row">
                         <span>{c.category_slug}</span>
                         <strong>{c.count}</strong>
                       </li>
@@ -617,7 +733,7 @@ export function SupportAdminClient({
                 ) : (
                   <ul className="rows">
                     {metrics.by_channel.map((c) => (
-                      <li key={c.channel} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+                      <li key={c.channel} className="support-admin-volume-row">
                         <span>{SUPPORT_CHANNEL_LABEL[c.channel as SupportChannel] || c.channel}</span>
                         <strong>{c.count}</strong>
                       </li>
@@ -630,11 +746,11 @@ export function SupportAdminClient({
         </div>
       ) : null}
 
-      {/* ABA 2: TICKETS, FILAS E DETALHE COMPLETO */}
+      {/* ABA 2: TICKETS & FILAS (com Drawer lateral de detalhe) */}
       {tab === "tickets" ? (
-        <div style={{ display: "grid", gap: "16px" }}>
+        <div className="support-admin-stack">
           <section className="panel">
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "14px" }}>
+            <div className="support-admin-views" role="group" aria-label="Filas rápidas">
               {(
                 [
                   ["all", "Todos os tickets"],
@@ -647,6 +763,7 @@ export function SupportAdminClient({
                 <button
                   key={v}
                   type="button"
+                  aria-pressed={view === v}
                   className={view === v ? "button button-primary" : "button button-secondary"}
                   onClick={() => {
                     setView(v);
@@ -658,30 +775,55 @@ export function SupportAdminClient({
               ))}
             </div>
 
-            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "14px" }}>
+            <div className="support-admin-toolbar">
               <input
                 type="search"
+                className="support-admin-input support-admin-search"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
                 placeholder="Buscar protocolo, cliente, e-mail ou pedido..."
-                style={{ minWidth: "240px", flex: 1 }}
+                aria-label="Buscar tickets"
               />
-              <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+              <select
+                className="support-admin-select"
+                aria-label="Filtrar por status"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">Todos os status</option>
                 {TICKET_STATUSES.map((s) => (
                   <option key={s} value={s}>{TICKET_STATUS_LABEL[s]}</option>
                 ))}
               </select>
-              <select value={priorityFilter} onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}>
+              <select
+                className="support-admin-select"
+                aria-label="Filtrar por prioridade"
+                value={priorityFilter}
+                onChange={(e) => {
+                  setPriorityFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">Todas prioridades</option>
                 {TICKET_PRIORITIES.map((p) => (
                   <option key={p} value={p}>{TICKET_PRIORITY_LABEL[p]}</option>
                 ))}
               </select>
-              <select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}>
+              <select
+                className="support-admin-select"
+                aria-label="Filtrar por categoria"
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">Todas categorias</option>
                 {(resources?.categories ?? []).map((c) => (
                   <option key={c.slug} value={c.slug}>{c.name}</option>
@@ -703,9 +845,9 @@ export function SupportAdminClient({
               }}
               footer={
                 ticketsTotal > 20 ? (
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px" }}>
+                  <div className="support-pagination">
                     <span className="row-meta">Total: {ticketsTotal} ticket(s)</span>
-                    <div style={{ display: "flex", gap: "8px" }}>
+                    <div className="support-pagination-actions">
                       <button type="button" className="button button-secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                         Anterior
                       </button>
@@ -718,284 +860,17 @@ export function SupportAdminClient({
               }
             />
           </section>
-
-          {/* DETALHE DO TICKET SELECIONADO */}
-          {selectedTicketId ? (
-            <section className="panel" aria-labelledby="ticket-detalhe-titulo">
-              {detailLoading || !detail ? (
-                <p className="muted">Carregando conversa, perfil do cliente e linha do tempo...</p>
-              ) : (
-                <div style={{ display: "grid", gap: "18px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: "12px", flexWrap: "wrap" }}>
-                    <div>
-                      <p className="row-meta" style={{ margin: 0 }}>
-                        {detail.ticket.protocol} · Canal: {SUPPORT_CHANNEL_LABEL[detail.ticket.channel]} · Versão v{detail.ticket.version}
-                      </p>
-                      <h2 id="ticket-detalhe-titulo" style={{ margin: "4px 0" }}>{detail.ticket.subject}</h2>
-                      <p className="row-meta" style={{ margin: 0 }}>
-                        Cliente: <strong>{detail.customerProfile.name}</strong> ({detail.customerProfile.email})
-                        {detail.ticket.order_code ? ` · Pedido: ${detail.ticket.order_code}` : ""}
-                      </p>
-                    </div>
-                    <button type="button" className="button button-secondary" onClick={() => { setSelectedTicketId(null); setDetail(null); }}>
-                      Fechar detalhe
-                    </button>
-                  </div>
-
-                  {detail.otherViewerActive ? (
-                    <p className="feedback feedback-error" role="alert" style={{ margin: 0 }}>
-                      Atenção: outro atendente visualizou este ticket nos últimos 5 minutos. O controle de concorrência otimista protege contra sobrescrita.
-                    </p>
-                  ) : null}
-
-                  {/* Controles rápidos de gestão */}
-                  {canWrite ? (
-                    <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                      <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
-                        Status
-                        <select
-                          disabled={busyAction}
-                          value={detail.ticket.status}
-                          onChange={(e) => void patchSelectedTicket({ status: e.target.value })}
-                        >
-                          {TICKET_STATUSES.map((s) => (
-                            <option key={s} value={s}>{TICKET_STATUS_LABEL[s]}</option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
-                        Prioridade
-                        <select
-                          disabled={busyAction}
-                          value={detail.ticket.priority}
-                          onChange={(e) => void patchSelectedTicket({ priority: e.target.value })}
-                        >
-                          {TICKET_PRIORITIES.map((p) => (
-                            <option key={p} value={p}>{TICKET_PRIORITY_LABEL[p]}</option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
-                        Escalonamento
-                        <select
-                          disabled={busyAction}
-                          value={String(detail.ticket.escalated_level)}
-                          onChange={(e) => void patchSelectedTicket({ escalated_level: Number(e.target.value) })}
-                        >
-                          <option value="0">Nível 0 — Atendente</option>
-                          <option value="1">Nível 1 — Supervisor</option>
-                          <option value="2">Nível 2 — Administrador</option>
-                        </select>
-                      </label>
-
-                      {detail.ticket.assigned_to !== currentUserId ? (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          disabled={busyAction}
-                          onClick={() => void patchSelectedTicket({ assigned_to: currentUserId })}
-                        >
-                          Assumir ticket
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {/* Triagem assistiva + duplicidades + escalonamento */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "12px" }}>
-                    <div style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                      <strong style={{ fontSize: "12px" }}>Triagem assistiva (revisão humana)</strong>
-                      <p className="row-meta" style={{ margin: "6px 0 0" }}>
-                        Sugestão: categoria <strong>{detail.assistive.triage.suggestedCategorySlug}</strong> · prioridade{" "}
-                        <strong>{TICKET_PRIORITY_LABEL[detail.assistive.triage.suggestedPriority]}</strong> ({detail.assistive.triage.confidence})
-                      </p>
-                      <p className="row-meta" style={{ margin: "4px 0 0" }}>
-                        {detail.assistive.triage.reasons.join("; ")}
-                      </p>
-                      {detail.assistive.duplicates.length > 0 ? (
-                        <p className="row-meta" style={{ color: "#f59e0b", margin: "6px 0 0" }}>
-                          Possível duplicidade: {detail.assistive.duplicates.map((d) => `${d.protocol} (${d.reason})`).join(", ")}
-                        </p>
-                      ) : null}
-                      {detail.assistive.escalation.shouldEscalate ? (
-                        <p className="row-meta" style={{ color: "#ef4444", margin: "6px 0 0" }}>
-                          Recomendação de escalonamento: nível {detail.assistive.escalation.targetLevel} ({detail.assistive.escalation.reason})
-                        </p>
-                      ) : null}
-                    </div>
-
-                    {/* Perfil contextual do cliente (sem dados de pagamento) */}
-                    <div style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                      <strong style={{ fontSize: "12px" }}>Perfil & Histórico do Cliente</strong>
-                      <p className="row-meta" style={{ margin: "6px 0 0" }}>
-                        Tickets anteriores: {detail.customerProfile.ticketHistory.length} · Pedidos recentes: {detail.customerProfile.recentOrders.length}
-                      </p>
-                      {detail.customerProfile.recentOrders.slice(0, 3).map((o) => (
-                        <div key={o.order_code} className="row-meta" style={{ marginTop: "4px" }}>
-                          Pedido {o.order_code} — {o.status} ({o.payment_status})
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Conversa pública */}
-                  <div>
-                    <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Conversa com o cliente</h3>
-                    <div style={{ display: "grid", gap: "8px", maxHeight: "340px", overflowY: "auto", padding: "8px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                      {detail.messages.map((m) => (
-                        <div
-                          key={m.id}
-                          style={{
-                            padding: "10px 12px",
-                            borderRadius: "8px",
-                            background: m.sender_type === "agent" ? "rgba(110, 168, 254, 0.12)" : "var(--surface-2)",
-                            border: "1px solid var(--line)",
-                          }}
-                        >
-                          <div className="row-meta" style={{ marginBottom: "4px" }}>
-                            <strong>{m.sender_name}</strong> ({m.sender_type === "agent" ? "Equipe" : "Cliente"}) · {fmtDate(m.created_at)}
-                          </div>
-                          <div style={{ whiteSpace: "pre-wrap", fontSize: "13px" }}>{m.body}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Anexos privados com URL assinada */}
-                  {detail.attachments.length > 0 ? (
-                    <div>
-                      <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Anexos privados</h3>
-                      <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                        {detail.attachments.map((att) => (
-                          <div key={att.id} style={{ padding: "8px 12px", border: "1px solid var(--line)", borderRadius: "8px", fontSize: "12px" }}>
-                            <span>{att.file_name} ({Math.round(att.size_bytes / 1024)} KB)</span>
-                            {att.signed_url ? (
-                              <>
-                                {" · "}
-                                <a className="link" href={att.signed_url} target="_blank" rel="noopener noreferrer">
-                                  Abrir (link temporário 5 min)
-                                </a>
-                              </>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {/* Formulário de resposta oficial + Respostas prontas */}
-                  {canWrite ? (
-                    <form onSubmit={sendAgentReply} style={{ display: "grid", gap: "10px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                        <strong style={{ fontSize: "13px" }}>Responder cliente</strong>
-                        {(resources?.templates ?? []).length > 0 ? (
-                          <select
-                            defaultValue=""
-                            onChange={(e) => {
-                              const tpl = resources?.templates.find((t) => t.id === e.target.value);
-                              if (!tpl) return;
-                              const rendered = renderSupportTemplate(tpl.body, {
-                                cliente: detail.ticket.customer_name,
-                                protocolo: detail.ticket.protocol,
-                                pedido: detail.ticket.order_code,
-                                prazo_estimado: `${resources?.settings.first_response_target_business_days ?? 1} dia útil`,
-                              });
-                              setReplyText((prev) => (prev ? `${prev}\n\n${rendered}` : rendered));
-                              e.target.value = "";
-                            }}
-                          >
-                            <option value="">Inserir resposta pronta...</option>
-                            {(resources?.templates ?? []).map((t) => (
-                              <option key={t.id} value={t.id}>[{t.category}] {t.title}</option>
-                            ))}
-                          </select>
-                        ) : null}
-                      </div>
-                      <textarea
-                        rows={4}
-                        value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
-                        placeholder="Escreva a resposta oficial para o cliente..."
-                        required
-                      />
-                      <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                        <select value={replyNextStatus} onChange={(e) => setReplyNextStatus(e.target.value as TicketStatus)}>
-                          <option value="waiting_customer">Após envio: Aguardando cliente</option>
-                          <option value="in_progress">Após envio: Em andamento</option>
-                          <option value="resolved">Após envio: Marcar como Resolvido</option>
-                        </select>
-                        <button type="submit" className="button button-primary" disabled={busyAction || !replyText.trim()}>
-                          Enviar resposta ao cliente
-                        </button>
-                      </div>
-                    </form>
-                  ) : null}
-
-                  {/* Notas internas (isoladas — jamais exibidas ao cliente) */}
-                  <div style={{ padding: "12px", border: "1px dashed #f59e0b", borderRadius: "10px" }}>
-                    <h3 style={{ margin: "0 0 8px", fontSize: "14px" }}>Notas internas & Controle de qualidade (invisível ao cliente)</h3>
-                    {detail.internalNotes.length === 0 ? (
-                      <p className="row-meta">Nenhuma nota interna registrada.</p>
-                    ) : (
-                      <div style={{ display: "grid", gap: "6px", marginBottom: "10px" }}>
-                        {detail.internalNotes.map((n) => (
-                          <div key={n.id} style={{ padding: "8px", border: "1px solid var(--line)", borderRadius: "6px", fontSize: "12px" }}>
-                            <div className="row-meta">
-                              <strong>{n.author_name}</strong> [{n.note_type}] · {fmtDate(n.created_at)}
-                            </div>
-                            <div style={{ marginTop: "4px", whiteSpace: "pre-wrap" }}>{n.body}</div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {canWrite ? (
-                      <form onSubmit={sendInternalNote} style={{ display: "grid", gap: "8px" }}>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          <select value={noteType} onChange={(e) => setNoteType(e.target.value as "internal" | "qa_review" | "escalation")}>
-                            <option value="internal">Nota interna</option>
-                            <option value="qa_review">Revisão de qualidade (QA)</option>
-                            <option value="escalation">Justificativa de escalonamento</option>
-                          </select>
-                        </div>
-                        <textarea
-                          rows={2}
-                          value={noteText}
-                          onChange={(e) => setNoteText(e.target.value)}
-                          placeholder="Observação interna para a equipe ou supervisão..."
-                        />
-                        <button type="submit" className="button button-secondary" disabled={busyAction || !noteText.trim()}>
-                          Adicionar nota interna
-                        </button>
-                      </form>
-                    ) : null}
-                  </div>
-
-                  {/* Linha do tempo imutável */}
-                  <details>
-                    <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
-                      Linha do tempo e auditoria ({detail.events.length} eventos imutáveis)
-                    </summary>
-                    <ul className="rows" style={{ marginTop: "8px" }}>
-                      {detail.events.map((ev) => (
-                        <li key={ev.id} className="row-meta" style={{ padding: "4px 0" }}>
-                          {fmtDate(ev.created_at)} · <strong>{ev.event_type}</strong> · {ev.actor_name} ({ev.actor_type})
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </div>
-              )}
-            </section>
-          ) : null}
         </div>
       ) : null}
 
       {/* ABA 3: RESPOSTAS PRONTAS */}
       {tab === "templates" ? (
         <section className="panel">
-          <SectionHeading id="tpl-titulo" title="Biblioteca de respostas prontas" aside={<span className="muted">variáveis seguras: &#123;&#123;cliente&#125;&#125;, &#123;&#123;protocolo&#125;&#125;, &#123;&#123;pedido&#125;&#125;</span>} />
+          <SectionHeading
+            id="tpl-titulo"
+            title="Biblioteca de respostas prontas"
+            aside={<span className="muted">variáveis seguras: &#123;&#123;cliente&#125;&#125;, &#123;&#123;protocolo&#125;&#125;, &#123;&#123;pedido&#125;&#125;</span>}
+          />
           {canManage ? (
             <form
               onSubmit={(e) => {
@@ -1008,40 +883,58 @@ export function SupportAdminClient({
                   },
                 );
               }}
-              style={{ display: "grid", gap: "10px", marginBottom: "18px" }}
+              className="support-admin-form"
             >
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <input value={newTplTitle} onChange={(e) => setNewTplTitle(e.target.value)} placeholder="Título do modelo" required style={{ flex: 1 }} />
-                <input value={newTplCat} onChange={(e) => setNewTplCat(e.target.value)} placeholder="Categoria (ex.: pedidos)" required />
+              <div className="support-admin-form-row">
+                <input
+                  className="support-admin-input"
+                  value={newTplTitle}
+                  onChange={(e) => setNewTplTitle(e.target.value)}
+                  placeholder="Título do modelo"
+                  required
+                />
+                <input
+                  className="support-admin-input"
+                  value={newTplCat}
+                  onChange={(e) => setNewTplCat(e.target.value)}
+                  placeholder="Categoria (ex.: pedidos)"
+                  required
+                />
               </div>
               <textarea
+                className="support-admin-textarea"
                 rows={3}
                 value={newTplBody}
                 onChange={(e) => setNewTplBody(e.target.value)}
                 placeholder="Olá, {{cliente}}! Recebemos seu protocolo {{protocolo}} referente ao pedido {{pedido}}..."
                 required
               />
-              <button type="submit" className="button button-primary" disabled={busyAction}>
-                Criar resposta pronta
-              </button>
+              <div className="support-admin-form-actions">
+                <button type="submit" className="button button-primary" disabled={busyAction}>
+                  Criar resposta pronta
+                </button>
+              </div>
             </form>
           ) : null}
 
-          <div style={{ display: "grid", gap: "10px" }}>
+          <div className="support-admin-list">
             {(resources?.templates ?? []).length === 0 ? (
               <p className="muted">Nenhuma resposta pronta cadastrada ainda.</p>
             ) : (
               (resources?.templates ?? []).map((t) => (
-                <div key={t.id} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong>[{t.category}] {t.title}</strong>
+                <div key={t.id} className="support-admin-card">
+                  <div className="support-admin-card-head">
+                    <div>
+                      <span className="badge">{t.category}</span>{" "}
+                      <strong>{t.title}</strong>
+                    </div>
                     {canManage ? (
                       <button type="button" className="button button-secondary" onClick={() => void deleteResource("template", t.id)}>
                         Excluir
                       </button>
                     ) : null}
                   </div>
-                  <p className="row-meta" style={{ marginTop: "6px", whiteSpace: "pre-wrap" }}>{t.body}</p>
+                  <p className="support-admin-card-body">{t.body}</p>
                 </div>
               ))
             )}
@@ -1052,7 +945,11 @@ export function SupportAdminClient({
       {/* ABA 4: BASE DE CONHECIMENTO */}
       {tab === "articles" ? (
         <section className="panel">
-          <SectionHeading id="kb-titulo" title="Base de conhecimento" aside={<span className="muted">somente publicados aparecem na loja</span>} />
+          <SectionHeading
+            id="kb-titulo"
+            title="Base de conhecimento"
+            aside={<span className="muted">somente publicados aparecem na loja</span>}
+          />
           {canManage ? (
             <form
               onSubmit={(e) => {
@@ -1066,29 +963,58 @@ export function SupportAdminClient({
                   },
                 );
               }}
-              style={{ display: "grid", gap: "10px", marginBottom: "18px" }}
+              className="support-admin-form"
             >
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <input value={newArtTitle} onChange={(e) => setNewArtTitle(e.target.value)} placeholder="Título do artigo" required style={{ flex: 1 }} />
-                <input value={newArtCat} onChange={(e) => setNewArtCat(e.target.value)} placeholder="Categoria" required />
+              <div className="support-admin-form-row">
+                <input
+                  className="support-admin-input"
+                  value={newArtTitle}
+                  onChange={(e) => setNewArtTitle(e.target.value)}
+                  placeholder="Título do artigo"
+                  required
+                />
+                <input
+                  className="support-admin-input"
+                  value={newArtCat}
+                  onChange={(e) => setNewArtCat(e.target.value)}
+                  placeholder="Categoria"
+                  required
+                />
               </div>
-              <input value={newArtSummary} onChange={(e) => setNewArtSummary(e.target.value)} placeholder="Resumo curto (opcional)" />
-              <textarea rows={4} value={newArtBody} onChange={(e) => setNewArtBody(e.target.value)} placeholder="Conteúdo aprovado do artigo..." required />
-              <button type="submit" className="button button-primary" disabled={busyAction}>
-                Publicar artigo aprovado
-              </button>
+              <input
+                className="support-admin-input"
+                value={newArtSummary}
+                onChange={(e) => setNewArtSummary(e.target.value)}
+                placeholder="Resumo curto (opcional)"
+              />
+              <textarea
+                className="support-admin-textarea"
+                rows={4}
+                value={newArtBody}
+                onChange={(e) => setNewArtBody(e.target.value)}
+                placeholder="Conteúdo aprovado do artigo..."
+                required
+              />
+              <div className="support-admin-form-actions">
+                <button type="submit" className="button button-primary" disabled={busyAction}>
+                  Publicar artigo aprovado
+                </button>
+              </div>
             </form>
           ) : null}
 
-          <div style={{ display: "grid", gap: "10px" }}>
+          <div className="support-admin-list">
             {(resources?.articles ?? []).length === 0 ? (
               <p className="muted">Nenhum artigo cadastrado na base de conhecimento.</p>
             ) : (
               (resources?.articles ?? []).map((a) => (
-                <div key={a.id} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <div key={a.id} className="support-admin-card">
+                  <div className="support-admin-card-head">
                     <div>
-                      <strong>{a.title}</strong> <span className="badge">{a.status === "published" ? "Publicado" : "Arquivado"}</span>
+                      <strong>{a.title}</strong>{" "}
+                      <span className={a.status === "published" ? "badge badge-ok" : "badge"}>
+                        {a.status === "published" ? "Publicado" : a.status}
+                      </span>
                       <div className="row-meta">Categoria: {a.category}</div>
                     </div>
                     {canManage ? (
@@ -1116,7 +1042,11 @@ export function SupportAdminClient({
       {/* ABA 5: GESTÃO DE INCIDENTES */}
       {tab === "incidents" ? (
         <section className="panel">
-          <SectionHeading id="inc-titulo" title="Gestão de incidentes" aside={<span className="muted">confirmação humana obrigatória</span>} />
+          <SectionHeading
+            id="inc-titulo"
+            title="Gestão de incidentes"
+            aside={<span className="muted">confirmação humana obrigatória</span>}
+          />
           {canManage ? (
             <form
               onSubmit={(e) => {
@@ -1129,36 +1059,58 @@ export function SupportAdminClient({
                   },
                 );
               }}
-              style={{ display: "grid", gap: "10px", marginBottom: "18px" }}
+              className="support-admin-form"
             >
-              <input value={newIncTitle} onChange={(e) => setNewIncTitle(e.target.value)} placeholder="Título do incidente (ex.: Instabilidade no checkout PIX)" required />
-              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-                <select value={newIncType} onChange={(e) => setNewIncType(e.target.value as IncidentType)}>
+              <input
+                className="support-admin-input"
+                value={newIncTitle}
+                onChange={(e) => setNewIncTitle(e.target.value)}
+                placeholder="Título do incidente (ex.: Instabilidade no checkout PIX)"
+                required
+              />
+              <div className="support-admin-form-row">
+                <select
+                  className="support-admin-select"
+                  value={newIncType}
+                  onChange={(e) => setNewIncType(e.target.value as IncidentType)}
+                >
                   {Object.entries(INCIDENT_TYPE_LABEL).map(([k, v]) => (
                     <option key={k} value={k}>{v}</option>
                   ))}
                 </select>
-                <select value={newIncSeverity} onChange={(e) => setNewIncSeverity(e.target.value as IncidentSeverity)}>
+                <select
+                  className="support-admin-select"
+                  value={newIncSeverity}
+                  onChange={(e) => setNewIncSeverity(e.target.value as IncidentSeverity)}
+                >
                   <option value="low">Severidade: Baixa</option>
                   <option value="medium">Severidade: Média</option>
                   <option value="high">Severidade: Alta</option>
                   <option value="critical">Severidade: Crítica</option>
                 </select>
               </div>
-              <textarea rows={3} value={newIncSummary} onChange={(e) => setNewIncSummary(e.target.value)} placeholder="Descrição do impacto e sintomas..." />
-              <button type="submit" className="button button-primary" disabled={busyAction}>
-                Registrar incidente confirmado
-              </button>
+              <textarea
+                className="support-admin-textarea"
+                rows={3}
+                value={newIncSummary}
+                onChange={(e) => setNewIncSummary(e.target.value)}
+                placeholder="Descrição do impacto e sintomas..."
+              />
+              <div className="support-admin-form-actions">
+                <button type="submit" className="button button-primary" disabled={busyAction}>
+                  Registrar incidente confirmado
+                </button>
+              </div>
             </form>
           ) : null}
 
-          <div style={{ display: "grid", gap: "10px" }}>
+          <div className="support-admin-list">
             {(resources?.incidents ?? []).length === 0 ? (
               <p className="muted">Nenhum incidente registrado.</p>
             ) : (
               (resources?.incidents ?? []).map((inc) => (
-                <div key={inc.id} style={{ padding: "12px", border: "1px solid var(--line)", borderRadius: "10px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <div key={inc.id} className="support-admin-card">
+                  <div className="support-admin-card-head">
                     <div>
                       <strong>{inc.code} — {inc.title}</strong>
                       <div className="row-meta">
@@ -1189,105 +1141,81 @@ export function SupportAdminClient({
 
       {/* ABA 6: EQUIPE, HORÁRIOS, SLA E NOTIFICAÇÕES */}
       {tab === "config" ? (
-        <div style={{ display: "grid", gap: "16px" }}>
+        <div className="support-admin-stack">
           <section className="panel">
             <SectionHeading id="cfg-horarios" title="Horário de atendimento, prazos e roteamento" />
-            <div style={{ display: "grid", gap: "12px" }}>
-              <label style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                <input type="checkbox" checked={autoRouting} onChange={(e) => setAutoRouting(e.target.checked)} disabled={!canManage} />
+            <div className="support-admin-stack">
+              <label className="support-check-row">
+                <input
+                  type="checkbox"
+                  checked={autoRouting}
+                  onChange={(e) => setAutoRouting(e.target.checked)}
+                  disabled={!canManage}
+                />
                 <span>Ativar distribuição automática de tickets para atendentes disponíveis</span>
               </label>
-              <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-                <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
-                  Meta de 1ª resposta humana (dias úteis)
-                  <input type="number" min={1} max={10} value={firstRespDays} onChange={(e) => setFirstRespDays(Number(e.target.value))} disabled={!canManage} />
+
+              <div className="support-admin-form-row">
+                <label className="support-admin-field">
+                  <span>Meta de 1ª resposta humana (dias úteis)</span>
+                  <input
+                    type="number"
+                    className="support-admin-input"
+                    min={1}
+                    max={10}
+                    value={firstRespDays}
+                    onChange={(e) => setFirstRespDays(Number(e.target.value))}
+                    disabled={!canManage}
+                  />
                 </label>
-                <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
-                  Prazo estimado padrão (dias úteis)
-                  <input type="number" min={1} max={30} value={stdEstDays} onChange={(e) => setStdEstDays(Number(e.target.value))} disabled={!canManage} />
+                <label className="support-admin-field">
+                  <span>Prazo estimado padrão (dias úteis)</span>
+                  <input
+                    type="number"
+                    className="support-admin-input"
+                    min={1}
+                    max={30}
+                    value={stdEstDays}
+                    onChange={(e) => setStdEstDays(Number(e.target.value))}
+                    disabled={!canManage}
+                  />
                 </label>
               </div>
-              <label style={{ display: "grid", gap: "4px", fontSize: "12px" }}>
-                Mensagem fora do expediente
-                <textarea rows={3} value={outOfHoursMsg} onChange={(e) => setOutOfHoursMsg(e.target.value)} disabled={!canManage} />
+
+              <label className="support-admin-field">
+                <span>Mensagem fora do expediente</span>
+                <textarea
+                  className="support-admin-textarea"
+                  rows={3}
+                  value={outOfHoursMsg}
+                  onChange={(e) => setOutOfHoursMsg(e.target.value)}
+                  disabled={!canManage}
+                />
               </label>
+
               {canManage ? (
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={busyAction}
-                  onClick={() =>
-                    void patchResource(
-                      {
-                        resource: "settings",
-                        auto_routing_enabled: autoRouting,
-                        first_response_target_business_days: firstRespDays,
-                        standard_response_estimate_business_days: stdEstDays,
-                        out_of_hours_message: outOfHoursMsg,
-                      },
-                      "Configurações de horário e roteamento salvas.",
-                    )
-                  }
-                >
-                  Salvar configurações
-                </button>
+                <div className="support-admin-form-actions">
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={busyAction}
+                    onClick={() =>
+                      void patchResource(
+                        {
+                          resource: "settings",
+                          auto_routing_enabled: autoRouting,
+                          first_response_target_business_days: firstRespDays,
+                          standard_response_estimate_business_days: stdEstDays,
+                          out_of_hours_message: outOfHoursMsg,
+                        },
+                        "Configurações de horário e roteamento salvas.",
+                      )
+                    }
+                  >
+                    Salvar configurações
+                  </button>
+                </div>
               ) : null}
-            </div>
-          </section>
-
-          <section className="panel">
-            <SectionHeading
-              id="cfg-estrutura"
-              title="Filas, equipe e regras de SLA"
-              aside={<span className="muted">estrutura ativa do workspace</span>}
-            />
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px" }}>
-              <div>
-                <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>Filas ({resources?.queues.length ?? 0})</h3>
-                {(resources?.queues ?? []).length === 0 ? (
-                  <p className="row-meta">Nenhuma fila cadastrada.</p>
-                ) : (
-                  <ul className="rows">
-                    {(resources?.queues ?? []).map((q) => (
-                      <li key={q.id} className="row-meta" style={{ padding: "4px 0" }}>
-                        <strong>{q.name}</strong> {q.is_default ? <span className="badge">Padrão</span> : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div>
-                <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>Equipe de atendimento ({resources?.agents.length ?? 0})</h3>
-                {(resources?.agents ?? []).length === 0 ? (
-                  <p className="row-meta">Nenhum atendente configurado ainda.</p>
-                ) : (
-                  <ul className="rows">
-                    {(resources?.agents ?? []).map((ag) => (
-                      <li key={ag.user_id} className="row-meta" style={{ padding: "4px 0" }}>
-                        <strong>{ag.display_name}</strong>{" "}
-                        <span className="badge">{ag.is_available && ag.is_active ? "Disponível" : "Indisponível"}</span>
-                        {ag.is_supervisor ? " · Supervisor" : ""}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div>
-                <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>Regras de SLA ({resources?.slaRules.length ?? 0})</h3>
-                {(resources?.slaRules ?? []).length === 0 ? (
-                  <p className="row-meta">Usando metas padrão configuradas acima.</p>
-                ) : (
-                  <ul className="rows">
-                    {(resources?.slaRules ?? []).map((rule) => (
-                      <li key={rule.id} className="row-meta" style={{ padding: "4px 0" }}>
-                        <strong>{TICKET_PRIORITY_LABEL[rule.priority]}</strong> · 1ª resp. {fmtMinutes(rule.first_response_minutes)} · resolução {fmtMinutes(rule.resolution_minutes)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
             </div>
           </section>
 
@@ -1298,7 +1226,7 @@ export function SupportAdminClient({
             ) : (
               <ul className="rows">
                 {(resources?.notifications ?? []).slice(0, 15).map((n) => (
-                  <li key={n.id} className="row-meta" style={{ padding: "5px 0" }}>
+                  <li key={n.id} className="row-meta support-timeline-item">
                     {fmtDate(n.created_at)} · <strong>{n.event_type}</strong> · {n.recipient_type} ({n.status})
                     {n.error_detail ? ` · ${n.error_detail}` : ""}
                   </li>
@@ -1308,7 +1236,329 @@ export function SupportAdminClient({
           </section>
         </div>
       ) : null}
+
+      {/* DRAWER LATERAL DESLIZANTE — DETALHE DO TICKET */}
+      {selectedTicketId ? (
+        <div
+          className="support-drawer-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeDrawer();
+          }}
+        >
+          <aside
+            className="support-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ticket-detalhe-titulo"
+          >
+            <header className="support-drawer-head">
+              <div className="support-drawer-head-copy">
+                {detail ? (
+                  <>
+                    <div className="row-meta">
+                      <strong>{detail.ticket.protocol}</strong> · Canal: {SUPPORT_CHANNEL_LABEL[detail.ticket.channel]} · v{detail.ticket.version}
+                    </div>
+                    <h2 id="ticket-detalhe-titulo" className="support-drawer-title">
+                      {detail.ticket.subject}
+                    </h2>
+                    <div className="row-meta">
+                      Cliente: <strong>{detail.customerProfile.name}</strong> ({detail.customerProfile.email})
+                      {detail.ticket.order_code ? ` · Pedido ${detail.ticket.order_code}` : ""}
+                    </div>
+                  </>
+                ) : (
+                  <h2 id="ticket-detalhe-titulo" className="support-drawer-title">
+                    Carregando ticket...
+                  </h2>
+                )}
+              </div>
+              <button
+                type="button"
+                className="admin-modal-close"
+                onClick={closeDrawer}
+                aria-label="Fechar detalhe do ticket"
+                title="Fechar (Esc)"
+              >
+                ✕
+              </button>
+            </header>
+
+            <div className="support-drawer-body">
+              {detailLoading || !detail ? (
+                <div className="skeleton-list" aria-label="Carregando conversa e histórico">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              ) : (
+                <>
+                  {detail.otherViewerActive ? (
+                    <p className="feedback feedback-error" role="alert">
+                      Atenção: outro atendente visualizou este ticket nos últimos 5 minutos. O controle de concorrência otimista protege contra sobrescrita.
+                    </p>
+                  ) : null}
+
+                  {/* Controles rápidos de gestão */}
+                  {canWrite ? (
+                    <div className="support-drawer-controls">
+                      <label className="support-admin-field">
+                        <span>Status</span>
+                        <select
+                          className="support-admin-select"
+                          disabled={busyAction}
+                          value={detail.ticket.status}
+                          onChange={(e) => void patchSelectedTicket({ status: e.target.value })}
+                        >
+                          {TICKET_STATUSES.map((s) => (
+                            <option key={s} value={s}>{TICKET_STATUS_LABEL[s]}</option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="support-admin-field">
+                        <span>Prioridade</span>
+                        <select
+                          className="support-admin-select"
+                          disabled={busyAction}
+                          value={detail.ticket.priority}
+                          onChange={(e) => void patchSelectedTicket({ priority: e.target.value })}
+                        >
+                          {TICKET_PRIORITIES.map((p) => (
+                            <option key={p} value={p}>{TICKET_PRIORITY_LABEL[p]}</option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="support-admin-field">
+                        <span>Escalonamento</span>
+                        <select
+                          className="support-admin-select"
+                          disabled={busyAction}
+                          value={String(detail.ticket.escalated_level)}
+                          onChange={(e) => void patchSelectedTicket({ escalated_level: Number(e.target.value) })}
+                        >
+                          <option value="0">Nível 0 — Atendente</option>
+                          <option value="1">Nível 1 — Supervisor</option>
+                          <option value="2">Nível 2 — Administrador</option>
+                        </select>
+                      </label>
+
+                      {detail.ticket.assigned_to !== currentUserId ? (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={busyAction}
+                          onClick={() => void patchSelectedTicket({ assigned_to: currentUserId })}
+                        >
+                          Assumir ticket
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* Triagem assistiva + Perfil do Cliente */}
+                  <div className="support-drawer-context-grid">
+                    <div className="support-admin-card">
+                      <strong>Triagem assistiva (revisão humana)</strong>
+                      <p className="row-meta">
+                        Sugestão: categoria <strong>{detail.assistive.triage.suggestedCategorySlug}</strong> · prioridade{" "}
+                        <strong>{TICKET_PRIORITY_LABEL[detail.assistive.triage.suggestedPriority]}</strong> ({detail.assistive.triage.confidence})
+                      </p>
+                      <p className="row-meta">{detail.assistive.triage.reasons.join("; ")}</p>
+                      {detail.assistive.duplicates.length > 0 ? (
+                        <p className="support-drawer-warn-text">
+                          Possível duplicidade: {detail.assistive.duplicates.map((d) => `${d.protocol} (${d.reason})`).join(", ")}
+                        </p>
+                      ) : null}
+                      {detail.assistive.escalation.shouldEscalate ? (
+                        <p className="support-drawer-danger-text">
+                          Recomendação de escalonamento: nível {detail.assistive.escalation.targetLevel} ({detail.assistive.escalation.reason})
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="support-admin-card">
+                      <strong>Perfil & Histórico do Cliente</strong>
+                      <p className="row-meta">
+                        Tickets anteriores: {detail.customerProfile.ticketHistory.length} · Pedidos recentes: {detail.customerProfile.recentOrders.length}
+                      </p>
+                      {detail.customerProfile.recentOrders.slice(0, 3).map((o) => (
+                        <div key={o.order_code} className="row-meta">
+                          Pedido {o.order_code} — {o.status} ({o.payment_status})
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Conversa pública */}
+                  <div>
+                    <h3 className="support-drawer-section-title">Conversa com o cliente</h3>
+                    <div className="support-thread">
+                      {detail.messages.map((m) => (
+                        <div
+                          key={m.id}
+                          className={`support-msg ${
+                            m.sender_type === "agent"
+                              ? "is-agent"
+                              : m.sender_type === "system"
+                                ? "is-system"
+                                : "is-customer"
+                          }`}
+                        >
+                          <div className="support-msg-meta">
+                            <strong>{m.sender_name}</strong> ({senderRoleLabel(m.sender_type)}) · {fmtDate(m.created_at)}
+                          </div>
+                          <div className="support-msg-body">{m.body}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Anexos privados */}
+                  {detail.attachments.length > 0 ? (
+                    <div>
+                      <h3 className="support-drawer-section-title">Anexos privados</h3>
+                      <div className="support-att-row">
+                        {detail.attachments.map((att) => (
+                          <div key={att.id} className="support-att-chip">
+                            <span>{att.file_name} ({Math.max(1, Math.round(att.size_bytes / 1024))} KB)</span>
+                            {att.signed_url ? (
+                              <>
+                                {" · "}
+                                <a className="link" href={att.signed_url} target="_blank" rel="noopener noreferrer">
+                                  Abrir (link 5 min)
+                                </a>
+                              </>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Formulário de resposta oficial */}
+                  {canWrite ? (
+                    <form onSubmit={sendAgentReply} className="support-admin-stack">
+                      <div className="support-admin-card-head">
+                        <strong className="support-drawer-section-title">Responder cliente</strong>
+                        {(resources?.templates ?? []).length > 0 ? (
+                          <select
+                            className="support-admin-select"
+                            defaultValue=""
+                            aria-label="Inserir resposta pronta"
+                            onChange={(e) => {
+                              const tpl = resources?.templates.find((t) => t.id === e.target.value);
+                              if (!tpl) return;
+                              const rendered = renderSupportTemplate(tpl.body, {
+                                cliente: detail.ticket.customer_name,
+                                protocolo: detail.ticket.protocol,
+                                pedido: detail.ticket.order_code,
+                                prazo_estimado: `${resources?.settings.first_response_target_business_days ?? 1} dia útil`,
+                              });
+                              setReplyText((prev) => (prev ? `${prev}\n\n${rendered}` : rendered));
+                              e.target.value = "";
+                            }}
+                          >
+                            <option value="">Inserir resposta pronta...</option>
+                            {(resources?.templates ?? []).map((t) => (
+                              <option key={t.id} value={t.id}>[{t.category}] {t.title}</option>
+                            ))}
+                          </select>
+                        ) : null}
+                      </div>
+                      <textarea
+                        className="support-admin-textarea"
+                        rows={4}
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        placeholder="Escreva a resposta oficial para o cliente..."
+                        required
+                      />
+                      <div className="support-admin-form-actions">
+                        <select
+                          className="support-admin-select"
+                          aria-label="Próximo status após envio"
+                          value={replyNextStatus}
+                          onChange={(e) => setReplyNextStatus(e.target.value as TicketStatus)}
+                        >
+                          <option value="waiting_customer">Após envio: Aguardando cliente</option>
+                          <option value="in_progress">Após envio: Em andamento</option>
+                          <option value="resolved">Após envio: Marcar como Resolvido</option>
+                        </select>
+                        <button type="submit" className="button button-primary" disabled={busyAction || !replyText.trim()}>
+                          Enviar resposta ao cliente
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+
+                  {/* Notas internas */}
+                  <div className="support-notes-box">
+                    <h3 className="support-drawer-section-title">Notas internas & Controle de qualidade (invisível ao cliente)</h3>
+                    {detail.internalNotes.length === 0 ? (
+                      <p className="row-meta">Nenhuma nota interna registrada.</p>
+                    ) : (
+                      <div className="support-admin-list">
+                        {detail.internalNotes.map((n) => (
+                          <div key={n.id} className="support-note-item">
+                            <div className="row-meta">
+                              <strong>{n.author_name}</strong> [{n.note_type}] · {fmtDate(n.created_at)}
+                            </div>
+                            <div className="support-msg-body">{n.body}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {canWrite ? (
+                      <form onSubmit={sendInternalNote} className="support-admin-stack">
+                        <div className="support-admin-form-actions">
+                          <select
+                            className="support-admin-select"
+                            aria-label="Tipo de nota interna"
+                            value={noteType}
+                            onChange={(e) => setNoteType(e.target.value as "internal" | "qa_review" | "escalation")}
+                          >
+                            <option value="internal">Nota interna</option>
+                            <option value="qa_review">Revisão de qualidade (QA)</option>
+                            <option value="escalation">Justificativa de escalonamento</option>
+                          </select>
+                        </div>
+                        <textarea
+                          className="support-admin-textarea"
+                          rows={2}
+                          value={noteText}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          placeholder="Observação interna para a equipe ou supervisão..."
+                        />
+                        <div className="support-admin-form-actions">
+                          <button type="submit" className="button button-secondary" disabled={busyAction || !noteText.trim()}>
+                            Adicionar nota interna
+                          </button>
+                        </div>
+                      </form>
+                    ) : null}
+                  </div>
+
+                  {/* Linha do tempo imutável */}
+                  <details>
+                    <summary className="support-timeline-summary">
+                      Linha do tempo e auditoria ({detail.events.length} eventos imutáveis)
+                    </summary>
+                    <ul className="rows support-timeline-list">
+                      {detail.events.map((ev) => (
+                        <li key={ev.id} className="row-meta support-timeline-item">
+                          {fmtDate(ev.created_at)} · <strong>{ev.event_type}</strong> · {ev.actor_name} ({ev.actor_type})
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </>
+              )}
+            </div>
+          </aside>
+        </div>
+      ) : null}
     </div>
   );
 }
-
