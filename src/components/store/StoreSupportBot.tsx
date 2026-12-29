@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import { Logo } from "@/components/brand/Logo";
-import { IconArrowUpRight, IconClose, IconMessage, IconRefresh } from "./StoreIcons";
+import { IconArrowUpRight, IconClose, IconRefresh } from "./StoreIcons";
 import { useOverlayDialog, useSheetDrag, useVisualViewportOffset } from "./useOverlayManager";
 
 type BotMessage = {
@@ -443,13 +443,25 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
           onClick={() => setIsOpen((v) => !v)}
           aria-label={effectiveOpen ? "Fechar Suporte SMKON" : "Abrir Suporte SMKON"}
           aria-expanded={effectiveOpen}
-          className="store-support-bot-trigger"
+          className={effectiveOpen ? "store-support-bot-trigger is-active" : "store-support-bot-trigger"}
         >
-          <span className="store-support-trigger-icon" aria-hidden="true">
-            {effectiveOpen ? <IconClose size={18} /> : <IconMessage size={18} />}
+          <span className="store-support-trigger-badge" aria-hidden="true">
+            {effectiveOpen ? (
+              <IconClose size={16} />
+            ) : (
+              <Logo variant="symbol-matte" className="store-support-trigger-symbol" title="SMKON" />
+            )}
+            {!effectiveOpen && <span className="store-support-trigger-dot" />}
           </span>
-          <span className="store-support-bot-label">
-            {effectiveOpen ? "Fechar" : "Suporte"}
+          <span className="store-support-bot-copy">
+            <span className="store-support-bot-label">
+              {effectiveOpen ? "Fechar chat" : "Atendimento"}
+            </span>
+            {!effectiveOpen && (
+              <span className="store-support-bot-sub" aria-hidden="true">
+                Online agora
+              </span>
+            )}
           </span>
         </button>
       )}

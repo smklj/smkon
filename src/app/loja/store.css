@@ -125,10 +125,21 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
   color: var(--text-primary);
 }
 
-.store-body :focus-visible,
-[data-store-portal="true"] :focus-visible {
+/* Inputs dentro de containers estilizados (.store-search-bar, .store-support-composer, etc.)
+ * e campos com foco próprio nunca recebem o contorno duplo global de :focus-visible
+ * nem o anel preto/dourado herdado do globals.css. */
+.store-body :where(button, a, summary, [role="button"], [tabindex]):focus-visible,
+[data-store-portal="true"] :where(button, a, summary, [role="button"], [tabindex]):focus-visible {
   outline: 2px solid rgba(184, 150, 74, 0.58);
   outline-offset: 2px;
+}
+
+.store-body :where(input, textarea, select):focus,
+.store-body :where(input, textarea, select):focus-visible,
+[data-store-portal="true"] :where(input, textarea, select):focus,
+[data-store-portal="true"] :where(input, textarea, select):focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .safe-bottom {
@@ -452,11 +463,21 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
   z-index: 65;
   margin-left: calc(-1 * var(--store-sidebar-compact));
   width: calc(100% + var(--store-sidebar-compact));
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   padding-top: env(safe-area-inset-top, 0px);
   box-shadow: 0 -100vh 0 0 var(--surface-primary);
+}
+
+/* No mobile, usa fundo 100% branco opaco no cabeçalho para que o Safari iOS nunca
+ * amostre ou misture o bege do rodapé/overscroll através do backdrop-filter na barra superior. */
+@media (max-width: 960px) {
+  .store-header {
+    background: #FFFFFF;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 /* Mantém o painel expandido acima do cabeçalho; ao expandir, oculta o logo duplicado no cabeçalho. */
@@ -557,8 +578,8 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 }
 
 .store-search-bar:focus-within {
-  background: #FFFEFC;
-  box-shadow: 0 10px 24px -18px rgba(128, 97, 31, 0.26);
+  background: #FFFFFF;
+  box-shadow: inset 0 0 0 1px var(--gold-border), 0 10px 24px -18px rgba(128, 97, 31, 0.24);
 }
 
 .store-search-bar-icon {
@@ -578,12 +599,20 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
   min-width: 0;
   height: 100%;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--text-primary);
   font-size: 13.5px;
   outline: none;
+  box-shadow: none;
   appearance: none;
   -webkit-appearance: none;
+}
+
+.store-search-bar-input:focus,
+.store-search-bar-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .store-search-bar-input::placeholder {
@@ -1012,7 +1041,7 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 
 .store-mobile-search-panel .store-search-bar:focus-within {
   background: #FFFFFF;
-  box-shadow: 0 8px 20px -16px rgba(128, 97, 31, 0.22);
+  box-shadow: inset 0 0 0 1px var(--gold-border), 0 8px 20px -16px rgba(128, 97, 31, 0.2);
 }
 
 .store-mobile-search-panel .store-search-dropdown {
@@ -5234,38 +5263,96 @@ span.store-variant-label { display: block; }
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  min-height: 48px;
+  min-height: 50px;
   padding: 6px 18px 6px 7px;
   border-radius: 999px;
-  background: var(--surface-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--gold-border);
-  box-shadow: 0 14px 32px -12px rgba(72, 56, 25, 0.24), 0 2px 6px rgba(72, 56, 25, 0.08);
+  background: rgba(24, 22, 18, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #FAF8F3;
+  border: 1px solid rgba(212, 181, 106, 0.34);
+  box-shadow:
+    0 18px 38px -12px rgba(20, 17, 12, 0.42),
+    0 4px 12px -4px rgba(20, 17, 12, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   cursor: pointer;
-  font-weight: 600;
-  font-size: 13px;
-  letter-spacing: 0.005em;
-  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, transform var(--duration-press) ease;
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-press) ease;
 }
 
 .store-support-bot-trigger:hover {
-  background: var(--gold-soft);
-  border-color: var(--gold-primary);
+  background: #12100D;
+  border-color: rgba(212, 181, 106, 0.62);
+  box-shadow:
+    0 22px 44px -12px rgba(20, 17, 12, 0.5),
+    0 6px 16px -4px rgba(184, 150, 74, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transform: translateY(-1px);
 }
 
 .store-support-bot-trigger:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
-.store-support-trigger-icon {
-  width: 34px;
-  height: 34px;
+.store-support-bot-trigger.is-active {
+  padding-right: 16px;
+  background: #181612;
+  border-color: rgba(212, 181, 106, 0.5);
+}
+
+.store-support-trigger-badge {
+  position: relative;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
-  background: var(--ink-primary);
-  color: #FFFFFF;
+  background: linear-gradient(145deg, rgba(184, 150, 74, 0.22), rgba(184, 150, 74, 0.08));
+  border: 1px solid rgba(212, 181, 106, 0.36);
+  color: #E5C985;
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
+}
+
+.store-support-trigger-symbol {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.store-support-trigger-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #2EAD6B;
+  border: 2px solid #181612;
+}
+
+.store-support-bot-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  gap: 2px;
+}
+
+.store-support-bot-label {
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  color: #FAF8F3;
+}
+
+.store-support-bot-sub {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: rgba(232, 224, 207, 0.76);
 }
 
 .store-support-bot-backdrop {
@@ -5641,32 +5728,49 @@ span.store-variant-label { display: block; }
     right: 14px;
   }
 
-  .store-support-bot-label {
+  .store-support-bot-copy {
     display: none;
   }
 
-  /* Botão circular único e limpo (sem duplo círculo concêntrico) */
-  .store-support-bot-trigger {
-    width: 52px;
-    height: 52px;
-    min-height: 52px;
+  /* Botão concierge circular Quiet Luxury no mobile (Obsidiana + monograma dourado + ponto online) */
+  .store-support-bot-trigger,
+  .store-support-bot-trigger.is-active {
+    width: 50px;
+    height: 50px;
+    min-height: 50px;
     padding: 0;
     justify-content: center;
-    background: var(--ink-primary);
-    color: #FFFFFF;
-    border-color: rgba(255, 255, 255, 0.16);
-    box-shadow: 0 16px 32px -10px rgba(38, 35, 29, 0.42);
+    background: rgba(24, 22, 18, 0.95);
+    border-color: rgba(212, 181, 106, 0.42);
+    box-shadow:
+      0 16px 34px -10px rgba(20, 17, 12, 0.48),
+      0 3px 10px -3px rgba(20, 17, 12, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
   }
 
   .store-support-bot-trigger:hover {
-    background: var(--ink-hover);
-    border-color: rgba(255, 255, 255, 0.24);
+    background: #12100D;
+    border-color: rgba(212, 181, 106, 0.65);
+    transform: none;
   }
 
-  .store-support-trigger-icon {
-    width: auto;
-    height: auto;
+  .store-support-trigger-badge {
+    width: 100%;
+    height: 100%;
     background: transparent;
+    border: 0;
+  }
+
+  .store-support-trigger-symbol {
+    width: 20px;
+    height: 20px;
+  }
+
+  .store-support-trigger-dot {
+    right: 3px;
+    bottom: 3px;
+    width: 10px;
+    height: 10px;
   }
 
   .store-support-bot-backdrop {
