@@ -84,6 +84,13 @@ export async function DELETE(request: Request) {
     if ("response" in ctx) return ctx.response;
     // ValidationError → 400 invalid_input "Identificador inválido." (toErrorResponse, sem log).
     const id = parseInvitationId(new URL(request.url).searchParams.get("id"));
+    const { data: owned } = await ctx.supabase
+      .from("organization_invitations")
+      .select("id")
+      .eq("id", id)
+      .eq("organization_id", ctx.workspace.organizationId)
+      .maybeSingle();
+    if (!owned) return jsonError(404, "not_found", "Convite não encontrado neste workspace.");
     await revokeInvitation(ctx.supabase, id);
     return NextResponse.json({ ok: true, id });
   } catch (error) {

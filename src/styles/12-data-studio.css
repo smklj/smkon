@@ -3,7 +3,7 @@
    Data Studio — explorador somente leitura
    ========================================================================== */
 .ds { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.ds-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.ds-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .ds-tab { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
 .ds-tab:hover { color: var(--text); }
 .ds-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
@@ -21,7 +21,7 @@
 .ds-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); text-align: left; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding: 0; white-space: nowrap; }
 .ds-table td { padding: 9px 12px; border-bottom: 1px solid var(--line); color: var(--text-2); white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .ds-table tbody tr:last-child td { border-bottom: 0; }
-.ds-table tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+.ds-table tbody tr:hover td { background: var(--row-hover); }
 .ds-table td:first-child { color: var(--text); }
 .ds-right { text-align: right; }
 .ds-table th.ds-right .ds-sort { justify-content: flex-end; }

@@ -7,6 +7,8 @@
 const MACHINE_API_PATHS = new Set([
   "/api/agents/worker",
   "/api/cron/expire-pix-orders",
+  "/api/cron/store-lifecycle",
+  "/api/health",
 ]);
 
 export function isMachineRoute(pathname: string): boolean {

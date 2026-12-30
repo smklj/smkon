@@ -209,16 +209,24 @@ export function isSensitiveKey(key: string): boolean {
   return key !== "content_hash" && SENSITIVE_KEY.test(key);
 }
 
-/** Segunda camada de redação (o banco já redige). Objetos aninhados também. */
+function redactAuditValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => redactAuditValue(item));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = isSensitiveKey(key) ? REDACTED : redactAuditValue(entry);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Segunda camada de redação (o banco já redige). Objetos e arrays aninhados também. */
 export function redactAuditData(data: unknown): Record<string, unknown> | null {
   if (data === null || typeof data !== "object" || Array.isArray(data)) return null;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-    if (isSensitiveKey(key)) out[key] = REDACTED;
-    else if (value !== null && typeof value === "object" && !Array.isArray(value)) out[key] = redactAuditData(value);
-    else out[key] = value;
-  }
-  return out;
+  return redactAuditValue(data) as Record<string, unknown>;
 }
 
 export type AuditRow = {

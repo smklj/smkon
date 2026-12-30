@@ -6,6 +6,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { rankItems } from "@/lib/studio/workspace/palette";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 
 export type PaletteItem = { id: string; label: string; group: string; hint?: string; disabled?: boolean };
 
@@ -18,14 +19,13 @@ function highlight(label: string, positions: number[]) {
 export function CommandPalette({ items, onRun, onClose }: { items: PaletteItem[]; onRun: (item: PaletteItem) => void; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
   const results = useMemo(() => rankItems(query, items, (item) => `${item.label} ${item.group}`, 60), [query, items]);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+  useModalA11y(dialogRef, true, onClose);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
@@ -56,7 +56,7 @@ export function CommandPalette({ items, onRun, onClose }: { items: PaletteItem[]
 
   return (
     <div className="ws-modal-backdrop" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="ws-palette" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
+      <div ref={dialogRef} tabIndex={-1} className="ws-palette" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
         <input
           ref={inputRef}
           className="ws-palette-input"

@@ -21,10 +21,16 @@ export type StoreSettingsPatch = {
   is_store_active?: boolean;
   max_interest_free_installments?: number | null;
   min_installment_cents?: number;
+  pix_discount_percent?: number | null;
   legal_business_name?: string | null;
   legal_document?: string | null;
   legal_address?: string | null;
   support_hours_label?: string | null;
+  store_alert_email?: string | null;
+  meta_pixel_id?: string | null;
+  ga4_measurement_id?: string | null;
+  google_ads_id?: string | null;
+  tiktok_pixel_id?: string | null;
 };
 
 type FieldErrors = Record<string, string>;
@@ -96,10 +102,16 @@ const ALLOWED_KEYS = new Set([
   "is_store_active",
   "max_interest_free_installments",
   "min_installment_cents",
+  "pix_discount_percent",
   "legal_business_name",
   "legal_document",
   "legal_address",
   "support_hours_label",
+  "store_alert_email",
+  "meta_pixel_id",
+  "ga4_measurement_id",
+  "google_ads_id",
+  "tiktok_pixel_id",
 ]);
 
 export function parseStoreSettingsPatch(body: unknown): StoreSettingsParseResult {
@@ -214,6 +226,17 @@ export function parseStoreSettingsPatch(body: unknown): StoreSettingsParseResult
     }
   }
 
+  if (has("pix_discount_percent")) {
+    const raw = body.pix_discount_percent;
+    if (raw === null || raw === "" || raw === 0) {
+      out.pix_discount_percent = null;
+    } else if (typeof raw === "number" && Number.isFinite(raw) && raw > 0 && raw <= 30) {
+      out.pix_discount_percent = Math.round(raw * 100) / 100;
+    } else {
+      errors.pix_discount_percent = "Desconto PIX: informe um percentual entre 0,5% e 30%, ou deixe vazio.";
+    }
+  }
+
   if (has("announcement_bar")) {
     if (!isPlainObject(body.announcement_bar)) {
       errors.announcement_bar = "Barra de aviso inválida.";
@@ -290,8 +313,13 @@ export function parseStoreSettingsPatch(body: unknown): StoreSettingsParseResult
         const ctaText = typeof b.cta_text === "string" ? b.cta_text.trim() : "";
         const ctaHref = typeof b.cta_href === "string" ? b.cta_href.trim() : "";
         const imageUrl = typeof b.image_url === "string" ? b.image_url.trim() : "";
+        const mobileImageUrl = typeof b.mobile_image_url === "string" ? b.mobile_image_url.trim() : "";
         if (!title || title.length > 140 || !ctaText || ctaText.length > 60 || !isSafeHttpsOrPath(ctaHref) || !isSafeHttpsOrPath(imageUrl)) {
           errors.hero_banners = `Banner #${i + 1}: título, CTA, link e imagem válidos são obrigatórios.`;
+          break;
+        }
+        if (mobileImageUrl && !isSafeHttpsOrPath(mobileImageUrl)) {
+          errors.hero_banners = `Banner #${i + 1}: imagem mobile inválida.`;
           break;
         }
         cleaned.push({
@@ -302,6 +330,7 @@ export function parseStoreSettingsPatch(body: unknown): StoreSettingsParseResult
           cta_text: ctaText,
           cta_href: ctaHref,
           image_url: imageUrl,
+          ...(mobileImageUrl ? { mobile_image_url: mobileImageUrl } : {}),
           active: b.active !== false,
         });
       }
@@ -320,6 +349,31 @@ export function parseStoreSettingsPatch(body: unknown): StoreSettingsParseResult
   }
   if (has("support_hours_label")) {
     out.support_hours_label = optionalTrimmed(body.support_hours_label, "support_hours_label", 160, errors, "Horário de atendimento");
+  }
+  if (has("store_alert_email")) {
+    const val = optionalTrimmed(body.store_alert_email, "store_alert_email", 200, errors, "E-mail de alertas");
+    if (val && !EMAIL_RE.test(val)) errors.store_alert_email = "E-mail de alertas inválido.";
+    else out.store_alert_email = val ? val.toLowerCase() : null;
+  }
+  if (has("meta_pixel_id")) {
+    const val = optionalTrimmed(body.meta_pixel_id, "meta_pixel_id", 32, errors, "Meta Pixel ID");
+    if (val && !/^[0-9]{5,32}$/.test(val)) errors.meta_pixel_id = "Meta Pixel ID deve conter apenas números (5 a 32 dígitos).";
+    else out.meta_pixel_id = val;
+  }
+  if (has("ga4_measurement_id")) {
+    const val = optionalTrimmed(body.ga4_measurement_id, "ga4_measurement_id", 24, errors, "GA4 Measurement ID");
+    if (val && !/^G-[A-Z0-9]{4,20}$/i.test(val)) errors.ga4_measurement_id = "GA4 ID deve seguir o formato G-XXXXXXXXXX.";
+    else out.ga4_measurement_id = val ? val.toUpperCase() : null;
+  }
+  if (has("google_ads_id")) {
+    const val = optionalTrimmed(body.google_ads_id, "google_ads_id", 24, errors, "Google Ads ID");
+    if (val && !/^AW-[0-9]{5,20}$/i.test(val)) errors.google_ads_id = "Google Ads ID deve seguir o formato AW-XXXXXXXXXX.";
+    else out.google_ads_id = val ? val.toUpperCase() : null;
+  }
+  if (has("tiktok_pixel_id")) {
+    const val = optionalTrimmed(body.tiktok_pixel_id, "tiktok_pixel_id", 32, errors, "TikTok Pixel ID");
+    if (val && !/^[A-Z0-9]{6,32}$/i.test(val)) errors.tiktok_pixel_id = "TikTok Pixel ID inválido.";
+    else out.tiktok_pixel_id = val ? val.toUpperCase() : null;
   }
 
   if (Object.keys(errors).length > 0) {

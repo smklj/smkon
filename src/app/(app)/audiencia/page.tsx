@@ -11,7 +11,7 @@ import {
   ResolveRequestForm,
   RevokeAllForm,
 } from "@/components/audience/AudienceForms";
-import { getContact, listConsentEvents, listConsentState, listContacts, listRequests } from "@/lib/audience/repository";
+import { getContact, listConsentEvents, listConsentState, listContacts, listContactsByIds, listRequests } from "@/lib/audience/repository";
 import { canManageAudience } from "@/lib/audience/service";
 import {
   CHANNEL_LABEL,
@@ -44,6 +44,7 @@ type Detail = { contact: ContactRow; events: ConsentEventRow[]; requests: Reques
 
 type Data =
   | { state: "no-workspace" }
+  | { state: "forbidden" }
   | { state: "not-migrated" }
   | { state: "error" }
   | {
@@ -72,6 +73,7 @@ async function load(search: string, includeAnonymized: boolean, contactId: strin
     if (!user) return { state: "no-workspace" };
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return { state: "no-workspace" };
+    if (!canManageAudience(workspace.role)) return { state: "forbidden" };
     const org = workspace.organizationId;
     let cursorReset = false;
     const page = async () => {
@@ -98,9 +100,9 @@ async function load(search: string, includeAnonymized: boolean, contactId: strin
     }
     const ids = Array.from(new Set([...contacts.map((c) => c.id), ...(selected ? [selected.id] : [])]));
     const consent = await listConsentState(supabase, org, ids);
-    // Contatos citados nos pedidos abertos (podem estar fora da página atual da lista).
+    // Contatos citados nos pedidos abertos (podem estar fora da página atual da lista) em uma única consulta.
     const missing = openRequests.map((r) => r.contact_id).filter((id) => !contacts.some((c) => c.id === id));
-    const extra = await Promise.all(Array.from(new Set(missing)).slice(0, 50).map((id) => getContact(supabase, org, id)));
+    const extra = await listContactsByIds(supabase, org, missing);
     const contactsById = new Map<string, ContactRow>();
     for (const contact of [...contacts, ...extra, selected]) if (contact) contactsById.set(contact.id, contact);
     return { state: "ok", workspace, contacts, nextCursor, cursorReset, consent, openRequests, contactsById, detail };
@@ -173,6 +175,11 @@ export default async function AudiencePage({
       {data.state === "not-migrated" ? (
         <p className="feedback feedback-info" role="status">
           O módulo de audiência ainda não foi ativado no banco deste ambiente (migration do S15 pendente). Nada foi perdido.
+        </p>
+      ) : null}
+      {data.state === "forbidden" ? (
+        <p className="feedback feedback-error" role="alert">
+          Acesso restrito: apenas owner ou admin podem consultar e gerenciar dados de titulares (LGPD).
         </p>
       ) : null}
       {data.state === "no-workspace" ? (

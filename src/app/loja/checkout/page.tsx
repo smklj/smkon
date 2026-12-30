@@ -6,9 +6,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { cartLineKey, useCart, useCartReady } from "@/lib/store/cart-context";
 import type { ShippingOption, StorePaymentMethod } from "@/lib/store/types";
-import { maskCep, maskCpf, maskPhoneBr } from "@/lib/store/format";
+import { maskCep, maskCnpj, maskCpf, maskPhoneBr } from "@/lib/store/format";
 import { physicalSignature } from "@/lib/commerce/cart";
-import { formatBRL, interestFreeOffer } from "@/lib/commerce/pricing";
+import { formatBRL, interestFreeOffer, pixPriceCents } from "@/lib/commerce/pricing";
 import { formatDeliveryDays } from "@/lib/commerce/shipping";
 import {
   BRAZIL_UFS,
@@ -64,7 +64,9 @@ const EMPTY_VALUES: CheckoutFormValues = {
   name: "",
   email: "",
   document: "",
+  documentType: "CPF",
   phone: "",
+  notes: "",
   postalCode: "",
   street: "",
   number: "",
@@ -94,8 +96,14 @@ export default function LojaCheckoutPage() {
     couponMissingCents,
     refreshCart,
   } = useCart();
+  const [paymentMethod, setPaymentMethod] = useState<StorePaymentMethod>("pix");
   const terms = usePaymentTerms();
   const interestFree = interestFreeOffer(totalCents, terms);
+  const itemsAfterCouponCents = Math.max(0, totalCents - (hasPhysical && shippingOption ? shippingOption.priceCents : 0));
+  const pixDiscountedItems = pixPriceCents(itemsAfterCouponCents, terms);
+  const pixSavingsCents = pixDiscountedItems !== null ? Math.max(0, itemsAfterCouponCents - pixDiscountedItems) : 0;
+  const effectiveDisplayTotalCents =
+    paymentMethod === "pix" && pixSavingsCents > 0 ? Math.max(0, totalCents - pixSavingsCents) : totalCents;
   const hasDemoItems = items.some((i) => i.productId.startsWith("demo-"));
 
   const [values, setValues] = useState<CheckoutFormValues>(EMPTY_VALUES);
@@ -108,13 +116,13 @@ export default function LojaCheckoutPage() {
   const [quotesLoading, setQuotesLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<StorePaymentMethod>("pix");
   const [readiness, setReadiness] = useState<CheckoutReadiness | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<SubmitError | null>(null);
 
   const numberRef = useRef<HTMLInputElement>(null);
   const submittingRef = useRef(false);
+  const lastCapturedEmailRef = useRef<string>("");
   const itemsRef = useRef(items);
   useEffect(() => {
     itemsRef.current = items;
@@ -321,7 +329,14 @@ export default function LojaCheckoutPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           items: items.map((i) => ({ productId: i.productId, variantId: i.variantId ?? null, quantity: i.quantity })),
-          customer: { name: values.name, email: values.email, document: values.document, phone: values.phone },
+          customer: {
+            name: values.name,
+            email: values.email,
+            document: values.document,
+            documentType: values.documentType || "CPF",
+            phone: values.phone,
+          },
+          notes: values.notes?.trim() || undefined,
           shippingAddress: hasPhysical
             ? {
                 postalCode: values.postalCode,
@@ -500,7 +515,23 @@ export default function LojaCheckoutPage() {
                 spellCheck={false}
                 value={values.email}
                 onChange={(e) => setField("email", e.target.value)}
-                onBlur={() => touch("email")}
+                onBlur={() => {
+                  touch("email");
+                  const clean = values.email.trim().toLowerCase();
+                  if (clean && clean !== lastCapturedEmailRef.current && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean) && !hasDemoItems) {
+                    lastCapturedEmailRef.current = clean;
+                    void fetch("/api/store/abandoned-cart", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        email: clean,
+                        name: values.name,
+                        phone: values.phone,
+                        items: items.map((i) => ({ productId: i.productId, name: i.name, quantity: i.quantity, priceCents: i.priceCents })),
+                      }),
+                    }).catch(() => undefined);
+                  }
+                }}
                 error={errorFor("email")}
                 hint={
                   emailSuggestion ? (
@@ -528,17 +559,50 @@ export default function LojaCheckoutPage() {
                 onBlur={() => touch("phone")}
                 error={errorFor("phone")}
               />
+              <div className="chk-field">
+                <div className="chk-doc-toggle" role="group" aria-label="Tipo de documento">
+                  <button
+                    type="button"
+                    className={`chk-doc-pill${(values.documentType || "CPF") === "CPF" ? " is-active" : ""}`}
+                    onClick={() => {
+                      setValues((prev) => ({ ...prev, documentType: "CPF", document: maskCpf(prev.document) }));
+                    }}
+                  >
+                    Pessoa Física (CPF)
+                  </button>
+                  <button
+                    type="button"
+                    className={`chk-doc-pill${values.documentType === "CNPJ" ? " is-active" : ""}`}
+                    onClick={() => {
+                      setValues((prev) => ({ ...prev, documentType: "CNPJ", document: maskCnpj(prev.document) }));
+                    }}
+                  >
+                    Empresa (CNPJ)
+                  </button>
+                </div>
+                <CheckoutField
+                  id={FIELD_IDS.document}
+                  label={values.documentType === "CNPJ" ? "CNPJ" : "CPF"}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder={values.documentType === "CNPJ" ? "00.000.000/0000-00" : "000.000.000-00"}
+                  value={values.document}
+                  onChange={(e) =>
+                    setField("document", values.documentType === "CNPJ" ? maskCnpj(e.target.value) : maskCpf(e.target.value))
+                  }
+                  onBlur={() => touch("document")}
+                  error={errorFor("document")}
+                  hint="Salvo no pedido para o Mercado Pago e emissão da nota fiscal."
+                />
+              </div>
               <CheckoutField
-                id={FIELD_IDS.document}
-                label="CPF"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="000.000.000-00"
-                value={values.document}
-                onChange={(e) => setField("document", maskCpf(e.target.value))}
-                onBlur={() => touch("document")}
-                error={errorFor("document")}
-                hint="Exigido pelo Mercado Pago e para a nota fiscal."
+                id="chk-notes"
+                label="Observação de entrega"
+                optional
+                placeholder="Ex.: deixar na portaria, embrulhar para presente"
+                value={values.notes ?? ""}
+                onChange={(e) => setField("notes", e.target.value)}
+                className="chk-span-2"
               />
             </div>
           </section>
@@ -739,8 +803,16 @@ export default function LojaCheckoutPage() {
                 value="pix"
                 current={paymentMethod}
                 onSelect={setPaymentMethod}
-                title="Pix"
-                detail="QR Code e copia e cola na próxima tela. Aprovação em instantes."
+                title={
+                  terms.pixDiscountPercent && pixSavingsCents > 0
+                    ? `Pix (${terms.pixDiscountPercent}% de desconto — economize ${formatBRL(pixSavingsCents)})`
+                    : "Pix"
+                }
+                detail={
+                  terms.pixDiscountPercent && pixSavingsCents > 0
+                    ? `Total no Pix: ${formatBRL(effectiveDisplayTotalCents)}. QR Code e copia e cola com aprovação em instantes.`
+                    : "QR Code e copia e cola na próxima tela. Aprovação em instantes."
+                }
               />
               <PayOption
                 value="credit_card"

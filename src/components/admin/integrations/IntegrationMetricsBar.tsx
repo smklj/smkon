@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { centerSummary, type IntegrationItem, type WorkspaceIntegrations } from "@/lib/integrations/center";
 
@@ -27,6 +28,7 @@ export function IntegrationMetricsBar({ items, workspace }: Props) {
     setFeedback(null);
     let okCount = 0;
     let failCount = 0;
+    let rateLimited = false;
     try {
       for (const item of testableItems) {
         const res = await fetch("/api/admin/integrations/test", {
@@ -34,13 +36,19 @@ export function IntegrationMetricsBar({ items, workspace }: Props) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ id: item.testId }),
         });
+        if (res.status === 429) {
+          rateLimited = true;
+          break;
+        }
         const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
         if (res.ok && data?.ok) okCount += 1;
         else failCount += 1;
       }
       setFeedback({
-        tone: failCount === 0 ? "ok" : "error",
-        text: `Teste em lote concluído: ${okCount} aprovada(s) e ${failCount} com falha de ${testableItems.length} conector(es).`,
+        tone: !rateLimited && failCount === 0 ? "ok" : "error",
+        text: rateLimited
+          ? `Limite de testes atingido (HTTP 429) após ${okCount + failCount} de ${testableItems.length} conector(es). Aguarde 1 minuto para continuar.`
+          : `Teste em lote concluído: ${okCount} aprovada(s) e ${failCount} com falha de ${testableItems.length} conector(es).`,
       });
     } catch {
       setFeedback({ tone: "error", text: "Falha de rede ao executar o teste em lote das integrações." });
@@ -153,7 +161,11 @@ export function IntegrationMetricsBar({ items, workspace }: Props) {
           >
             {syncingMl ? "Sincronizando Mercado Livre..." : "Sincronizar Mercado Livre"}
           </button>
-        ) : null}
+        ) : (
+          <Link href="/admin#integracoes-titulo" className="button button-secondary">
+            Conectar Mercado Livre (OAuth)
+          </Link>
+        )}
       </div>
 
       {feedback ? (

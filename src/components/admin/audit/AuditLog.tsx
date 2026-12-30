@@ -247,6 +247,44 @@ export function AuditLog({ initialFilters, members, scope }: Props) {
           <button type="button" className="button button-ghost" onClick={clear} disabled={busy || (!hasFilters(form) && !filtered)}>
             Limpar
           </button>
+          {state.status === "ready" && state.entries.length > 0 ? (
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={busy}
+              onClick={() => {
+                const header = ["id", "quando", "ator", "papel", "acao", "entidade", "registro", "resumo"];
+                const esc = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+                const lines = [
+                  header.join(","),
+                  ...state.entries.map((entry) => {
+                    const actor = actorLabel(entry);
+                    return [
+                      entry.id,
+                      entry.occurredAt,
+                      actor.name,
+                      actor.role ?? "",
+                      entry.kind,
+                      entry.entity,
+                      entry.recordId ?? "",
+                      entry.summary,
+                    ]
+                      .map(esc)
+                      .join(",");
+                  }),
+                ];
+                const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `auditoria-smkon-${new Date().toISOString().slice(0, 10)}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              Exportar CSV
+            </button>
+          ) : null}
         </div>
       </form>
 

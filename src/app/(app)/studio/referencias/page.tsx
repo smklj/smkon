@@ -35,22 +35,22 @@ async function load(cursor: string | null): Promise<Data> {
     if (!user) return { state: "no-workspace" };
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return { state: "no-workspace" };
-    let page;
     let cursorReset = false;
-    try {
-      page = await listReferences(supabase, workspace.organizationId, { cursor });
-    } catch (error) {
-      if (isMissingReferencesTable(error)) return { state: "pending-migration" };
-      if (!(error instanceof InvalidCursorError)) throw error;
-      page = await listReferences(supabase, workspace.organizationId);
-      cursorReset = true;
-    }
-    const products = await listProducts(supabase, workspace.organizationId, { pageSize: 100 });
+    const [pageResult, products] = await Promise.all([
+      listReferences(supabase, workspace.organizationId, { cursor }).catch(async (error) => {
+        if (isMissingReferencesTable(error)) return "pending-migration" as const;
+        if (!(error instanceof InvalidCursorError)) throw error;
+        cursorReset = true;
+        return listReferences(supabase, workspace.organizationId);
+      }),
+      listProducts(supabase, workspace.organizationId, { pageSize: 100 }),
+    ]);
+    if (pageResult === "pending-migration") return { state: "pending-migration" };
     return {
       state: "ok",
       workspace,
-      references: page.items,
-      nextCursor: page.nextCursor,
+      references: pageResult.items,
+      nextCursor: pageResult.nextCursor,
       cursorReset,
       products: products.items.map((product) => ({ id: product.id, name: product.name })),
     };

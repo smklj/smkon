@@ -66,7 +66,7 @@ export function ContentList() {
               <p className="row-title">{item.title}</p>
               <p className="row-meta">
                 {item.product || "Sem produto"} · {item.channels?.join(", ") || "Sem canais"} · v{item.version} ·{" "}
-                {new Date(item.updated_at).toLocaleDateString("pt-BR")}
+                {new Date(item.updated_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
               </p>
             </div>
             <Badge tone={status.tone}>{status.label}</Badge>

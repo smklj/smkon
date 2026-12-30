@@ -4,10 +4,10 @@
 > **Para colocar a loja no ar hoje, leia também:** [`docs/GO_LIVE_HANDOFF.md`](GO_LIVE_HANDOFF.md).
 
 ## 1. Metadados da Sessão
-- **Data/Hora:** 29/12/2026
+- **Data/Hora:** 30/12/2026
 - **Branch Git Atual:** `main`
 - **Resumo do Objetivo Geral:**
-  1. Concluir 100% da **Auditoria V1** e da **Auditoria V2 (Loja + Painel de Controles)** — **CONCLUÍDO em código e aplicado em produção (Supabase + Cloudflare)**;
+  1. Concluir 100% da **Auditoria V1**, **Auditoria V2**, **Auditoria E-commerce V3** e **Auditoria Completa do Painel de Controles (Design, Estrutura, Funcionamento e Segurança)** — **CONCLUÍDO em código e aplicado em produção (Supabase + Cloudflare)**;
   2. Publicar o código em `origin/main` + Cloudflare Worker `smkon` e deixar checklist exato de configuração externa (Mercado Pago, Melhor Envio, Resend, Domínio Próprio e cadastro de catálogo) em `docs/GO_LIVE_HANDOFF.md`;
   3. Preservar as 3 frentes futuras (Content Studio v2, Agentes 24/7 e 17 Hubs de Integrações) para retomada posterior.
 
@@ -23,6 +23,15 @@
 - `[x]` **Painel Admin (`/admin/loja`):** modal unificado Criar/Editar produto em Reais, upload direto de fotos do PC com compressão WebP automática (`/api/admin/store/products/upload` + `/api/store/media/[orgId]/[file]`), gestão de variações (`ProductVariantsDialog` + `/api/admin/store/variants`), moderação de avaliações (`ReviewsModerationPanel` + `/api/admin/store/reviews`), configuração completa de `store_settings` (corrigindo HTTP 400 silencioso), zero `window.alert()` (catraca `alert-nativo = 0`).
 - `[x]` **Segurança & Infra Semana 1:** cron automático de expiração PIX (`/api/cron/expire-pix-orders` + trigger `*/30 * * * *` em `cloudflare.config.ts`/`cloudflare/worker.ts`), rate limit persistente no Postgres (`src/lib/security/store-rate-limit.ts` + migration `20261228120000_store_public_rate_limit_rpc.sql`), `Permissions-Policy: payment=(self)` e espelho no Git das 2 migrations aplicadas apenas em produção (`20261219193857` e `20261219194114`).
 - `[x]` **Auditoria V2 (Loja + Painel de Controles):** 10 P0 + 31 P1 + P2 resolvidos — cron liberado no proxy (`machine-routes.ts`), HTTP 404 real em produtos inexistentes, rollback atômico no checkout + expiração real no MP + migration `20261228183000_store_confirm_payment_card_retry_and_paid_at.sql` aplicada em produção, rastreio sem `?email=`, escape HTML em e-mails do suporte, RBAC em `/financeiro` e reconciliação ML, reset de senha em `/login`, modo claro do painel corrigido, `classe-btn-inexistente = 0` na catraca, SEO/OG/CSS P2 polidos.
+- `[x]` **Auditoria Completa V3 (Maturidade E-commerce End-to-End):**
+  - **Migration V3 (`supabase/migrations/20261229120000_store_v3_commerce_completeness.sql`):** **APLICADA em produção** (`customer_document` CPF/CNPJ, `pix_discount_cents`, NF-e, Melhor Envio, atributos fiscais/Shopping em `products`, `pix_discount_percent` + pixels em `store_settings`, cupons com `free_shipping`/`one_per_customer`, e tabelas de retenção/pós-venda).
+  - **Operação & Admin (`/admin/loja`):** modal completo de **Detalhe do Pedido (`OrderDetailDialog`)** com itens, variações, SKU, endereço, link WhatsApp, impressão de **Romaneio / Declaração de Conteúdo**, anexo de **NF-e/DANFE**, compra/impressão real de **Etiqueta Melhor Envio v2** (`/api/admin/store/orders/[id]/label`) e **Estorno real via Mercado Pago** (`/api/admin/store/orders/[id]/refund`); **Upload direto de arquivo digital** para o bucket `digital-products` (`/api/admin/store/products/upload-digital`); arquivamento de produto (`DELETE /api/admin/store/products`); painel real de **BI, Funil de Conversão, Alertas de Estoque Baixo e Exportação CSV** (`StoreAnalyticsPanel` + `/api/admin/store/analytics`).
+  - **Checkout, Pagamentos, Logística & Alertas:** suporte a **CPF e CNPJ** com validação matemática + observação de entrega, **desconto real no PIX** configurável, `statement_descriptor` dinâmico, webhook fail-closed do Melhor Envio (`/api/webhooks/melhor-envio`), alertas operacionais por e-mail ao lojista (nova venda paga + `refund_due`), cron de ciclo de vida (`/api/cron/store-lifecycle`: lembrete PIX 15 min, carrinho abandonado 2h e convite de avaliação pós-entrega), healthcheck `/api/health` e rate limit persistente em todas as rotas públicas.
+  - **Storefront, Marketing & Experiência do Cliente:** feeds **Google Merchant Center XML** (`/api/store/feeds/google-merchant.xml`) e **Meta Catalog CSV** (`/api/store/feeds/meta-catalog.csv`), **MarketingPixels** (GA4, Google Ads, Meta Pixel, TikTok) + **Meta CAPI server-side** estritamente condicionados ao consentimento LGPD, **Portal Meus Pedidos por código OTP de 6 dígitos** em `/loja/rastrear`, **Solicitação de Troca/Devolução (RMA)** e download de DANFE em `/loja/pedido/[code]`, **Perguntas & Respostas (Q&A)**, **"Avise-me quando chegar"**, vídeo e compartilhamento na PDP, estrelas de avaliação no `ProductCard`, barra horizontal de categorias no desktop, `mobile_image_url` + autoplay acessível no `HeroBanner`, **Newsletter** no rodapé e limpeza dos 4 assets obsoletos de mascote em `public/brand/`.
+- `[x]` **Auditoria Completa do Painel de Controles (Design, Estrutura, Funcionamento & Segurança):**
+  - **Segurança, Tenancy & Migrations (`20261229100000_panel_security_audit_hardening.sql` — APLICADA em produção):** `ensure_workspace()` travado para bootstrap único, `audit_redact()` recursivo em arrays JSONB (`proposals[]`), RLS financeiro (`store.revenue.read`), `store_coupons`, audiência/LGPD (`owner`/`admin`) e 9 tabelas OS-01 de suporte (`support.tickets.read`), triggers de auditoria em `product_reviews` e recursos de suporte; `STORE_ORGANIZATION_ID` fixado no Worker `smkon`; PKCE `recovery`/`invite` corrigido em `/auth/callback`; validação estrita de schema em `PUT /api/admin/store/quotes`; magic bytes + rate limit persistente no upload de fotos; `Cache-Control: private, no-store` em `/api/*` autenticadas; escape HTML no e-mail de ticket; `createServiceClientAs` no disconnect ML e orçamentos; RBAC em `/painel`, `/audiencia`, `/admin/studio` e `GET /api/actions/external`.
+  - **Design, Modo Claro & Acessibilidade WCAG AA:** `store.css` escopado sem vazamento de `:root`; `.toast` usando `var(--surface)`; tema sem FOUC via cookie SSR + cleanup no unmount; `--gold-ink: #80611f` e tokens AA no claro; superfícies do Studio e gráficos corrigidos no modo claro; `useModalA11y` compartilhado em todos os modais/drawers + sidebar mobile com `visibility: hidden` quando fechada.
+  - **Funcionamento & Estrutura:** sidebar agrupada em 4 seções com `/calendario` e filtro por `role`; `ReelsPreviewPlayer` corrigido; abas/labels/modal do `BannerMockupInspector`, `CreativeInspector`, `PostCarouselStudio` e `studio-client.tsx` corrigidos; `SupportAdminClient` com debounce/AbortController, feedback no drawer, confirmação inline, 11 inputs rotulados, equipe/SLA/CSAT e `role="tabpanel"`; `StoreAdminClient` (auto-slug, fuso `-03:00` de cupom, sem flicker de URL), `CouponsTable` (sem "Ativar" em expirados), `QuotesAdminPanel` (`data-label` mobile + centavos), exportação CSV em `AuditLog` e skeletons `loading.tsx`.
 - `[ ]` **Go-Live Externo (Owner):** configurar secrets no Worker `smkon` (Mercado Pago, Melhor Envio, Resend), cadastrar catálogo/dados legais em `/admin/loja` e rodar compra teste PIX. **Ver passo a passo completo em [`docs/GO_LIVE_HANDOFF.md`](GO_LIVE_HANDOFF.md).**
 
 ### B) Frentes Futuras Preservadas (Pós Go-Live da Loja)
@@ -41,11 +50,11 @@
 
 ---
 
-## 4. Baseline Técnica Validada (29/12/2026)
+## 4. Baseline Técnica Validada (30/12/2026)
 - `npm run typecheck` (`next typegen && tsc --noEmit`): **0 erros**
-- `npm run test:unit` (`node --test "tests/unit/**/*.test.ts"`): **1.018 / 1.018 passando**
-- `npx eslint` nos arquivos modificados/criados: **0 erros, 0 avisos**
-- `npm run build:vinext` + `npm run check:worker`: **494 arquivos, 1,12 MB gzip** (limite 3,00 MB)
+- `npm run test:unit` (`node --test "tests/unit/**/*.test.ts"`): **1.031 / 1.031 passando**
+- `npx eslint` nos arquivos modificados/criados: **0 erros**
+- `npm run build:vinext` + `npm run check:worker`: **523 arquivos, 1,17 MB gzip** (limite 3,00 MB)
 
 ---
 

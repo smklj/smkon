@@ -17,7 +17,6 @@
     opacity var(--dur-1) var(--ease-out);
 }
 .row { transition: background-color var(--dur-2) var(--ease-out); }
-.rows .row:hover { background-color: rgba(255, 255, 255, 0.02); }
 .button:not(:disabled):active, .icon-button:active { transform: scale(0.98); }
 .app-nav-item .app-nav-icon { transition: transform var(--dur-2) var(--ease-out), color var(--dur-1) var(--ease-out); }
 .app-nav-item:hover .app-nav-icon { transform: translateX(1px); }
@@ -79,12 +78,12 @@
 .toast {
   pointer-events: auto; display: flex; align-items: flex-start; gap: 10px;
   padding: 12px 12px 12px 14px; border-radius: var(--radius); border: 1px solid var(--line-strong);
-  background: rgba(26, 26, 26, 0.96); backdrop-filter: blur(10px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); font-size: 13px; color: var(--text);
+  background: var(--surface); backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-md); font-size: 13px; color: var(--text);
   animation: toast-in var(--dur-3) var(--ease-out);
 }
 .toast p { flex: 1; padding-top: 1px; }
-.toast-icon { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.08); }
+.toast-icon { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); }
 .toast-ok .toast-icon { color: var(--ok); }
 .toast-error { border-color: rgba(255, 107, 107, 0.4); }
 .toast-error .toast-icon { color: var(--danger); }

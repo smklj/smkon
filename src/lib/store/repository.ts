@@ -48,14 +48,20 @@ export type ListStoreProductsOptions = {
  * separadamente (3 idas ao banco por página). `cache` do React deduplica dentro da renderização;
  * fora dela (rotas de API) só repassa a chamada.
  */
+function configuredStoreOrgId(): string | null {
+  const id = (process.env.STORE_ORGANIZATION_ID || process.env.STORE_DEFAULT_ORGANIZATION_ID || "").trim();
+  return id || null;
+}
+
 export const getStoreSettings = cache(async function getStoreSettings(orgId?: string): Promise<StoreSettings> {
   const supabase = createServiceClient();
   if (!supabase) return getDefaultStoreSettings(orgId);
 
   try {
+    const pinnedOrgId = orgId || configuredStoreOrgId();
     let query = supabase.from("store_settings").select("*");
-    if (orgId) {
-      query = query.eq("organization_id", orgId);
+    if (pinnedOrgId) {
+      query = query.eq("organization_id", pinnedOrgId);
     }
     const { data, error } = await query.order("updated_at", { ascending: false }).limit(1).maybeSingle();
 
@@ -99,10 +105,13 @@ export const getStoreSettings = cache(async function getStoreSettings(orgId?: st
       legal_document: row.legal_document ? String(row.legal_document) : null,
       legal_address: row.legal_address ? String(row.legal_address) : null,
       support_hours_label: row.support_hours_label ? String(row.support_hours_label) : null,
+      store_alert_email: row.store_alert_email ? String(row.store_alert_email) : null,
+      meta_pixel_id: row.meta_pixel_id ? String(row.meta_pixel_id) : null,
+      ga4_measurement_id: row.ga4_measurement_id ? String(row.ga4_measurement_id) : null,
+      google_ads_id: row.google_ads_id ? String(row.google_ads_id) : null,
+      tiktok_pixel_id: row.tiktok_pixel_id ? String(row.tiktok_pixel_id) : null,
       payment_terms: normalizePaymentTerms({
-        // O checkout (RPC store_create_order) ainda não aplica desconto Pix: anunciar sem cobrar
-        // seria publicidade enganosa. Liga no L4, junto com a regra no servidor.
-        pixDiscountPercent: null,
+        pixDiscountPercent: row.pix_discount_percent ?? null,
         maxInterestFreeInstallments: row.max_interest_free_installments,
         minInstallmentCents: row.min_installment_cents,
       }),
@@ -118,6 +127,7 @@ export async function saveStoreSettings(
   settings: Partial<StoreSettings> & {
     max_interest_free_installments?: number | null;
     min_installment_cents?: number;
+    pix_discount_percent?: number | null;
     updated_by?: string | null;
   },
   /** Opcional (Painel A2): cliente service role que informa o autor à trilha de auditoria. */
@@ -166,19 +176,46 @@ export async function saveStoreSettings(
       ? { max_interest_free_installments: settings.max_interest_free_installments }
       : {}),
     ...(settings.min_installment_cents !== undefined ? { min_installment_cents: settings.min_installment_cents } : {}),
+    ...(settings.pix_discount_percent !== undefined ? { pix_discount_percent: settings.pix_discount_percent } : {}),
     ...(settings.legal_business_name !== undefined ? { legal_business_name: settings.legal_business_name } : {}),
     ...(settings.legal_document !== undefined ? { legal_document: settings.legal_document } : {}),
     ...(settings.legal_address !== undefined ? { legal_address: settings.legal_address } : {}),
     ...(settings.support_hours_label !== undefined ? { support_hours_label: settings.support_hours_label } : {}),
+    ...(settings.store_alert_email !== undefined ? { store_alert_email: settings.store_alert_email } : {}),
+    ...(settings.meta_pixel_id !== undefined ? { meta_pixel_id: settings.meta_pixel_id } : {}),
+    ...(settings.ga4_measurement_id !== undefined ? { ga4_measurement_id: settings.ga4_measurement_id } : {}),
+    ...(settings.google_ads_id !== undefined ? { google_ads_id: settings.google_ads_id } : {}),
+    ...(settings.tiktok_pixel_id !== undefined ? { tiktok_pixel_id: settings.tiktok_pixel_id } : {}),
     ...(settings.updated_by !== undefined ? { updated_by: settings.updated_by } : {}),
     updated_at: new Date().toISOString(),
-  };
+  } as TablesInsert<"store_settings">;
 
-  const { error } = await supabase
+  let { error } = await supabase
     .from("store_settings")
     .upsert(payload, { onConflict: "organization_id" })
     .select()
     .single();
+
+  // Retrocompatibilidade: se as colunas V3 ainda não foram migradas no banco remoto, salva sem elas.
+  if (error && /column .* does not exist/i.test(error.message)) {
+    const fallbackPayload = { ...(payload as Record<string, unknown>) };
+    for (const col of [
+      "pix_discount_percent",
+      "store_alert_email",
+      "meta_pixel_id",
+      "ga4_measurement_id",
+      "google_ads_id",
+      "tiktok_pixel_id",
+    ]) {
+      delete fallbackPayload[col];
+    }
+    const retry = await supabase
+      .from("store_settings")
+      .upsert(fallbackPayload as TablesInsert<"store_settings">, { onConflict: "organization_id" })
+      .select()
+      .single();
+    error = retry.error;
+  }
 
   if (error) {
     log("error", "store.saveStoreSettings", { error: error.message });
@@ -248,6 +285,13 @@ function mapProductRow(row: Record<string, unknown>): StoreProduct {
     digital_delivery_type: (row.digital_delivery_type as unknown as StoreDigitalDeliveryType) || null,
     digital_benefits: benefits,
     digital_instructions: row.digital_instructions ? String(row.digital_instructions) : null,
+    brand: row.brand ? String(row.brand) : null,
+    gtin_ean: row.gtin_ean ? String(row.gtin_ean) : null,
+    ncm: row.ncm ? String(row.ncm) : null,
+    cost_cents: row.cost_cents !== null && row.cost_cents !== undefined ? Number(row.cost_cents) : null,
+    video_url: row.video_url ? String(row.video_url) : null,
+    seo_title: row.seo_title ? String(row.seo_title) : null,
+    seo_description: row.seo_description ? String(row.seo_description) : null,
     score: row.score !== null && row.score !== undefined ? Number(row.score) : null,
     updated_at: String(row.updated_at || new Date().toISOString()),
     // Coluna da migration L1b: sem ela (banco ainda não migrado) o produto segue sem variação.
@@ -332,6 +376,35 @@ async function attachVariantSummaries(
   for (const product of withVariants) {
     const summary: VariantSummary | null = summarizeVariants(product.price_cents, product.track_inventory, byProduct.get(product.id) ?? []);
     product.variant_summary = summary;
+  }
+}
+
+/** Anexa resumo de avaliações aprovadas em uma consulta em lote para exibir estrelas nos cards. */
+async function attachReviewSummaries(
+  supabase: NonNullable<ReturnType<typeof createServiceClient>>,
+  products: StoreProduct[],
+): Promise<void> {
+  const ids = products.filter((p) => p.fulfillment_mode !== "external_affiliate" && !isDemoProductId(p.id)).map((p) => p.id);
+  if (ids.length === 0) return;
+  const { data, error } = await supabase
+    .from("product_reviews")
+    .select("product_id, rating")
+    .in("product_id", ids)
+    .eq("status", "approved")
+    .limit(2000);
+  if (error || !data) return;
+  const byProduct = new Map<string, Array<{ rating: number; status: "approved" }>>();
+  for (const row of data as unknown as Array<{ product_id: string; rating: number }>) {
+    const pid = String(row.product_id);
+    const list = byProduct.get(pid) ?? [];
+    list.push({ rating: Number(row.rating), status: "approved" });
+    byProduct.set(pid, list);
+  }
+  for (const product of products) {
+    const list = byProduct.get(product.id);
+    if (list && list.length > 0) {
+      product.review_summary = summarizeReviews(list);
+    }
   }
 }
 
@@ -475,8 +548,9 @@ export async function listStoreProducts(
       .eq("is_published_in_store", true)
       .eq("status", "active");
 
-    if (options.organizationId) {
-      query = query.eq("organization_id", options.organizationId);
+    const effectiveOrgId = options.organizationId || configuredStoreOrgId();
+    if (effectiveOrgId) {
+      query = query.eq("organization_id", effectiveOrgId);
     }
 
     // Categoria e busca chegam da URL: só o termo saneado entra no filtro (sem curinga, vírgula
@@ -516,7 +590,22 @@ export async function listStoreProducts(
 
     const search = sanitizeSearchTerm(options.search);
     if (search) {
-      query = query.or(`name.ilike.%${search}%,short_description.ilike.%${search}%,category.ilike.%${search}%`);
+      const tokens = search
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2)
+        .slice(0, 4);
+      if (tokens.length > 1) {
+        for (const token of tokens) {
+          query = query.or(
+            `name.ilike.%${token}%,short_description.ilike.%${token}%,description.ilike.%${token}%,category.ilike.%${token}%,sku.ilike.%${token}%`,
+          );
+        }
+      } else {
+        query = query.or(
+          `name.ilike.%${search}%,short_description.ilike.%${search}%,description.ilike.%${search}%,category.ilike.%${search}%,sku.ilike.%${search}%`,
+        );
+      }
     }
 
     switch (options.sort) {
@@ -550,7 +639,7 @@ export async function listStoreProducts(
       return catalogFallback(options, "no_rows");
     }
     const products = rows.map(mapProductRow);
-    await attachVariantSummaries(supabase, products);
+    await Promise.all([attachVariantSummaries(supabase, products), attachReviewSummaries(supabase, products)]);
     return {
       products,
       total: count ?? rows.length,
@@ -967,6 +1056,11 @@ export async function getStoreOrderByCode(
             : null,
       tracking_code: orderRow.tracking_code ? String(orderRow.tracking_code) : null,
       tracking_url: orderRow.tracking_url ? String(orderRow.tracking_url) : null,
+      invoice_number: orderRow.invoice_number ? String(orderRow.invoice_number) : null,
+      invoice_key: orderRow.invoice_key ? String(orderRow.invoice_key) : null,
+      invoice_url: orderRow.invoice_url ? String(orderRow.invoice_url) : null,
+      pix_discount_cents: Number(orderRow.pix_discount_cents ?? 0),
+      notes: orderRow.notes ? String(orderRow.notes) : null,
       paid_at: orderRow.paid_at ? String(orderRow.paid_at) : null,
       created_at: String(orderRow.created_at),
       items: itemsRows.map((item) => {

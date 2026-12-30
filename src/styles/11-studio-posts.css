@@ -17,11 +17,12 @@
 }
 
 .post-preview-pane {
-  background: radial-gradient(circle at 50% 30%, rgba(37, 99, 255, 0.08) 0%, transparent 70%), #080d12;
-  border: 1px solid rgba(37, 99, 255, 0.25);
-  border-radius: var(--radius-md);
+  background: radial-gradient(circle at 50% 30%, rgba(184, 150, 74, 0.08) 0%, transparent 70%), #080d12;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   padding: 24px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-md);
+  color: #f8f7f3;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -44,11 +45,11 @@
 }
 
 .post-kind-badge {
-  font-family: var(--font-sora), sans-serif;
+  font-family: var(--font-display-stack);
   font-size: 12px;
   font-weight: 700;
-  color: #00f0ff;
-  background: rgba(0, 240, 255, 0.1);
+  color: #d4b263;
+  background: rgba(184, 150, 74, 0.16);
   padding: 3px 8px;
   border-radius: 4px;
 }
@@ -130,24 +131,24 @@
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
-  color: var(--muted);
+  color: #c9c7bf;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
   white-space: nowrap;
 }
 
 .thumb-card:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 
 .thumb-card.active {
-  background: rgba(37, 99, 255, 0.2);
-  border-color: #2563ff;
-  color: #fff;
+  background: rgba(184, 150, 74, 0.22);
+  border-color: #c9a452;
+  color: #ffffff;
 }
 
 .thumb-num {
@@ -156,8 +157,8 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #2563ff;
-  color: #fff;
+  background: #c9a452;
+  color: #141414;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -182,6 +183,7 @@
   margin-bottom: 10px;
 }
 
+.caption-header-row h3,
 .caption-header-row h4 {
   font-size: 13px;
   font-weight: 700;
@@ -207,7 +209,7 @@
 }
 
 .caption-text-body {
-  font-family: var(--font-inter), sans-serif;
+  font-family: var(--font-sans-stack);
   font-size: 12px;
   line-height: 1.6;
   color: #cbd5e1;
@@ -239,18 +241,18 @@
   font-weight: 600;
   padding: 8px 12px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 
 .btn-ai-post:hover {
-  background: rgba(37, 99, 255, 0.15);
-  border-color: #2563ff;
-  color: #00f0ff;
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold-ink);
 }
 
 /* Content Studio — assistente de IA (Gemini) */

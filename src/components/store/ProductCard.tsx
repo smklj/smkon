@@ -115,6 +115,14 @@ export function ProductCard({ product, priority = false }: { product: StoreProdu
             </Link>
           </h3>
 
+          {product.review_summary && product.review_summary.count > 0 && (
+            <p className="pcard-rating" aria-label={`Avaliação ${product.review_summary.average.toFixed(1)} de 5 (${product.review_summary.count})`}>
+              <span className="pcard-rating-star" aria-hidden="true">★</span>
+              <strong>{product.review_summary.average.toFixed(1).replace(".", ",")}</strong>
+              <span className="pcard-rating-count">({product.review_summary.count})</span>
+            </p>
+          )}
+
           <div className="pcard-price" aria-label={card.accessiblePrice}>
             <div aria-hidden="true">
               {card.compareAtCents !== null && (

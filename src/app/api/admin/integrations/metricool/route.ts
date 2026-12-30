@@ -4,7 +4,8 @@ import { requirePanelPermission } from "@/lib/admin/access";
 import { createServiceClientAs } from "@/lib/admin/service-actor";
 import { isMissingSchemaObject } from "@/lib/tenancy/members";
 import { errorFields, log } from "@/lib/observability/log";
-import { checkStoreRateLimit, sha256Hex } from "@/lib/security/store-security";
+import { sha256Hex } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 import { validateMetricoolCredentials } from "@/lib/admin/integration-input";
 import { createMetricoolClient } from "@/lib/integrations/metricool/client";
 import { loadMetricoolKeyring, sealMetricoolToken } from "@/lib/integrations/metricool/credentials";
@@ -30,7 +31,12 @@ export async function PUT(request: Request) {
     if ("response" in ctx) return ctx.response;
     const { user, workspace } = ctx;
 
-    const limit = checkStoreRateLimit(`admin-metricool-save:${user.id}`, 5, 60_000);
+    const limit = await consumeStoreRateLimit({
+      scope: "admin_metricool_save",
+      subject: user.id,
+      maxRequests: 5,
+      windowMs: 60_000,
+    });
     if (!limit.allowed) {
       return NextResponse.json(
         { error: `Muitas tentativas. Tente de novo em ${limit.retryAfterSec} s.`, code: "rate_limited" },
@@ -45,13 +51,13 @@ export async function PUT(request: Request) {
     const { blogId, userToken } = parsed.value;
 
     const service = createServiceClientAs(user.id);
-    if (!service) return jsonError(503, "service_not_configured", "Chave de servidor do Supabase ausente: cadastre SUPABASE_SECRET_KEY.");
+    if (!service) return jsonError(503, "service_not_configured", "Serviço administrativo indisponível no momento.");
 
     let keyring;
     try {
       keyring = loadMetricoolKeyring();
     } catch {
-      return jsonError(503, "encryption_key_missing", "Chave de cifragem ausente ou inválida: cadastre INTEGRATION_TOKEN_ENCRYPTION_KEY.");
+      return jsonError(503, "encryption_key_missing", "Configuração de criptografia de integrações indisponível no servidor.");
     }
 
     const client = createMetricoolClient({ userToken });

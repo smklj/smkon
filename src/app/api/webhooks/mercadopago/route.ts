@@ -6,10 +6,11 @@ import { verifyMercadoPagoWebhook } from "@/lib/integrations/mercado-pago/valida
 import { getMercadoPagoAccessToken, getMercadoPagoPayment } from "@/lib/integrations/mercado-pago/client";
 import { createDeliveryToken, finalizeDigitalDeliveries, siteBaseUrl, type DeliveryToken } from "@/lib/store/digital-delivery-service";
 import { sendStoreEmail } from "@/lib/store/email";
-import { buildPaymentApprovedEmail } from "@/lib/store/order-emails";
+import { buildOwnerNewSaleEmail, buildOwnerRefundDueEmail, buildPaymentApprovedEmail } from "@/lib/store/order-emails";
 import { getStoreSettings } from "@/lib/store/repository";
 import { isOrderClosed } from "@/lib/commerce/digital-delivery";
 import { recordPurchaseEvent } from "@/lib/analytics/server";
+import { sendMetaCapiPurchase } from "@/lib/analytics/meta-capi";
 import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
 
 function mapMercadoPagoStatus(status: string): "pending" | "approved" | "rejected" | "refunded" | "cancelled" {
@@ -218,13 +219,44 @@ export async function POST(request: NextRequest) {
         externalPaymentId: String(dataId),
         amountCents,
       });
+      const alertSettings = await getStoreSettings(order.organization_id).catch(() => null);
+      const ownerAlertEmail = alertSettings?.store_alert_email || alertSettings?.support_email || process.env.STORE_ALERT_EMAIL;
+      if (ownerAlertEmail) {
+        await sendStoreEmail({
+          to: ownerAlertEmail,
+          ...buildOwnerRefundDueEmail({
+            storeName: alertSettings?.store_name || "SMKON Loja",
+            orderCode: externalReference,
+            amountCents,
+            externalPaymentId: String(dataId),
+            siteUrl: siteBaseUrl(),
+          }),
+        }).catch(() => undefined);
+      }
       return NextResponse.json({ ok: true, source: "rpc", conflict: "payment_on_cancelled_order" });
     }
 
     const idempotent = resultObj.idempotent === true;
+    const storeSettings = mappedStatus === "approved" && !orderClosed
+      ? await getStoreSettings(order.organization_id).catch(() => null)
+      : null;
 
     if (mappedStatus === "approved" && !orderClosed) {
-      await recordPurchaseEvent(supabase, order);
+      const funnelRes = await recordPurchaseEvent(supabase, order);
+      // Meta Conversions API server-side (só envia se houve consentimento de medição e CAPI configurada).
+      if (funnelRes.stored && !idempotent) {
+        await sendMetaCapiPurchase({
+          pixelId: storeSettings?.meta_pixel_id,
+          orderId: order.id,
+          orderCode: order.order_code,
+          totalCents: expectedTotalCents || amountCents,
+          customerEmail: order.customer_email,
+          customerPhone: (orderData as Record<string, unknown>)?.customer_phone
+            ? String((orderData as Record<string, unknown>).customer_phone)
+            : null,
+          siteUrl: siteBaseUrl(),
+        }).catch(() => undefined);
+      }
     }
 
     if (mappedStatus === "approved" && order.payment_status !== "approved" && !idempotent) {
@@ -248,7 +280,6 @@ export async function POST(request: NextRequest) {
       !orderClosed &&
       (!order.has_digital_items || order.has_physical_items)
     ) {
-      const storeSettings = await getStoreSettings(order.organization_id).catch(() => null);
       const emailRes = await sendStoreEmail({
         to: order.customer_email,
         ...buildPaymentApprovedEmail({
@@ -261,6 +292,27 @@ export async function POST(request: NextRequest) {
         }),
       });
       log("info", "mp.webhook.payment_approved_email", { orderCode: externalReference, sent: emailRes.sent });
+    }
+
+    // Alerta operacional para o lojista quando uma venda é aprovada
+    if (mappedStatus === "approved" && order.payment_status !== "approved" && !idempotent && !orderClosed) {
+      const ownerAlertEmail = storeSettings?.store_alert_email || storeSettings?.support_email || process.env.STORE_ALERT_EMAIL;
+      if (ownerAlertEmail && ownerAlertEmail.toLowerCase() !== order.customer_email.toLowerCase()) {
+        await sendStoreEmail({
+          to: ownerAlertEmail,
+          ...buildOwnerNewSaleEmail({
+            storeName: storeSettings?.store_name || "SMKON Loja",
+            orderCode: order.order_code,
+            customerName: order.customer_name,
+            customerEmail: order.customer_email,
+            totalCents: expectedTotalCents || amountCents,
+            paymentMethod: mappedMethod,
+            hasPhysical: Boolean(order.has_physical_items),
+            hasDigital: Boolean(order.has_digital_items),
+            siteUrl: siteBaseUrl(),
+          }),
+        }).catch(() => undefined);
+      }
     }
 
     if (mappedStatus === "cancelled" || mappedStatus === "rejected" || mappedStatus === "refunded") {

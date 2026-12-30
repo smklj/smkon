@@ -1,8 +1,9 @@
 import { contactExportResponse } from "@/lib/audience/export";
-import { exportContactData } from "@/lib/audience/repository";
+import { exportContactData, getContact } from "@/lib/audience/repository";
 import { canManageAudience } from "@/lib/audience/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { log } from "@/lib/observability/log";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/validation/fields";
 import { findWorkspace } from "@/lib/tenancy/service";
@@ -17,6 +18,20 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (error || !user) return jsonError(401, "not_authenticated", "Não autenticado.");
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace || !canManageAudience(workspace.role)) return jsonError(403, "forbidden", "Apenas owner ou admin exportam dados de titulares.");
+
+    const limit = await consumeStoreRateLimit({
+      scope: "admin_audience_export",
+      subject: user.id,
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
+    if (!limit.allowed) {
+      return jsonError(429, "rate_limited", `Muitas exportações seguidas. Tente novamente em ${limit.retryAfterSec} s.`);
+    }
+
+    const contact = await getContact(supabase, workspace.organizationId, id);
+    if (!contact) return jsonError(404, "not_found", "Contato não encontrado neste workspace.");
+
     const data = await exportContactData(supabase, id);
     log("info", "audience.export", { organizationId: workspace.organizationId, contactId: id });
     return contactExportResponse(id, data);

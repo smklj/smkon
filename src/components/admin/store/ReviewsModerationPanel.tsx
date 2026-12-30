@@ -178,7 +178,11 @@ export function ReviewsModerationPanel({ onPendingCount }: { onPendingCount?: (c
           </button>
         </div>
       ) : loading ? (
-        <p className="muted">Carregando avaliações…</p>
+        <div className="skeleton-list" aria-busy="true" aria-label="Carregando avaliações">
+          <span />
+          <span />
+          <span />
+        </div>
       ) : reviews.length === 0 ? (
         <div className="store-admin-card">
           <p className="muted" style={{ margin: 0 }}>
@@ -219,7 +223,7 @@ export function ReviewsModerationPanel({ onPendingCount }: { onPendingCount?: (c
                 )}
               </div>
 
-              {review.title ? <h4 style={{ margin: 0, fontSize: "14px", color: "var(--text)" }}>{review.title}</h4> : null}
+              {review.title ? <h3 style={{ margin: 0, fontSize: 14, color: "var(--text)" }}>{review.title}</h3> : null}
               <p style={{ margin: 0, fontSize: "13px", color: "var(--text-2)", whiteSpace: "pre-wrap", lineHeight: 1.55 }}>
                 {review.body}
               </p>

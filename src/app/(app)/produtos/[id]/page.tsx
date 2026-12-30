@@ -37,9 +37,11 @@ async function load(id: string): Promise<Data | null> {
     if (!user) return null;
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return null;
-    const product = await getProduct(supabase, workspace.organizationId, id);
+    const [product, evidence] = await Promise.all([
+      getProduct(supabase, workspace.organizationId, id),
+      listEvidence(supabase, workspace.organizationId, id),
+    ]);
     if (!product) return null;
-    const evidence = await listEvidence(supabase, workspace.organizationId, id);
     return { state: "ok", workspace, product, evidence };
   } catch (error) {
     log("error", "page.produto", errorFields(error));
@@ -136,13 +138,13 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
                   <div className="row-main">
                     <p className="row-meta">
                       {EVIDENCE_KIND_META[item.kind].label}
-                      {value ? ` · ${value}` : ""} · observada em {new Date(item.observed_at).toLocaleDateString("pt-BR")}
+                      {value ? ` · ${value}` : ""} · observada em {new Date(item.observed_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                     </p>
                     <p className="evidence-claim">{item.claim}</p>
                     <a className="evidence-source" href={item.source_url} target="_blank" rel="noopener noreferrer nofollow">{item.source_url}</a>
                     {item.review_status !== "pending" ? (
                       <p className="row-meta">
-                        {REVIEW_LABEL[item.review_status]} em {item.reviewed_at ? new Date(item.reviewed_at).toLocaleDateString("pt-BR") : "—"}
+                        {REVIEW_LABEL[item.review_status]} em {item.reviewed_at ? new Date(item.reviewed_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—"}
                         {item.review_note ? ` · ${item.review_note}` : ""}
                       </p>
                     ) : canEdit ? (

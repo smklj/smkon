@@ -89,7 +89,10 @@ export function PostCarouselStudio({
       canvas.width = width * scale;
       canvas.height = height * scale;
       const ctx = canvas.getContext("2d");
-      if (!ctx) return;
+      if (!ctx) {
+        setDownloading(false);
+        return;
+      }
 
       const img = new Image();
       const svgBlob = new Blob([slideSvg], { type: "image/svg+xml;charset=utf-8" });
@@ -168,7 +171,7 @@ export function PostCarouselStudio({
             </span>
           </div>
 
-          <div className="post-action-buttons">
+          <div>
             <button
               type="button"
               className="btn-canvas-action primary"
@@ -208,6 +211,7 @@ export function PostCarouselStudio({
                 className="carousel-nav-btn prev"
                 onClick={handlePrevSlide}
                 title="Slide anterior"
+                aria-label="Slide anterior"
               >
                 ‹
               </button>
@@ -216,6 +220,7 @@ export function PostCarouselStudio({
                 className="carousel-nav-btn next"
                 onClick={handleNextSlide}
                 title="Próximo slide"
+                aria-label="Próximo slide"
               >
                 ›
               </button>
@@ -243,7 +248,7 @@ export function PostCarouselStudio({
         {/* Caixa de Legenda & Hashtags formatada */}
         <div className="caption-preview-box">
           <div className="caption-header-row">
-            <h4>Legenda &amp; Hashtags Prontas para o Post</h4>
+            <h3>Legenda &amp; Hashtags Prontas para o Post</h3>
             <button
               type="button"
               className="btn-copy-caption"
@@ -261,7 +266,7 @@ export function PostCarouselStudio({
 
       {/* Coluna 2: Controles & Automação do Post */}
       <div className="mockup-controls-card">
-        <h4 className="controls-title">Motor de Posts &amp; Carrosséis</h4>
+        <h3 className="controls-title">Motor de Posts &amp; Carrosséis</h3>
 
         {/* Geração a partir de modelos determinísticos (sem IA). */}
         <div className="field-compact">
@@ -320,44 +325,44 @@ export function PostCarouselStudio({
         </div>
 
         {/* Edição do Slide Atual */}
-        <div className="field-compact">
-          <label>Título do Slide (Sora 900)</label>
+        <label className="field-compact">
+          <span>Título do Slide</span>
           <input
             type="text"
             value={activeSlide.headline}
             onChange={(e) => handleUpdateActiveSlide("headline", e.target.value)}
           />
-        </div>
+        </label>
 
-        <div className="field-compact">
-          <label>Texto em Destaque (Caixa Colorida)</label>
+        <label className="field-compact">
+          <span>Texto em Destaque (Caixa Colorida)</span>
           <input
             type="text"
             value={activeSlide.highlightText || ""}
             onChange={(e) => handleUpdateActiveSlide("highlightText", e.target.value)}
           />
-        </div>
+        </label>
 
-        <div className="field-compact">
-          <label>Selo do Slide (Badge)</label>
+        <label className="field-compact">
+          <span>Selo do Slide (Badge)</span>
           <input
             type="text"
             value={activeSlide.badge}
             onChange={(e) => handleUpdateActiveSlide("badge", e.target.value)}
           />
-        </div>
+        </label>
 
-        <div className="field-compact">
-          <label>Corpo do Texto</label>
+        <label className="field-compact">
+          <span>Corpo do Texto</span>
           <textarea
             rows={3}
             value={activeSlide.bodyText}
             onChange={(e) => handleUpdateActiveSlide("bodyText", e.target.value)}
           />
-        </div>
+        </label>
 
-        <div className="field-compact">
-          <label>Expressão do Mascote SMK 3D</label>
+        <label className="field-compact">
+          <span>Estilo Visual do Destaque</span>
           <select
             value={activeSlide.mascotExpression}
             onChange={(e) =>
@@ -370,17 +375,17 @@ export function PostCarouselStudio({
               </option>
             ))}
           </select>
-        </div>
+        </label>
 
-        <div className="field-compact">
-          <label>Chamada de Rodapé (CTA)</label>
+        <label className="field-compact">
+          <span>Chamada de Rodapé (CTA)</span>
           <input
             type="text"
             value={activeSlide.callToAction || ""}
             onChange={(e) => handleUpdateActiveSlide("callToAction", e.target.value)}
             placeholder="Ex.: Comente QUERO ou Deslize ➔"
           />
-        </div>
+        </label>
       </div>
     </div>
   );

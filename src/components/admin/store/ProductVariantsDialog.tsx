@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { StoreProduct } from "@/lib/store/types";
 import { formatCents } from "@/lib/admin/table";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 
 type VariantRow = {
   id: string;
@@ -128,18 +129,9 @@ export function ProductVariantsDialog({
     };
   }, [applyVariantsResult, product.id]);
 
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLElement>("input, button")?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      previous?.focus?.();
-    };
-  }, [busy, onClose]);
+  useModalA11y(dialogRef, true, () => {
+    if (!busy) onClose();
+  });
 
   const handleSaveAxes = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,10 +139,17 @@ export function ProductVariantsDialog({
     setBusy(true);
     setNotice(null);
     try {
+      const seen = new Set<string>();
       const parsedAxes = axesInput
         .split(",")
         .map((s) => s.trim())
-        .filter(Boolean);
+        .filter((s) => {
+          if (!s) return false;
+          const key = s.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
       if (parsedAxes.length > 3) {
         setNotice({ type: "err", text: "Informe no máximo 3 opções (ex.: Cor, Tamanho, Voltagem)." });
         return;

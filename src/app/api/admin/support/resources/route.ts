@@ -47,13 +47,13 @@ export async function GET() {
       notificationsRes,
     ] = await Promise.all([
       getSupportSettings(db, organizationId),
-      db.from("support_queues").select("*").eq("organization_id", organizationId).order("name"),
-      db.from("support_categories").select("*").eq("organization_id", organizationId).order("sort_order"),
-      db.from("support_agents").select("*").eq("organization_id", organizationId).order("display_name"),
-      db.from("support_templates").select("*").eq("organization_id", organizationId).order("category"),
-      db.from("support_articles").select("*").eq("organization_id", organizationId).order("updated_at", { ascending: false }),
-      db.from("support_incidents").select("*").eq("organization_id", organizationId).order("started_at", { ascending: false }),
-      db.from("support_sla_rules").select("*").eq("organization_id", organizationId).order("priority"),
+      db.from("support_queues").select("*").eq("organization_id", organizationId).order("name").limit(100),
+      db.from("support_categories").select("*").eq("organization_id", organizationId).order("sort_order").limit(100),
+      db.from("support_agents").select("*").eq("organization_id", organizationId).order("display_name").limit(100),
+      db.from("support_templates").select("*").eq("organization_id", organizationId).order("category").limit(200),
+      db.from("support_articles").select("*").eq("organization_id", organizationId).order("updated_at", { ascending: false }).limit(200),
+      db.from("support_incidents").select("*").eq("organization_id", organizationId).order("started_at", { ascending: false }).limit(100),
+      db.from("support_sla_rules").select("*").eq("organization_id", organizationId).order("priority").limit(100),
       db
         .from("support_notifications")
         .select("*")
@@ -61,6 +61,17 @@ export async function GET() {
         .order("created_at", { ascending: false })
         .limit(50),
     ]);
+
+    const firstError =
+      queuesRes.error ||
+      categoriesRes.error ||
+      agentsRes.error ||
+      templatesRes.error ||
+      articlesRes.error ||
+      incidentsRes.error ||
+      slaRulesRes.error ||
+      notificationsRes.error;
+    if (firstError) throw firstError;
 
     return NextResponse.json({
       settings,
@@ -216,6 +227,15 @@ export async function POST(request: Request) {
       const displayName = String(body.display_name || ctx.user.email || "Atendente").trim();
       if (!isValidUuid(userId) || displayName.length < 2) {
         return jsonError(400, "invalid_agent", "Usuário ou nome de exibição inválido.");
+      }
+      const { data: member } = await db
+        .from("organization_members")
+        .select("user_id")
+        .eq("organization_id", organizationId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!member) {
+        return jsonError(400, "invalid_agent", "O usuário informado não pertence a este workspace.");
       }
       const { data, error } = await db
         .from("support_agents")

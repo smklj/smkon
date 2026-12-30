@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { findWorkspace } from "@/lib/tenancy/workspace";
+import { findWorkspace } from "@/lib/tenancy/service";
 import { createExternalActionRequest, listPendingExternalActions } from "@/lib/actions/external";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import type { ExternalAction } from "@/lib/integrations/registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const ALLOWED_EXTERNAL_READ_ROLES = new Set(["owner", "admin", "analyst"]);
 
 export async function GET() {
   try {
@@ -16,6 +18,9 @@ export async function GET() {
 
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return jsonError(404, "workspace_not_found", "Workspace não encontrado.");
+    if (!ALLOWED_EXTERNAL_READ_ROLES.has(workspace.role)) {
+      return jsonError(403, "forbidden", "Seu papel não tem acesso à fila de ações externas.");
+    }
 
     const items = await listPendingExternalActions(supabase, workspace.organizationId);
     return NextResponse.json({ items });

@@ -12,14 +12,20 @@ import { DEMO_STORE_PRODUCTS } from "@/lib/store/demo-catalog";
 import { isDemoCatalogEnabled, isDemoProductId } from "@/lib/store/catalog-source";
 import { getStoreSettings } from "@/lib/store/repository";
 import { createServiceClient } from "@/lib/supabase/service";
-import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
+import { getClientIp } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request);
-    const rate = checkStoreRateLimit(`shipping:${clientIp}`, 30, 60 * 1000);
+    const rate = await consumeStoreRateLimit({
+      scope: "store_shipping_calc",
+      subject: clientIp,
+      maxRequests: 30,
+      windowMs: 60 * 1000,
+    });
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Muitas simulações de frete em sequência. Aguarde instantes.", code: "rate_limited" },

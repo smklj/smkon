@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Badge } from "@/components/ui/PageHeader";
 import { DATA_MODELS, type DataRow } from "@/lib/data-studio/types";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 
 const STATUS_TONES = DATA_MODELS.content.columns.find((column) => column.key === "status")?.tones ?? {};
 
@@ -14,27 +15,16 @@ export function RelationalDrawer({ open, title, rows, onClose }: {
   rows: DataRow[];
   onClose: () => void;
 }) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      previous?.focus();
-    };
-  }, [open, onClose]);
+  const drawerRef = useRef<HTMLElement>(null);
+  useModalA11y(drawerRef, open, onClose);
 
   if (!open) return null;
 
   return (
     <div className="ds-drawer-backdrop" onClick={onClose}>
       <aside
+        ref={drawerRef}
+        tabIndex={-1}
         className="ds-drawer"
         role="dialog"
         aria-modal="true"
@@ -46,7 +36,7 @@ export function RelationalDrawer({ open, title, rows, onClose }: {
             <p className="eyebrow">Relacionados</p>
             <h2 className="ds-drawer-title">{title}</h2>
           </div>
-          <button ref={closeRef} type="button" className="button button-secondary" onClick={onClose}>
+          <button type="button" className="button button-secondary" onClick={onClose}>
             Fechar
           </button>
         </header>

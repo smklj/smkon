@@ -178,6 +178,8 @@ export type ProductJsonLdInput = {
   name: string;
   slug: string;
   sku: string | null;
+  brand?: string | null;
+  gtin_ean?: string | null;
   short_description: string | null;
   description: string | null;
   category: string;
@@ -282,8 +284,8 @@ export function productJsonLd(
     ...(description ? { description } : {}),
     ...(images.length > 0 ? { image: images } : {}),
     category: product.category,
-    // Sem `brand`: o catálogo não tem campo de marca e a loja revende marcas de terceiros;
-    // usar o nome da loja seria afirmar uma marca falsa.
+    ...(product.brand?.trim() ? { brand: { "@type": "Brand", name: product.brand.trim() } } : {}),
+    ...(product.gtin_ean && /^[0-9]{8,14}$/.test(product.gtin_ean) ? { gtin: product.gtin_ean } : {}),
   };
 
   const axes = product.variant_option_names ?? [];

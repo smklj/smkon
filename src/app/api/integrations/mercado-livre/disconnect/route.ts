@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
-import { findWorkspace } from "@/lib/tenancy/workspace";
+import { createServiceClientAs } from "@/lib/admin/service-actor";
+import { findWorkspace } from "@/lib/tenancy/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,7 +36,7 @@ export async function POST() {
       return NextResponse.json({ error: "Somente Owner ou Admin pode desconectar a conta." }, { status: 403 });
     }
 
-    const service = createServiceClient();
+    const service = createServiceClientAs(user.id);
     if (!service) {
       return NextResponse.json({ error: "Server database credentials are not configured." }, { status: 503 });
     }

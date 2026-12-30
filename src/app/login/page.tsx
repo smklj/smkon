@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Logo } from "@/components/brand/Logo";
 import { safeNextPath } from "@/lib/http/safe-redirect";
 import { requestPasswordReset, signIn } from "./actions";
+import { LoginSubmitButton } from "./LoginSubmitButton";
 
 export const metadata: Metadata = { title: "Entrar" };
 
@@ -48,14 +49,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <input id="email" name="email" type="email" autoComplete="email" required maxLength={254} />
           <label htmlFor="password">Senha</label>
           <input id="password" name="password" type="password" autoComplete="current-password" required minLength={8} maxLength={128} />
-          <button type="submit" className="button button-primary">Entrar</button>
+          <LoginSubmitButton idleLabel="Entrar" pendingLabel="Entrando…" className="button button-primary" />
         </form>
-        <details style={{ marginTop: "16px" }}>
-          <summary className="link" style={{ cursor: "pointer" }}>Esqueci minha senha</summary>
-          <form action={requestPasswordReset} className="auth-form" style={{ marginTop: "10px" }}>
+        <details className="auth-reset">
+          <summary className="link">Esqueci minha senha</summary>
+          <form action={requestPasswordReset} className="auth-form auth-reset-form">
             <label htmlFor="reset-email">E-mail cadastrado</label>
             <input id="reset-email" name="email" type="email" autoComplete="email" required maxLength={254} />
-            <button type="submit" className="button button-secondary">Enviar link de redefinição</button>
+            <LoginSubmitButton
+              idleLabel="Enviar link de redefinição"
+              pendingLabel="Enviando…"
+              className="button button-secondary"
+            />
           </form>
         </details>
         <p className="auth-footnote">Acesso somente por convite. Se você ainda não tem conta, peça um convite ao administrador do workspace.</p>

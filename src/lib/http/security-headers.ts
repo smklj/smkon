@@ -49,14 +49,30 @@ export function contentSecurityPolicy({ nonce, supabaseUrl, isDev = false }: Csp
   const nonceSource = `'nonce-${nonce}'`;
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", nonceSource, ...(isDev ? ["'unsafe-eval'"] : [])],
+    "script-src": [
+      "'self'",
+      nonceSource,
+      "https://www.googletagmanager.com",
+      "https://connect.facebook.net",
+      "https://analytics.tiktok.com",
+      ...(isDev ? ["'unsafe-eval'"] : []),
+    ],
     "style-src": ["'self'", nonceSource],
     "style-src-attr": ["'unsafe-inline'"],
     // Mídia do workspace vem do Storage por URL assinada; imagens de catálogo externo (ex.: Shopee) usam HTTPS.
     "img-src": ["'self'", "data:", "blob:", supabase.http, "https:"],
     "media-src": ["'self'", "blob:", supabase.http],
     "font-src": ["'self'", "data:"],
-    "connect-src": ["'self'", supabase.http, supabase.ws, ...(isDev ? ["ws:"] : [])],
+    "connect-src": [
+      "'self'",
+      supabase.http,
+      supabase.ws,
+      "https://www.google-analytics.com",
+      "https://analytics.google.com",
+      "https://www.facebook.com",
+      "https://analytics.tiktok.com",
+      ...(isDev ? ["ws:"] : []),
+    ],
     "frame-src": ["'none'"],
     "frame-ancestors": ["'none'"],
     "form-action": ["'self'"],

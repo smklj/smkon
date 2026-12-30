@@ -31,7 +31,8 @@ export async function GET() {
       .from("store_coupons")
       .select("*")
       .eq("organization_id", auth.workspace.organizationId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(500);
 
     if (error) {
       return toErrorResponse("admin.store.coupons.list", error, "Não foi possível listar os cupons.");
@@ -102,9 +103,32 @@ export async function POST(request: NextRequest) {
         ? body.description.trim().slice(0, 160)
         : null;
 
-    const { data, error } = await auth.service
+    const freeShipping = body.free_shipping === true;
+    const onePerCustomer = body.one_per_customer === true;
+
+    const insertPayload = {
+      organization_id: auth.workspace.organizationId,
+      code,
+      description,
+      discount_type: discountType,
+      discount_value: discountValue,
+      min_order_cents: minOrderCents,
+      max_uses: maxUses,
+      expires_at: expiresAt,
+      active: body.active !== false,
+      free_shipping: freeShipping,
+      one_per_customer: onePerCustomer,
+      created_by: auth.user.id,
+    };
+
+    let { data, error } = await auth.service
       .from("store_coupons")
-      .insert({
+      .insert(insertPayload as never)
+      .select("*")
+      .single();
+
+    if (error && /column .* does not exist/i.test(error.message)) {
+      const legacyPayload = {
         organization_id: auth.workspace.organizationId,
         code,
         description,
@@ -115,9 +139,11 @@ export async function POST(request: NextRequest) {
         expires_at: expiresAt,
         active: body.active !== false,
         created_by: auth.user.id,
-      })
-      .select("*")
-      .single();
+      };
+      const retry = await auth.service.from("store_coupons").insert(legacyPayload).select("*").single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       if (error.code === "23505") {

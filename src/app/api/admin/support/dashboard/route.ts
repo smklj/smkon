@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { requirePanelPermission } from "@/lib/admin/access";
-import { toErrorResponse } from "@/lib/http/errors";
+import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import {
   computeDashboardMetrics,
   ensureSupportBootstrap,
   type AnySupabase,
 } from "@/lib/support/repository";
 import { detectIncidentSuggestion } from "@/lib/support/triage";
-import { isValidChannel } from "@/lib/support/validation";
+import { isValidChannel, isValidUuid } from "@/lib/support/validation";
 import type { SupportChannel } from "@/lib/support/types";
 
 export async function GET(request: Request) {
@@ -26,6 +26,9 @@ export async function GET(request: Request) {
     const rawChannel = url.searchParams.get("channel")?.trim() || null;
     const channel: SupportChannel | null = rawChannel && isValidChannel(rawChannel) ? rawChannel : null;
     const agentId = url.searchParams.get("agent")?.trim() || null;
+    if (agentId && !isValidUuid(agentId)) {
+      return jsonError(400, "invalid_agent", "Filtro de atendente inválido.");
+    }
 
     const [metrics, recentTicketsRes, activeIncidentsRes] = await Promise.all([
       computeDashboardMetrics(db, organizationId, { from, to, category, channel, agentId }),

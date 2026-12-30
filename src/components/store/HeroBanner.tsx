@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import type { StoreBanner } from "@/lib/store/types";
@@ -10,18 +10,38 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
   const activeList = banners.filter((b) => b.active);
   const items = activeList.length > 0 ? activeList : banners;
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragStartXRef = useRef<number | null>(null);
   const draggedEnoughRef = useRef(false);
 
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 780px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (items.length <= 1 || paused) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => {
+      setIndex((prev) => (prev + 1) % items.length);
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, [items.length, paused]);
+
   if (items.length === 0) return null;
 
   const current = items[index % items.length] || items[0];
+  const candidateImage = isMobile && current.mobile_image_url ? current.mobile_image_url : current.image_url;
   const resolvedImage =
-    !current.image_url || current.image_url === "/brand/brand-identity-board.jpg"
+    !candidateImage || candidateImage === "/brand/brand-identity-board.jpg"
       ? "/brand/hero-luxury-gold.jpg"
-      : current.image_url;
+      : candidateImage;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (items.length <= 1 || e.button !== 0) return;
@@ -68,6 +88,8 @@ export function HeroBanner({ banners }: { banners: StoreBanner[] }) {
     <section
       className="store-hero"
       aria-label="Destaques principais"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

@@ -21,9 +21,15 @@ type AdminQuotesResponse = {
 };
 
 function safeNonNegNumber(raw: string, fallback = 0): number {
-  const n = Number(raw);
+  const normalized = raw.replace(",", ".").trim();
+  if (!normalized) return fallback;
+  const n = Number(normalized);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0, n);
+}
+
+function centsToReaisNumber(cents: number): number {
+  return Number((cents / 100).toFixed(2));
 }
 
 export function QuotesAdminPanel() {
@@ -65,11 +71,11 @@ export function QuotesAdminPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(config),
       });
-      const json = (await res.json().catch(() => ({}))) as { error?: string; config?: QuoteAdminConfig };
+      const json = (await res.json().catch(() => null)) as { error?: string; config?: QuoteAdminConfig } | null;
       if (!res.ok) {
-        setNotice({ type: "err", text: json.error || "Não foi possível salvar." });
+        setNotice({ type: "err", text: json?.error || "Não foi possível salvar." });
       } else {
-        if (json.config) setConfig(json.config);
+        if (json?.config) setConfig(json.config);
         setNotice({ type: "ok", text: "Tabela de preços e regras do simulador salvas com sucesso." });
       }
     } catch {
@@ -80,7 +86,13 @@ export function QuotesAdminPanel() {
   };
 
   if (loading) {
-    return <p className="muted" style={{ padding: 12 }}>Carregando configuração do simulador…</p>;
+    return (
+      <div className="skeleton-list" aria-busy="true" aria-label="Carregando configuração do simulador">
+        <span />
+        <span />
+        <span />
+      </div>
+    );
   }
   if (!config || !data) {
     return (
@@ -127,9 +139,11 @@ export function QuotesAdminPanel() {
         ).map(([id, label]) => (
           <button
             key={id}
+            id={`quotes-tab-${id}`}
             type="button"
             role="tab"
             aria-selected={subTab === id}
+            aria-controls={`quotes-panel-${id}`}
             className={`button button-small ${subTab === id ? "button-primary" : "button-secondary"}`}
             onClick={() => setSubTab(id)}
           >
@@ -139,7 +153,7 @@ export function QuotesAdminPanel() {
       </div>
 
       {subTab === "geral" && (
-        <div className="form-grid">
+        <div id="quotes-panel-geral" role="tabpanel" aria-labelledby="quotes-tab-geral" className="form-grid">
           <label className="field">
             <span>Margem comercial interna (%) — oculta do cliente</span>
             <input
@@ -181,7 +195,8 @@ export function QuotesAdminPanel() {
             <input
               type="number"
               min={0}
-              value={Math.round(config.pageExtraCents / 100)}
+              step="0.01"
+              value={centsToReaisNumber(config.pageExtraCents)}
               onChange={(e) => setConfig({ ...config, pageExtraCents: Math.round(safeNonNegNumber(e.target.value) * 100) })}
             />
           </label>
@@ -190,7 +205,8 @@ export function QuotesAdminPanel() {
             <input
               type="number"
               min={0}
-              value={Math.round(config.deployServiceCents / 100)}
+              step="0.01"
+              value={centsToReaisNumber(config.deployServiceCents)}
               onChange={(e) => setConfig({ ...config, deployServiceCents: Math.round(safeNonNegNumber(e.target.value) * 100) })}
             />
           </label>
@@ -199,7 +215,8 @@ export function QuotesAdminPanel() {
             <input
               type="number"
               min={0}
-              value={Math.round(config.maintenanceMonthlyCents / 100)}
+              step="0.01"
+              value={centsToReaisNumber(config.maintenanceMonthlyCents)}
               onChange={(e) =>
                 setConfig({ ...config, maintenanceMonthlyCents: Math.round(safeNonNegNumber(e.target.value) * 100) })
               }
@@ -210,7 +227,8 @@ export function QuotesAdminPanel() {
             <input
               type="number"
               min={0}
-              value={Math.round(config.supportMonthlyCents / 100)}
+              step="0.01"
+              value={centsToReaisNumber(config.supportMonthlyCents)}
               onChange={(e) =>
                 setConfig({ ...config, supportMonthlyCents: Math.round(safeNonNegNumber(e.target.value) * 100) })
               }
@@ -248,7 +266,7 @@ export function QuotesAdminPanel() {
       )}
 
       {subTab === "solucoes" && (
-        <div className="dt-wrap">
+        <div id="quotes-panel-solucoes" role="tabpanel" aria-labelledby="quotes-tab-solucoes" className="dt-wrap">
           <table className="dt">
             <thead>
               <tr>
@@ -266,16 +284,17 @@ export function QuotesAdminPanel() {
                   const active = config.solutionActiveOverrides[s.id] ?? s.active ?? true;
                   return (
                     <tr key={s.id}>
-                      <td><strong className="dt-primary">{s.name}</strong></td>
-                      <td>{s.complexity}</td>
-                      <td>
+                      <td data-label="Solução"><strong className="dt-primary">{s.name}</strong></td>
+                      <td data-label="Complexidade">{s.complexity}</td>
+                      <td data-label="Preço Base (R$)">
                         <div className="inline-form">
                           <input
                             type="number"
                             min={0}
+                            step="0.01"
                             aria-label={`Preço base de ${s.name}`}
                             style={{ maxWidth: 130 }}
-                            value={Math.round(cents / 100)}
+                            value={centsToReaisNumber(cents)}
                             onChange={(e) =>
                               setConfig({
                                 ...config,
@@ -288,7 +307,7 @@ export function QuotesAdminPanel() {
                           />
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Ativa">
                         <input
                           type="checkbox"
                           aria-label={`Ativar solução ${s.name}`}
@@ -313,7 +332,7 @@ export function QuotesAdminPanel() {
       )}
 
       {subTab === "modulos" && (
-        <div className="dt-wrap">
+        <div id="quotes-panel-modulos" role="tabpanel" aria-labelledby="quotes-tab-modulos" className="dt-wrap">
           <table className="dt">
             <thead>
               <tr>
@@ -331,16 +350,17 @@ export function QuotesAdminPanel() {
                   const active = config.moduleActiveOverrides[m.id] ?? m.active ?? true;
                   return (
                     <tr key={m.id}>
-                      <td><strong className="dt-primary">{m.name}</strong></td>
-                      <td>{m.complexity}</td>
-                      <td>
+                      <td data-label="Módulo"><strong className="dt-primary">{m.name}</strong></td>
+                      <td data-label="Complexidade">{m.complexity}</td>
+                      <td data-label="Valor (R$)">
                         <div className="inline-form">
                           <input
                             type="number"
                             min={0}
+                            step="0.01"
                             aria-label={`Valor do módulo ${m.name}`}
                             style={{ maxWidth: 130 }}
-                            value={Math.round(cents / 100)}
+                            value={centsToReaisNumber(cents)}
                             onChange={(e) =>
                               setConfig({
                                 ...config,
@@ -353,7 +373,7 @@ export function QuotesAdminPanel() {
                           />
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Ativo">
                         <input
                           type="checkbox"
                           aria-label={`Ativar módulo ${m.name}`}
@@ -378,7 +398,7 @@ export function QuotesAdminPanel() {
       )}
 
       {subTab === "integracoes" && (
-        <div className="dt-wrap">
+        <div id="quotes-panel-integracoes" role="tabpanel" aria-labelledby="quotes-tab-integracoes" className="dt-wrap">
           <table className="dt">
             <thead>
               <tr>
@@ -396,16 +416,17 @@ export function QuotesAdminPanel() {
                   const active = config.integrationActiveOverrides[i.id] ?? i.active ?? true;
                   return (
                     <tr key={i.id}>
-                      <td><strong className="dt-primary">{i.name}</strong></td>
-                      <td>{i.implementationType}</td>
-                      <td>
+                      <td data-label="Integração"><strong className="dt-primary">{i.name}</strong></td>
+                      <td data-label="Tipo">{i.implementationType}</td>
+                      <td data-label="Custo Dev (R$)">
                         <div className="inline-form">
                           <input
                             type="number"
                             min={0}
+                            step="0.01"
                             aria-label={`Custo da integração ${i.name}`}
                             style={{ maxWidth: 130 }}
-                            value={Math.round(cents / 100)}
+                            value={centsToReaisNumber(cents)}
                             onChange={(e) =>
                               setConfig({
                                 ...config,
@@ -418,7 +439,7 @@ export function QuotesAdminPanel() {
                           />
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Ativa">
                         <input
                           type="checkbox"
                           aria-label={`Ativar integração ${i.name}`}
@@ -443,7 +464,7 @@ export function QuotesAdminPanel() {
       )}
 
       {subTab === "propostas" && (
-        <div className="dt-wrap">
+        <div id="quotes-panel-propostas" role="tabpanel" aria-labelledby="quotes-tab-propostas" className="dt-wrap">
           <table className="dt">
             <thead>
               <tr>
@@ -458,15 +479,15 @@ export function QuotesAdminPanel() {
             <tbody>
               {data.proposals.map((p) => (
                 <tr key={p.protocol}>
-                  <td><strong className="dt-primary dt-code">{p.protocol}</strong></td>
-                  <td>
+                  <td data-label="Protocolo"><strong className="dt-primary dt-code">{p.protocol}</strong></td>
+                  <td data-label="Cliente">
                     {p.client.name}
                     {p.client.company ? ` (${p.client.company})` : ""}
                   </td>
-                  <td>{p.client.projectName || p.result.solutionName}</td>
-                  <td className="dt-num">{formatProposalBRL(p.result.totalInvestmentCents)}</td>
-                  <td>{p.result.estimatedDays}d úteis</td>
-                  <td className="dt-num">
+                  <td data-label="Projeto">{p.client.projectName || p.result.solutionName}</td>
+                  <td data-label="Investimento" className="dt-num">{formatProposalBRL(p.result.totalInvestmentCents)}</td>
+                  <td data-label="Prazo">{p.result.estimatedDays}d úteis</td>
+                  <td data-label="Ação" className="dt-num">
                     <button
                       type="button"
                       className="button button-secondary button-small"

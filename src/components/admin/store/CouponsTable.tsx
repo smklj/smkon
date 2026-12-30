@@ -35,23 +35,24 @@ export interface StoreCouponRow {
 
 type CouponSort = "criado" | "codigo" | "usos" | "validade";
 type CouponFilter = "situacao" | "tipo";
-type CouponSituation = "ativo" | "pausado" | "expirado";
+type CouponSituation = "ativo" | "pausado" | "expirado" | "esgotado";
 
 export const COUPON_TABLE_SPEC: TableSpec<CouponSort, CouponFilter> = {
   sorts: { criado: "desc", codigo: "asc", usos: "desc", validade: "asc" },
   defaultSort: "criado",
   filters: {
-    situacao: { type: "enum", values: ["ativo", "pausado", "expirado"] },
+    situacao: { type: "enum", values: ["ativo", "pausado", "expirado", "esgotado"] },
     tipo: { type: "enum", values: ["percent", "fixed"] },
   },
 };
 
-const SITUATION_LABEL: Record<CouponSituation, string> = { ativo: "Ativo", pausado: "Pausado", expirado: "Expirado" };
-const SITUATION_BADGE: Record<CouponSituation, string> = { ativo: "badge-ok", pausado: "", expirado: "badge-danger" };
+const SITUATION_LABEL: Record<CouponSituation, string> = { ativo: "Ativo", pausado: "Pausado", expirado: "Expirado", esgotado: "Esgotado" };
+const SITUATION_BADGE: Record<CouponSituation, string> = { ativo: "badge-ok", pausado: "", expirado: "badge-danger", esgotado: "badge-warn" };
 
-/** Expirado vale mais que pausado: um cupom vencido não volta a valer só porque foi ativado. */
+/** Expirado/esgotado valem mais que pausado: um cupom vencido ou sem usos não volta a valer só porque foi ativado. */
 export function couponSituation(coupon: StoreCouponRow, checkedAt: number): CouponSituation {
   if (checkedAt > 0 && coupon.expires_at && new Date(coupon.expires_at).getTime() < checkedAt) return "expirado";
+  if (coupon.max_uses !== null && coupon.max_uses > 0 && coupon.used_count >= coupon.max_uses) return "esgotado";
   return coupon.active ? "ativo" : "pausado";
 }
 
@@ -158,16 +159,23 @@ export function CouponsTable({ coupons, checkedAt, status, errorMessage, onRetry
       header: "Ações",
       align: "end",
       width: "184px",
-      render: (c) => (
-        <div className="dt-actions">
-          <button type="button" className="button button-secondary" onClick={() => onToggle(c)} disabled={pendingId === c.id}>
-            {c.active ? "Pausar" : "Ativar"}
-          </button>
-          <button type="button" className="button button-ghost dt-danger" onClick={() => onDelete(c)} disabled={pendingId === c.id}>
-            Excluir
-          </button>
-        </div>
-      ),
+      render: (c) => {
+        const situation = couponSituation(c, checkedAt);
+        const exhausted = c.max_uses !== null && c.used_count >= c.max_uses;
+        const canToggle = situation !== "expirado" && !exhausted;
+        return (
+          <div className="dt-actions">
+            {canToggle ? (
+              <button type="button" className="button button-secondary" onClick={() => onToggle(c)} disabled={pendingId === c.id}>
+                {c.active ? "Pausar" : "Ativar"}
+              </button>
+            ) : null}
+            <button type="button" className="button button-ghost dt-danger" onClick={() => onDelete(c)} disabled={pendingId === c.id}>
+              Excluir
+            </button>
+          </div>
+        );
+      },
     },
   ];
 

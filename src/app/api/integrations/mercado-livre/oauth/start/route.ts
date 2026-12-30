@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { findWorkspace } from "@/lib/tenancy/service";
 import { assertMercadoLivreManager } from "@/lib/integrations/mercado-livre/repository";
 import { createOAuthAttempt, createCodeChallenge } from "@/lib/integrations/mercado-livre/oauth-state";
 import { buildAuthorizationUrl } from "@/lib/integrations/mercado-livre/oauth-url";
@@ -15,15 +16,22 @@ export async function POST(request: Request) {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
 
+    const workspace = await findWorkspace(supabase, user.id);
+    if (!workspace) return NextResponse.json({ error: "Active workspace not found." }, { status: 404 });
+
     const body = await request.json().catch(() => null) as { organizationId?: string; connectionId?: string } | null;
-    if (!body?.organizationId || !body.connectionId) return NextResponse.json({ error: "organizationId and connectionId are required." }, { status: 400 });
-    await assertMercadoLivreManager(body.organizationId);
+    if (!body?.connectionId) return NextResponse.json({ error: "connectionId is required." }, { status: 400 });
+    if (body.organizationId && body.organizationId !== workspace.organizationId) {
+      return NextResponse.json({ error: "Organization mismatch with active workspace." }, { status: 403 });
+    }
+    const organizationId = workspace.organizationId;
+    await assertMercadoLivreManager(organizationId);
 
     const { data: connection, error } = await supabase
       .from("source_connections")
       .select("id, external_account_id")
       .eq("id", body.connectionId)
-      .eq("organization_id", body.organizationId)
+      .eq("organization_id", organizationId)
       .eq("provider", "mercado_livre")
       .eq("domain", "owned_sales")
       .maybeSingle();
@@ -34,11 +42,11 @@ export async function POST(request: Request) {
     if (!clientId || !redirectUri) return NextResponse.json({ error: "Mercado Livre OAuth is not configured." }, { status: 503 });
 
     const attempt = createOAuthAttempt();
-    const context = { organizationId: body.organizationId, provider: "mercado_livre" as const, externalUserId: `oauth-attempt:${body.connectionId}` };
+    const context = { organizationId, provider: "mercado_livre" as const, externalUserId: `oauth-attempt:${body.connectionId}` };
     const encryptedVerifier = encryptMercadoLivreTokens(attempt.codeVerifier, context, loadMercadoLivreTokenKeyring());
     await saveMercadoLivreOAuthAttempt({
       state: attempt.state,
-      organizationId: body.organizationId,
+      organizationId,
       connectionId: body.connectionId,
       userId: user.id,
       encryptedVerifier,

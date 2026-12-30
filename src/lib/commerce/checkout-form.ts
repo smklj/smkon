@@ -19,7 +19,9 @@ export type CheckoutFormValues = {
   name: string;
   email: string;
   document: string;
+  documentType?: "CPF" | "CNPJ";
   phone: string;
+  notes?: string;
   postalCode?: string;
   street?: string;
   number?: string;
@@ -74,6 +76,30 @@ export function isValidCpf(value: string): boolean {
     return rest === 10 ? 0 : rest;
   };
   return digit(9) === Number(cpf[9]) && digit(10) === Number(cpf[10]);
+}
+
+/** CNPJ com dígitos verificadores corretos (rejeita 00.000.000/0000-00 e afins). */
+export function isValidCnpj(value: string): boolean {
+  const cnpj = onlyDigits(value);
+  if (cnpj.length !== 14 || /^(\d)\1{13}$/.test(cnpj)) return false;
+  const calc = (len: number) => {
+    let sum = 0;
+    let weight = len - 7;
+    for (let i = 0; i < len; i += 1) {
+      sum += Number(cnpj[i]) * weight;
+      weight = weight === 2 ? 9 : weight - 1;
+    }
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  return calc(12) === Number(cnpj[12]) && calc(13) === Number(cnpj[13]);
+}
+
+export function isValidCpfOrCnpj(value: string): boolean {
+  const digits = onlyDigits(value);
+  if (digits.length === 11) return isValidCpf(digits);
+  if (digits.length === 14) return isValidCnpj(digits);
+  return false;
 }
 
 export function normalizeEmail(value: string): string {
@@ -149,6 +175,12 @@ export function validateCheckoutField(
       return isValidEmail(values.email) ? null : "Confira o e-mail: falta o @ ou o domínio (ex.: nome@gmail.com).";
     case "document": {
       const digits = onlyDigits(values.document);
+      const isCnpjMode = values.documentType === "CNPJ" || digits.length > 11;
+      if (isCnpjMode) {
+        if (!digits) return "Informe o CNPJ da empresa.";
+        if (digits.length !== 14) return `O CNPJ tem 14 números; faltam ${Math.max(1, 14 - digits.length)}.`;
+        return isValidCnpj(digits) ? null : "Este CNPJ não é válido. Confira os números.";
+      }
       if (!digits) return "Informe o CPF do comprador.";
       if (digits.length !== 11) return `O CPF tem 11 números; faltam ${11 - digits.length}.`;
       return isValidCpf(digits) ? null : "Este CPF não é válido. Confira os números.";
@@ -213,6 +245,18 @@ export function normalizeCheckoutCustomer(values: CheckoutFormValues) {
     email: normalizeEmail(values.email),
     document: onlyDigits(values.document),
     phone,
+  };
+}
+
+export function normalizeCheckoutCustomerExtras(values: CheckoutFormValues): {
+  documentType: "CPF" | "CNPJ";
+  notes: string | undefined;
+} {
+  const document = onlyDigits(values.document);
+  const documentType: "CPF" | "CNPJ" = values.documentType === "CNPJ" || document.length === 14 ? "CNPJ" : "CPF";
+  return {
+    documentType,
+    notes: String(values.notes ?? "").trim().slice(0, 500) || undefined,
   };
 }
 

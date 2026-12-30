@@ -210,17 +210,19 @@ export function buildDeliveryEmail(input: DeliveryEmailInput): { subject: string
     .map(
       (i) =>
         `<li style="margin:0 0 12px"><strong>${escapeHtml(i.productName)}</strong><br>` +
-        `<a href="${escapeHtml(downloadUrl(input.siteUrl, i.token))}" style="color:#111">Baixar arquivo</a></li>`,
+        `<a href="${escapeHtml(downloadUrl(input.siteUrl, i.token))}" style="display:inline-block;margin-top:6px;background:#80611F;color:#FFFFFF;text-decoration:none;font-weight:600;padding:9px 16px;border-radius:999px;font-size:13px">Baixar arquivo</a></li>`,
     )
     .join("");
   const html =
-    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#111;max-width:560px">` +
-    `<p>Olá, ${escapeHtml(firstName)}.</p>` +
-    `<p>O pagamento do pedido <strong>${escapeHtml(input.orderCode)}</strong> foi confirmado. Seus arquivos:</p>` +
-    `<ul style="padding-left:18px">${itemsHtml}</ul>` +
-    `<p>Cada link vale até <strong>${escapeHtml(until)}</strong> e pode ser aberto ${input.maxDownloads} vezes.</p>` +
-    `<p>Os downloads também ficam na <a href="${escapeHtml(orderUrl)}" style="color:#111">página do pedido</a>.</p>` +
-    `<p style="color:#555;font-size:13px">Não compartilhe estes links: eles são pessoais.</p>` +
+    `<div style="font-family:Inter,Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#26231D;max-width:560px;margin:0 auto;padding:24px;background:#FFFFFF;border:1px solid #E9E5DB;border-radius:12px">` +
+    `<div style="font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#80611F;font-weight:700;margin-bottom:16px">SMKON · ENTREGA DIGITAL</div>` +
+    `<p style="margin:0 0 12px">Olá, ${escapeHtml(firstName)}.</p>` +
+    `<p style="margin:0 0 14px">O pagamento do pedido <strong>${escapeHtml(input.orderCode)}</strong> foi confirmado. Seus arquivos estão prontos:</p>` +
+    `<ul style="padding-left:18px;margin:0 0 16px">${itemsHtml}</ul>` +
+    `<p style="margin:0 0 10px">Cada link vale até <strong>${escapeHtml(until)}</strong> e pode ser aberto ${input.maxDownloads} vezes.</p>` +
+    `<p style="margin:0 0 18px">Os downloads também ficam na <a href="${escapeHtml(orderUrl)}" style="color:#80611F;font-weight:600">página do pedido</a>.</p>` +
+    `<hr style="border:0;border-top:1px solid #E9E5DB;margin:18px 0 12px" />` +
+    `<p style="color:#666158;font-size:12px;margin:0">Não compartilhe estes links: eles são pessoais.</p>` +
     `</div>`;
 
   return { subject, text, html };

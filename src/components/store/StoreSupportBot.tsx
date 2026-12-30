@@ -61,6 +61,7 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [inBusinessHours, setInBusinessHours] = useState<boolean | null>(null);
   const [messages, setMessages] = useState<BotMessage[]>(() => [createInitialMessage(displayStoreName)]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -92,6 +93,21 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/store/support/meta")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { inBusinessHours?: boolean } | null) => {
+        if (alive && typeof data?.inBusinessHours === "boolean") {
+          setInBusinessHours(data.inBusinessHours);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -277,7 +293,9 @@ export function StoreSupportBot({ storeName }: { storeName: string }) {
                 <div className="store-support-head-text">
                   <div className="store-support-head-title">Suporte {displayStoreName}</div>
                   <div className="store-support-head-sub">
-                    Assistente virtual · equipe humana via ticket
+                    {inBusinessHours === true
+                      ? "Assistente virtual · equipe humana em expediente"
+                      : "Assistente 24h · equipe humana via ticket"}
                   </div>
                 </div>
               </div>

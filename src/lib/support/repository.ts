@@ -36,7 +36,19 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnySupabase = any;
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export async function resolveStoreOrganizationId(supabase: AnySupabase): Promise<string | null> {
+  const pinned = (process.env.STORE_ORGANIZATION_ID || process.env.STORE_DEFAULT_ORGANIZATION_ID || "").trim();
+  if (pinned) return pinned;
+
   const { data: settingsRow } = await supabase
     .from("store_settings")
     .select("organization_id")
@@ -480,7 +492,7 @@ export async function createCustomerTicket(
     event_type: "ticket_created",
     subject: `[SMKON] Protocolo ${protocol} recebido — ${input.subject}`,
     text: `Olá, ${input.customer_name}!\n\nRecebemos sua solicitação sob o protocolo ${protocol}.\nAssunto: ${input.subject}\nStatus: ${TICKET_STATUS_LABEL[ticket.status as TicketStatus]}\n\nMeta de primeira resposta humana: até ${settings.first_response_target_business_days} dia(s) útil(is) (prazo estimado padrão: até ${settings.standard_response_estimate_business_days} dias úteis).\n\nVocê pode acompanhar e responder diretamente na Central de Suporte da loja informando seu protocolo e e-mail.`,
-    html: `<p>Olá, <strong>${input.customer_name}</strong>!</p><p>Recebemos sua solicitação sob o protocolo <strong>${protocol}</strong>.</p><p><strong>Assunto:</strong> ${input.subject}</p><p>Meta de primeira resposta humana: até ${settings.first_response_target_business_days} dia(s) útil(is) (prazo estimado padrão: até ${settings.standard_response_estimate_business_days} dias úteis).</p><p>Acompanhe diretamente na Central de Suporte da SMKON informando o protocolo e seu e-mail.</p>`,
+    html: `<p>Olá, <strong>${escapeHtml(input.customer_name)}</strong>!</p><p>Recebemos sua solicitação sob o protocolo <strong>${escapeHtml(protocol)}</strong>.</p><p><strong>Assunto:</strong> ${escapeHtml(input.subject)}</p><p>Meta de primeira resposta humana: até ${settings.first_response_target_business_days} dia(s) útil(is) (prazo estimado padrão: até ${settings.standard_response_estimate_business_days} dias úteis).</p><p>Acompanhe diretamente na Central de Suporte da SMKON informando o protocolo e seu e-mail.</p>`,
     idempotency_key: `created:${ticket.id}`,
   });
 

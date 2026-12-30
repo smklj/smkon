@@ -26,7 +26,7 @@ export type HubMeta = {
 };
 
 const HUB_STATUS_LABEL: Record<ProviderDiagnosticStatus, string> = {
-  operational: "Operacional",
+  operational: "Credenciais configuradas",
   ready_for_credentials: "Aguardando credenciais",
   pending_platform_review: "Em revisão da plataforma",
   action_required: "Ação necessária",
@@ -144,7 +144,7 @@ export function IntegrationCenter({
               <Badge tone={diagnostics.encryptionKeyConfigured ? "ok" : "warn"}>
                 {diagnostics.encryptionKeyConfigured ? "Cofre AES-256-GCM ativo" : "Chave AES-256-GCM pendente"}
               </Badge>
-              <Badge tone="ok">{diagnostics.operational} operacionais</Badge>
+              <Badge tone="ok">{diagnostics.operational} com credenciais</Badge>
               <Badge tone="warn">{diagnostics.ready_for_credentials} aguardando credenciais</Badge>
               {diagnostics.pending_platform_review > 0 ? (
                 <Badge tone="info">{diagnostics.pending_platform_review} em revisão</Badge>

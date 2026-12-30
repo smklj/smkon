@@ -161,13 +161,13 @@ export default async function ApprovalsPage() {
           <div className="split">
             <section className="panel" aria-labelledby="acoes-titulo">
               <SectionHeading id="acoes-titulo" title="Ações externas" aside={count(inbox.externalActions)} />
-              <SectionBody section={inbox.externalActions} empty="Nenhuma ação em rede social esperando aprovação." more={<Link className="link" href="/admin">Abrir Integrações</Link>}>
+              <SectionBody section={inbox.externalActions} empty="Nenhuma ação em rede social esperando aprovação." more={<Link className="link" href="/admin#acoes-externas-titulo">Abrir Ações Externas</Link>}>
                 {(items) => items.map((item) => (
                   <li className="row" key={item.id}>
                     <span className="row-icon"><Icon name="security" size={16} /></span>
                     <div className="row-main">
                       <p className="row-title">{externalActionLabel(item.action)}</p>
-                      <p className="row-meta">Pedido em {when(item.requestedAt)} · <Link className="link" href="/admin">revisar em Integrações</Link></p>
+                      <p className="row-meta">Pedido em {when(item.requestedAt)} · <Link className="link" href="/admin#acoes-externas-titulo">revisar em Administração</Link></p>
                     </div>
                     <Badge tone="warn">Aguardando</Badge>
                   </li>

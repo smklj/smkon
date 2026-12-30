@@ -113,6 +113,7 @@ export type CreatePreferenceParams = {
   returnBaseUrl?: string;
   webhookUrl?: string;
   excludedPaymentTypes?: string[];
+  statementDescriptor?: string;
 };
 
 export type MercadoPagoPreferenceLineItem = {
@@ -241,6 +242,7 @@ export async function createPreference({
   returnBaseUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || "https://smkon.smkonlj.workers.dev",
   webhookUrl,
   excludedPaymentTypes,
+  statementDescriptor,
 }: CreatePreferenceParams): Promise<MercadoPagoPreferenceResponse> {
   const token = getMercadoPagoAccessToken(accessToken);
 
@@ -289,7 +291,13 @@ export async function createPreference({
     },
     auto_return: "approved",
     external_reference: orderCode,
-    statement_descriptor: "SMKON LOJA",
+    statement_descriptor: (statementDescriptor || "SMKON LOJA")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9 ]/g, "")
+      .trim()
+      .toUpperCase()
+      .slice(0, 13) || "SMKON LOJA",
     ...(resolvedNotificationUrl ? { notification_url: resolvedNotificationUrl } : {}),
   };
 
@@ -367,5 +375,46 @@ export async function cancelMercadoPagoPayment(
   } catch (err) {
     log("warn", "mp.cancelPayment.error", { paymentId: cleanId, error: String(err) });
     return { ok: false };
+  }
+}
+
+/** Aciona estorno real (total ou parcial) diretamente na API do Mercado Pago. */
+export async function refundMercadoPagoPayment(
+  paymentId: string | number,
+  options: { amountCents?: number; accessToken?: string; idempotencyKey?: string } = {},
+): Promise<{ ok: boolean; refundId?: string; status?: number; error?: string }> {
+  const token = getMercadoPagoAccessToken(options.accessToken);
+  if (!token) return { ok: false, error: "MERCADO_PAGO_ACCESS_TOKEN não configurado." };
+
+  const cleanId = String(paymentId || "").trim();
+  if (!/^[0-9A-Za-z_-]{1,64}$/.test(cleanId)) {
+    return { ok: false, error: "ID de pagamento inválido." };
+  }
+
+  const body =
+    typeof options.amountCents === "number" && Number.isFinite(options.amountCents) && options.amountCents > 0
+      ? { amount: Number((options.amountCents / 100).toFixed(2)) }
+      : {};
+
+  try {
+    const res = await fetch(`${MP_BASE_URL}/v1/payments/${encodeURIComponent(cleanId)}/refunds`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "X-Idempotency-Key": options.idempotencyKey || `refund_${cleanId}_${options.amountCents ?? "full"}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as { id?: string | number; message?: string };
+    if (!res.ok) {
+      log("error", "mp.refundPayment.failed", { paymentId: cleanId, status: res.status, message: data.message });
+      return { ok: false, status: res.status, error: data.message || `Mercado Pago recusou o estorno (HTTP ${res.status}).` };
+    }
+    return { ok: true, refundId: data.id ? String(data.id) : undefined, status: res.status };
+  } catch (err) {
+    log("error", "mp.refundPayment.exception", { paymentId: cleanId, error: String(err) });
+    return { ok: false, error: "Falha de comunicação com o Mercado Pago ao solicitar estorno." };
   }
 }

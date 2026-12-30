@@ -67,9 +67,10 @@ export function ExternalActionsPanel() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ requestId }),
         });
-        const execData = await execRes.json().catch(() => ({}));
+        const execData = await execRes.json().catch(() => null);
         if (!execRes.ok) {
-          throw new Error(`Aprovado, mas erro ao publicar no Metricool: ${execData.error}`);
+          await load();
+          throw new Error(`Aprovado, mas erro ao publicar no Metricool: ${execData?.error || `HTTP ${execRes.status}`}`);
         }
         setNotice("Ação externa aprovada e publicada no Metricool com sucesso!");
       } else {

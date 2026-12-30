@@ -46,7 +46,8 @@ async function load(): Promise<State> {
         .from("social_accounts")
         .select("id,network,account_type,via,handle,display_name,status")
         .eq("organization_id", workspace.organizationId)
-        .order("network"),
+        .order("network")
+        .limit(100),
       supabase
         .from("external_action_requests")
         .select("id", { count: "exact", head: true })

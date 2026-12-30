@@ -54,6 +54,13 @@ export const PRODUCT_PATCH_FIELDS = [
   "digital_external_url",
   "digital_benefits",
   "digital_instructions",
+  "brand",
+  "gtin_ean",
+  "ncm",
+  "cost_cents",
+  "video_url",
+  "seo_title",
+  "seo_description",
 ] as const;
 type PatchField = (typeof PRODUCT_PATCH_FIELDS)[number];
 
@@ -256,6 +263,29 @@ function parseCommon(body: Record<string, unknown>, errors: FieldErrors): Produc
   }
   const benefits = textList(body.digital_benefits, "digital_benefits", 20, 200, errors, "Benefícios");
   if (benefits !== undefined) out.digital_benefits = benefits;
+
+  if (has("brand")) out.brand = optionalText(body.brand, "brand", 100, errors, "Marca");
+  if (has("gtin_ean")) {
+    const val = optionalText(body.gtin_ean, "gtin_ean", 14, errors, "EAN/GTIN");
+    if (val && !/^[0-9]{8,14}$/.test(val)) errors.gtin_ean = "EAN/GTIN: informe 8 a 14 dígitos numéricos.";
+    else out.gtin_ean = val;
+  }
+  if (has("ncm")) {
+    const val = optionalText(body.ncm, "ncm", 8, errors, "NCM");
+    if (val && !/^[0-9]{8}$/.test(val)) errors.ncm = "NCM: informe exatamente 8 dígitos numéricos.";
+    else out.ncm = val;
+  }
+  if (has("cost_cents")) {
+    const raw = body.cost_cents === 0 ? null : body.cost_cents;
+    out.cost_cents = integerIn(raw, "cost_cents", 1, MAX_PRICE_CENTS, errors, "Custo (centavos)");
+  }
+  if (has("video_url")) {
+    const val = optionalText(body.video_url, "video_url", 2048, errors, "Vídeo do produto");
+    if (val && !isHttpsUrl(val)) errors.video_url = "Vídeo do produto: use um link https:// válido.";
+    else out.video_url = val;
+  }
+  if (has("seo_title")) out.seo_title = optionalText(body.seo_title, "seo_title", 120, errors, "Título SEO");
+  if (has("seo_description")) out.seo_description = optionalText(body.seo_description, "seo_description", 320, errors, "Descrição SEO");
 
   return out;
 }

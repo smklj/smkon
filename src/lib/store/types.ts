@@ -37,6 +37,13 @@ export type StoreProduct = {
   digital_delivery_type: StoreDigitalDeliveryType | null;
   digital_benefits: string[];
   digital_instructions: string | null;
+  brand?: string | null;
+  gtin_ean?: string | null;
+  ncm?: string | null;
+  cost_cents?: number | null;
+  video_url?: string | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
   score: number | null;
   updated_at: string;
   /** Eixos de variação ("Cor", "Tamanho"). Vazio = produto sem variação (L1b). */
@@ -45,6 +52,8 @@ export type StoreProduct = {
   variants?: ProductVariant[];
   /** Resumo das variações para o card da listagem (L2); ausente fora da listagem. */
   variant_summary?: VariantSummary | null;
+  /** Resumo de avaliações aprovadas (para exibir estrelas nos cards). */
+  review_summary?: ReviewSummary | null;
 };
 
 /** Avaliações aprovadas de um produto (L1b). `summary` null = nenhuma avaliação aprovada. */
@@ -61,6 +70,7 @@ export type StoreBanner = {
   cta_text: string;
   cta_href: string;
   image_url: string;
+  mobile_image_url?: string;
   active: boolean;
 };
 
@@ -108,6 +118,13 @@ export type StoreSettings = {
   legal_document?: string | null;
   legal_address?: string | null;
   support_hours_label?: string | null;
+  /** E-mail operacional para alertas de novas vendas e conflitos. */
+  store_alert_email?: string | null;
+  /** IDs de pixels de marketing (só carregam com consentimento LGPD de marketing). */
+  meta_pixel_id?: string | null;
+  ga4_measurement_id?: string | null;
+  google_ads_id?: string | null;
+  tiktok_pixel_id?: string | null;
   /** Pix e parcelamento: só o que a loja configurou (src/lib/commerce/pricing.ts). */
   payment_terms: PaymentTerms;
 };
@@ -279,6 +296,11 @@ export type StoreOrderView = {
   shipping_estimated_days: number | null;
   tracking_code: string | null;
   tracking_url: string | null;
+  invoice_number?: string | null;
+  invoice_key?: string | null;
+  invoice_url?: string | null;
+  pix_discount_cents?: number;
+  notes?: string | null;
   paid_at: string | null;
   created_at: string;
   items: StoreOrderItemView[];

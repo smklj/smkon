@@ -12,7 +12,25 @@ import { createServiceClient } from "../supabase/service.ts";
 import { log } from "../observability/log.ts";
 import { checkStoreRateLimit, sha256Hex } from "./store-security.ts";
 
-export type StoreRateLimitScope = "store_checkout" | "store_order_verify" | "store_support_ticket";
+export type StoreRateLimitScope =
+  | "store_checkout"
+  | "store_order_verify"
+  | "store_support_ticket"
+  | "store_support_chat"
+  | "store_shipping_calc"
+  | "store_coupon_validate"
+  | "store_back_in_stock"
+  | "store_newsletter"
+  | "store_abandoned_cart"
+  | "store_product_question"
+  | "store_return_request"
+  | "store_customer_otp"
+  | "store_customer_orders_verify"
+  | "admin_integration_test"
+  | "admin_metricool_save"
+  | "admin_product_upload"
+  | "admin_audience_export"
+  | "admin_external_execute";
 
 export type StoreRateLimitResult = {
   allowed: boolean;

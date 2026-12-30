@@ -2,13 +2,16 @@
 /* ---------- App shell ---------- */
 .app {
   min-height: 100vh;
+  background-color: var(--bg);
+  color: var(--text);
   background-image:
     radial-gradient(ellipse 80% 50% at 50% -10%, rgba(184, 150, 74, 0.09), transparent 60%),
     linear-gradient(rgba(184, 150, 74, 0.025) 1px, transparent 1px),
     linear-gradient(90deg, rgba(184, 150, 74, 0.025) 1px, transparent 1px);
   background-size: 100% 100%, 40px 40px, 40px 40px;
 }
-:root[data-theme="light"] .app {
+:root[data-theme="light"] .app,
+.app[data-theme="light"] {
   background-image:
     radial-gradient(ellipse 75% 45% at 50% -10%, rgba(184, 150, 74, 0.08), transparent 60%);
   background-size: 100% 100%;
@@ -21,9 +24,10 @@
 }
 .app-logo { display: inline-flex; color: var(--gold); padding: 4px 10px; filter: drop-shadow(0 0 12px rgba(184, 150, 74, 0.16)); }
 .app-logo svg { height: 28px; width: auto; }
-.app-nav { flex: 1; overflow-y: auto; }
+.app-nav { flex: 1; overflow-y: auto; display: grid; gap: 14px; align-content: start; }
+.app-nav-group { display: grid; gap: 4px; }
 .app-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
-.app-nav-title { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); opacity: 0.85; padding: 0 10px 8px; font-weight: 600; }
+.app-nav-title { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-ink); padding: 0 10px 4px; font-weight: 600; }
 .app-nav-item {
   width: 100%; display: flex; align-items: center; gap: 11px;
   padding: 9px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none;
@@ -67,8 +71,17 @@
   }
   .app-mobilebar .app-logo svg { height: 22px; }
   .app-logo-desktop { display: none; }
-  .app-sidebar { transform: translateX(-100%); transition: transform var(--dur-2) var(--ease-out); top: 60px; }
-  .app-sidebar.open { transform: none; }
+  .app-sidebar {
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2);
+    top: 60px;
+  }
+  .app-sidebar.open {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--dur-2) var(--ease-out), visibility 0s linear 0s;
+  }
   .app-scrim { display: block; position: fixed; inset: 60px 0 0; z-index: 25; background: rgba(0, 0, 0, 0.55); border: 0; animation: fade-in var(--dur-2) var(--ease-out); }
   .app-main { margin-left: 0; }
 }
@@ -80,7 +93,7 @@
 .page-header .eyebrow { margin-bottom: 10px; }
 .page-header h1 { font: 600 clamp(28px, 4vw, 38px)/1.1 var(--font-display-stack); letter-spacing: -0.03em; }
 .page-description { margin-top: 10px; color: var(--text-2); max-width: 640px; font-size: 14px; }
-.page-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 0; }
 
 .panel {
   background: var(--surface);
@@ -152,7 +165,7 @@
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--gold);
+  color: var(--gold-ink);
   margin-bottom: 2px;
 }
 .hub-title {
@@ -177,7 +190,8 @@
   background: rgba(0, 0, 0, 0.22);
   color: var(--text-2);
 }
-:root[data-theme="light"] .hub-env-chip {
+:root[data-theme="light"] .hub-env-chip,
+.app[data-theme="light"] .hub-env-chip {
   background: rgba(20, 20, 20, 0.04);
 }
 .hub-env-chip.is-ok {

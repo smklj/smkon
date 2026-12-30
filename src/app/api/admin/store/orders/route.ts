@@ -21,6 +21,7 @@ import { log } from "@/lib/observability/log";
 import { sendStoreEmail } from "@/lib/store/email";
 import { buildOrderShippedEmail } from "@/lib/store/order-emails";
 import { siteBaseUrl } from "@/lib/store/digital-delivery-service";
+import { getStoreSettings } from "@/lib/store/repository";
 
 /**
  * Pedidos da Loja no Painel. Tudo com a sessão do usuário (RLS + funções do banco que conferem
@@ -181,10 +182,11 @@ export async function PATCH(request: Request) {
       currentRow.order_code &&
       currentRow.customer_email
     ) {
+      const storeSettings = await getStoreSettings(ctx.workspace.organizationId).catch(() => null);
       await sendStoreEmail({
         to: currentRow.customer_email,
         ...buildOrderShippedEmail({
-          storeName: "SMKON Loja",
+          storeName: storeSettings?.store_name || "SMKON Loja",
           orderCode: currentRow.order_code,
           customerName: currentRow.customer_name || "Cliente",
           trackingCode: check.value.trackingCode || snapshot.tracking_code || null,

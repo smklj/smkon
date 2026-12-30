@@ -21,7 +21,7 @@ export function flashRow(element: Element | null) {
   const row = element?.closest("li");
   if (!row || typeof row.animate !== "function" || prefersReducedMotion()) return;
   row.animate(
-    [{ backgroundColor: "rgba(255, 255, 255, 0.09)" }, { backgroundColor: "rgba(255, 255, 255, 0)" }],
+    [{ backgroundColor: "rgba(184, 150, 74, 0.18)" }, { backgroundColor: "rgba(184, 150, 74, 0)" }],
     { duration: 1200, easing: "cubic-bezier(0.2, 0, 0, 1)" },
   );
 }

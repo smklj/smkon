@@ -30,7 +30,13 @@ function snapshot(): string {
 }
 
 /** `serverSnapshot`: `consentSnapshot` calculado no servidor com o cookie da requisição. */
-export function CookieConsent({ serverSnapshot }: { serverSnapshot?: string }) {
+export function CookieConsent({
+  serverSnapshot,
+  hasMarketingPixels = false,
+}: {
+  serverSnapshot?: string;
+  hasMarketingPixels?: boolean;
+}) {
   const state = useSyncExternalStore(subscribe, snapshot, () => serverSnapshot ?? "server");
   const [prefsOpen, setPrefsOpen] = useState(false);
   const prefsButtonRef = useRef<HTMLButtonElement>(null);
@@ -62,7 +68,10 @@ export function CookieConsent({ serverSnapshot }: { serverSnapshot?: string }) {
         <section className="consent-banner" aria-label="Cookies e privacidade" data-testid="consent-banner">
           <p className="consent-text">
             Usamos apenas cookies necessários para a loja funcionar. Medição de visitas e campanhas só começa
-            se você autorizar; sem escolha, nada é coletado. Nenhum pixel de anúncio está ativo.{" "}
+            se você autorizar; sem escolha, nada é coletado.{" "}
+            {hasMarketingPixels
+              ? "Pixels de anúncio só carregam se você autorizar marketing."
+              : "Nenhum pixel de anúncio está ativo."}{" "}
             <Link href="/loja/privacidade#cookies">Como tratamos seus dados</Link>
           </p>
           <div className="consent-actions">
@@ -87,6 +96,7 @@ export function CookieConsent({ serverSnapshot }: { serverSnapshot?: string }) {
         <ConsentPreferences
           initialMeasurement={state[1] === "1"}
           initialMarketing={state[2] === "1"}
+          hasMarketingPixels={hasMarketingPixels}
           onClose={() => setPrefsOpen(false)}
           onSave={(prefs) => decide(prefs)}
           onRejectAll={() => decide("reject_all")}
@@ -99,12 +109,14 @@ export function CookieConsent({ serverSnapshot }: { serverSnapshot?: string }) {
 function ConsentPreferences({
   initialMeasurement,
   initialMarketing,
+  hasMarketingPixels,
   onClose,
   onSave,
   onRejectAll,
 }: {
   initialMeasurement: boolean;
   initialMarketing: boolean;
+  hasMarketingPixels: boolean;
   onClose: () => void;
   onSave: (prefs: { measurement: boolean; marketing: boolean }) => void;
   onRejectAll: () => void;
@@ -206,8 +218,9 @@ function ConsentPreferences({
               />
             </label>
             <p id={`${titleId}-marketing`}>
-              Pixels de anúncio e ferramentas de análise de outras empresas. Nenhuma está ativa hoje; se uma
-              for adicionada, só carrega com esta opção ligada.
+              {hasMarketingPixels
+                ? "Pixels de anúncio e ferramentas de análise (Meta, Google ou TikTok) para mensurar campanhas. Só carregam com esta opção ligada."
+                : "Pixels de anúncio e ferramentas de análise de outras empresas. Nenhuma está ativa hoje; se uma for adicionada, só carrega com esta opção ligada."}
             </p>
           </li>
         </ul>

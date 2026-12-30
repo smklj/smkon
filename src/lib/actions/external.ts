@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ValidationError } from "../http/errors.ts";
 import { normalizeActionPayload, type ExternalAction } from "../integrations/registry.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -83,7 +84,7 @@ export async function decideExternalAction(
 ): Promise<string> {
   const { requestId, decision, expectedHash, note } = input;
   if (!requestId || !expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash)) {
-    throw new Error("Parâmetros de aprovação inválidos: requestId e expectedHash obrigatórios.");
+    throw new ValidationError("Parâmetros de aprovação inválidos: requestId e expectedHash obrigatórios.");
   }
 
   const { data, error } = await client.rpc("decide_external_action", {
@@ -94,13 +95,7 @@ export async function decideExternalAction(
   });
 
   if (error) {
-    if (error.message.includes("hash_mismatch")) {
-      throw new Error("O hash do pedido foi alterado. Recarregue a página antes de aprovar.");
-    }
-    if (error.message.includes("forbidden")) {
-      throw new Error("Permissão negada: apenas Owner ou Admin podem aprovar ações externas.");
-    }
-    throw new Error(`Erro ao decidir ação externa: ${error.message}`);
+    throw error;
   }
 
   return data as string;
@@ -113,14 +108,14 @@ export async function cancelExternalAction(
   client: Client,
   requestId: string,
 ): Promise<void> {
-  if (!requestId) throw new Error("requestId é obrigatório.");
+  if (!requestId) throw new ValidationError("requestId é obrigatório.");
 
   const { error } = await client.rpc("cancel_external_action", {
     p_request_id: requestId,
   });
 
   if (error) {
-    throw new Error(`Erro ao cancelar ação externa: ${error.message}`);
+    throw error;
   }
 }
 
@@ -137,7 +132,7 @@ export async function createExternalActionRequest(
 ): Promise<{ requestId: string; payloadHash: string }> {
   const norm = normalizeActionPayload(input.action, input.payload);
   if (!norm.ok) {
-    throw new Error(`Payload inválido para a ação ${input.action}: ${norm.error}`);
+    throw new ValidationError(`Payload inválido para a ação ${input.action}: ${norm.error}`);
   }
 
   const { data, error } = await client.rpc("request_external_action", {
@@ -147,7 +142,7 @@ export async function createExternalActionRequest(
   });
 
   if (error) {
-    throw new Error(`Erro ao criar pedido de ação externa: ${error.message}`);
+    throw error;
   }
 
   const row = Array.isArray(data) ? data[0] : data;

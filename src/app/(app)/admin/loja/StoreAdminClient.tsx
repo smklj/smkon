@@ -12,6 +12,8 @@ import type {
 } from "@/lib/store/types";
 import type { StoreSettingsPatch } from "@/lib/commerce/store-settings";
 import { OrderManageDialog } from "@/components/admin/store/OrderManageDialog";
+import { OrderDetailDialog } from "@/components/admin/store/OrderDetailDialog";
+import { StoreAnalyticsPanel } from "@/components/admin/store/StoreAnalyticsPanel";
 import { OrdersTable } from "@/components/admin/store/OrdersTable";
 import { ProductsTable } from "@/components/admin/store/ProductsTable";
 import { ProductVariantsDialog } from "@/components/admin/store/ProductVariantsDialog";
@@ -20,9 +22,10 @@ import { CouponsTable, type StoreCouponRow } from "@/components/admin/store/Coup
 import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
 import { QuotesAdminPanel } from "@/components/admin/store/QuotesAdminPanel";
 import { compressProductImage } from "@/lib/admin/image-compress";
-import { EMPTY_ORDER_SUMMARY, type AdminOrderSummary, type AdminStoreOrder, type OrderTableState } from "@/lib/admin/store-orders";
-import { formatCents, formatInteger } from "@/lib/admin/table";
+import { EMPTY_ORDER_SUMMARY, ORDER_TABLE_SPEC, type AdminOrderSummary, type AdminStoreOrder, type OrderTableState } from "@/lib/admin/store-orders";
+import { formatCents, formatInteger, tableQuery } from "@/lib/admin/table";
 import { can, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 
 const formatBRL = (cents: number | null) => formatCents(cents);
 
@@ -58,6 +61,11 @@ type ProductFormState = {
   digital_external_url: string;
   digital_instructions: string;
   digital_benefits_text: string;
+  brand: string;
+  gtin_ean: string;
+  ncm: string;
+  cost_brl: string;
+  video_url: string;
   is_published_in_store: boolean;
   is_featured: boolean;
   is_bestseller: boolean;
@@ -152,6 +160,11 @@ function createEmptyProductForm(defaultCategory: string): ProductFormState {
     digital_external_url: "",
     digital_instructions: "",
     digital_benefits_text: "",
+    brand: "",
+    gtin_ean: "",
+    ncm: "",
+    cost_brl: "",
+    video_url: "",
     is_published_in_store: true,
     is_featured: false,
     is_bestseller: false,
@@ -183,6 +196,11 @@ function productToForm(product: AdminStoreProduct): ProductFormState {
     digital_external_url: product.digital_external_url ?? "",
     digital_instructions: product.digital_instructions ?? "",
     digital_benefits_text: (product.digital_benefits ?? []).join("\n"),
+    brand: product.brand ?? "",
+    gtin_ean: product.gtin_ean ?? "",
+    ncm: product.ncm ?? "",
+    cost_brl: centsToBrlInput(product.cost_cents),
+    video_url: product.video_url ?? "",
     is_published_in_store: Boolean(product.is_published_in_store),
     is_featured: Boolean(product.is_featured),
     is_bestseller: Boolean(product.is_bestseller),
@@ -248,7 +266,7 @@ export function StoreAdminClient({
   const canUpdateOrders = can(userRole, "store.orders.update");
   const canSeeCustomers = can(userRole, "store.customers.read");
   const [activeTab, setActiveTab] = useState<TabType>(initialTab && tabs.includes(initialTab) ? initialTab : (tabs[0] ?? "pedidos"));
-  const [ordersQuery, setOrdersQuery] = useState("");
+  const [ordersQuery, setOrdersQuery] = useState(() => tableQuery(ORDER_TABLE_SPEC, initialOrderState));
   const productModalTitleId = useId();
   const productModalRef = useRef<HTMLDivElement>(null);
 
@@ -271,6 +289,8 @@ export function StoreAdminClient({
   const [pendingReviewsCount, setPendingReviewsCount] = useState<number | null>(null);
   const [variantsProduct, setVariantsProduct] = useState<StoreProduct | null>(null);
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadingDigital, setUploadingDigital] = useState(false);
+  const [confirmArchiveProduct, setConfirmArchiveProduct] = useState<StoreProduct | null>(null);
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<AdminStoreProduct | null>(null);
   const [productForm, setProductForm] = useState<ProductFormState>(() =>
@@ -295,14 +315,22 @@ export function StoreAdminClient({
 
   // Gestão de pedido (A0.1: transições pela máquina de estados, no servidor e no banco)
   const [selectedOrder, setSelectedOrder] = useState<AdminStoreOrder | null>(null);
+  const [inspectOrderId, setInspectOrderId] = useState<string | null>(null);
   const openOrder = useCallback((order: AdminStoreOrder) => {
     setOrdersNotice(null);
     setSelectedOrder(order);
+  }, []);
+  const inspectOrder = useCallback((order: AdminStoreOrder) => {
+    setOrdersNotice(null);
+    setInspectOrderId(order.id);
   }, []);
 
   // Settings state
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
   const [freeShippingMinBrl, setFreeShippingMinBrl] = useState(() => centsToBrlInput(initialSettings.free_shipping_min_cents));
+  const [pixDiscountInput, setPixDiscountInput] = useState(() =>
+    initialSettings.payment_terms?.pixDiscountPercent ? String(initialSettings.payment_terms.pixDiscountPercent) : "",
+  );
   const [maxInstallmentsInput, setMaxInstallmentsInput] = useState(() =>
     initialSettings.payment_terms?.maxInterestFreeInstallments
       ? String(initialSettings.payment_terms.maxInterestFreeInstallments)
@@ -333,20 +361,10 @@ export function StoreAdminClient({
     expires_at: "",
   });
 
-  // Acessibilidade do modal de produto (Escape para fechar + foco inicial).
-  useEffect(() => {
-    if (!productModalOpen) return;
-    const previous = document.activeElement as HTMLElement | null;
-    productModalRef.current?.querySelector<HTMLElement>("select:not([disabled]), input, textarea, button")?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !savingProduct) setProductModalOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      previous?.focus?.();
-    };
-  }, [productModalOpen, savingProduct]);
+  // Acessibilidade do modal de produto (Escape, focus trap, restauração e lock de scroll).
+  useModalA11y(productModalRef, productModalOpen, () => {
+    if (!savingProduct) setProductModalOpen(false);
+  });
 
   const openCreateProduct = () => {
     setEditingProduct(null);
@@ -418,7 +436,7 @@ export function StoreAdminClient({
           discount_value: discountValue,
           min_order_cents: Number.isFinite(minOrderCents) ? minOrderCents : 0,
           max_uses: newCoupon.max_uses.trim() ? Number(newCoupon.max_uses) : null,
-          expires_at: newCoupon.expires_at ? `${newCoupon.expires_at}T23:59:59.000Z` : null,
+          expires_at: newCoupon.expires_at ? `${newCoupon.expires_at}T23:59:59-03:00` : null,
         }),
       });
 
@@ -620,6 +638,11 @@ export function StoreAdminClient({
       digital_external_url: isDigital ? productForm.digital_external_url.trim() || null : null,
       digital_instructions: isDigital ? productForm.digital_instructions.trim() || null : null,
       digital_benefits: isDigital ? digitalBenefits : [],
+      ...(productForm.brand.trim() ? { brand: productForm.brand.trim() } : { brand: null }),
+      ...(productForm.gtin_ean.trim() ? { gtin_ean: productForm.gtin_ean.replace(/\D/g, "") } : { gtin_ean: null }),
+      ...(productForm.ncm.trim() ? { ncm: productForm.ncm.replace(/\D/g, "") } : { ncm: null }),
+      ...(productForm.cost_brl.trim() ? { cost_cents: parseBrlToCents(productForm.cost_brl) } : { cost_cents: null }),
+      ...(productForm.video_url.trim() ? { video_url: productForm.video_url.trim() } : { video_url: null }),
     };
 
     if (!hasVariants) {
@@ -689,6 +712,16 @@ export function StoreAdminClient({
       return;
     }
 
+    const pixDiscountPercent = pixDiscountInput.trim() ? Number(pixDiscountInput.trim().replace(",", ".")) : null;
+    if (
+      pixDiscountPercent !== null &&
+      (!Number.isFinite(pixDiscountPercent) || pixDiscountPercent <= 0 || pixDiscountPercent > 30)
+    ) {
+      setSettingsNotice({ type: "err", text: "Desconto PIX deve ficar entre 0,5% e 30%, ou vazio para desativar." });
+      setSavingSettings(false);
+      return;
+    }
+
     const cleanSocialLinks: StoreSocialLinks = {};
     for (const key of ["instagram", "tiktok", "youtube", "whatsapp", "shopee"] as const) {
       const value = settings.social_links?.[key]?.trim();
@@ -713,6 +746,7 @@ export function StoreAdminClient({
         cta_text: banner.cta_text.trim(),
         cta_href: banner.cta_href.trim(),
         image_url: banner.image_url.trim(),
+        ...(banner.mobile_image_url?.trim() ? { mobile_image_url: banner.mobile_image_url.trim() } : {}),
         active: banner.active !== false,
       }))
       .filter((banner) => banner.title.length > 0);
@@ -738,6 +772,12 @@ export function StoreAdminClient({
       free_shipping_min_cents: freeShippingCents,
       max_interest_free_installments: maxInstallments,
       min_installment_cents: minInstallmentCents,
+      pix_discount_percent: pixDiscountPercent,
+      store_alert_email: settings.store_alert_email?.trim() || null,
+      meta_pixel_id: settings.meta_pixel_id?.trim() || null,
+      ga4_measurement_id: settings.ga4_measurement_id?.trim() || null,
+      google_ads_id: settings.google_ads_id?.trim() || null,
+      tiktok_pixel_id: settings.tiktok_pixel_id?.trim() || null,
       social_links: cleanSocialLinks,
       categories_nav: cleanCategories,
       hero_banners: cleanBanners,
@@ -765,6 +805,9 @@ export function StoreAdminClient({
             : "",
         );
         setMinInstallmentBrl(centsToBrlInput(data.settings.payment_terms?.minInstallmentCents ?? 500));
+        setPixDiscountInput(
+          data.settings.payment_terms?.pixDiscountPercent ? String(data.settings.payment_terms.pixDiscountPercent) : "",
+        );
       }
       setSettingsNotice({ type: "ok", text: "Configurações salvas e vitrine revalidada com sucesso." });
     } catch {
@@ -899,6 +942,47 @@ export function StoreAdminClient({
     }
   };
 
+  const handleUploadDigitalFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || uploadingDigital) return;
+    setProductModalError(null);
+    setUploadingDigital(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch("/api/admin/store/products/upload-digital", { method: "POST", body });
+      const data = (await res.json().catch(() => ({}))) as { path?: string; error?: string };
+      if (!res.ok || !data.path) {
+        setProductModalError(data.error || "Falha ao enviar arquivo digital.");
+        return;
+      }
+      setProductForm((prev) => ({ ...prev, digital_delivery_type: "file", digital_asset_path: data.path! }));
+    } catch {
+      setProductModalError("Sem conexão ao enviar arquivo digital.");
+    } finally {
+      setUploadingDigital(false);
+    }
+  };
+
+  const handleArchiveProduct = async (product: StoreProduct) => {
+    setPendingProductId(product.id);
+    setProductNotice(null);
+    try {
+      const res = await fetch(`/api/admin/store/products?id=${encodeURIComponent(product.id)}`, { method: "DELETE" });
+      if (!res.ok) {
+        setProductNotice({ type: "err", text: await readError(res, "Não foi possível arquivar o produto") });
+        return;
+      }
+      setConfirmArchiveProduct(null);
+      setProductNotice({ type: "ok", text: `Produto "${product.name}" arquivado e removido da vitrine.` });
+      await fetchProducts();
+    } catch {
+      setProductNotice({ type: "err", text: NETWORK_ERROR });
+    } finally {
+      setPendingProductId(null);
+    }
+  };
+
   return (
     <div className="store-admin" style={{ display: "grid", gap: "24px" }}>
       {/* Abas (na URL: ?aba=...) */}
@@ -909,6 +993,7 @@ export function StoreAdminClient({
             type="button"
             role="tab"
             id={`store-tab-${tab}`}
+            aria-controls={`store-panel-${tab}`}
             aria-selected={activeTab === tab}
             onClick={() => selectTab(tab)}
             className={`app-nav-item ${activeTab === tab ? "active" : ""}`}
@@ -927,7 +1012,7 @@ export function StoreAdminClient({
 
       {/* ABA 1: PRODUTOS & AVALIAÇÕES */}
       {activeTab === "produtos" && showTab("produtos") && (
-        <section className="panel" role="tabpanel" aria-labelledby="store-tab-produtos">
+        <section id="store-panel-produtos" className="panel" role="tabpanel" aria-labelledby="store-tab-produtos">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap", marginBottom: "16px" }}>
             <div style={{ minWidth: 0, flex: "1 1 320px" }}>
               <h2 style={{ fontSize: "18px", fontWeight: "700", color: "var(--text)" }}>
@@ -972,6 +1057,25 @@ export function StoreAdminClient({
                 </p>
               ) : null}
 
+              {confirmArchiveProduct ? (
+                <div className="feedback feedback-error dt-notice" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <span>Arquivar &ldquo;{confirmArchiveProduct.name}&rdquo;? O produto sairá da vitrine (pedidos antigos são preservados).</span>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button type="button" className="button button-secondary button-small" onClick={() => setConfirmArchiveProduct(null)}>
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-danger button-small"
+                      disabled={pendingProductId === confirmArchiveProduct.id}
+                      onClick={() => void handleArchiveProduct(confirmArchiveProduct)}
+                    >
+                      Confirmar arquivamento
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               <ProductsTable
                 products={products}
                 status={productsLoading ? "loading" : productsError ? "error" : "ready"}
@@ -980,6 +1084,7 @@ export function StoreAdminClient({
                 onCreate={openCreateProduct}
                 onEdit={openEditProduct}
                 onVariants={(product) => setVariantsProduct(product)}
+                onArchive={(product) => setConfirmArchiveProduct(product)}
                 onTogglePublish={(product) => void handleTogglePublish(product)}
                 pendingId={pendingProductId}
               />
@@ -1017,6 +1122,7 @@ export function StoreAdminClient({
             canSeeCustomers={canSeeCustomers}
             canUpdate={canUpdateOrders}
             onManage={openOrder}
+            onInspect={inspectOrder}
             reloadKey={ordersReloadKey}
             onQueryChange={setOrdersQuery}
             onSummary={handleSummary}
@@ -1058,6 +1164,8 @@ export function StoreAdminClient({
               <strong className="store-admin-kpi-value is-warn">{summaryLoaded ? formatInteger(summary.pendingPaymentOrders) : "—"}</strong>
             </div>
           </div>
+
+          <StoreAnalyticsPanel />
         </section>
       )}
 
@@ -1327,6 +1435,83 @@ export function StoreAdminClient({
                     placeholder="5,00"
                   />
                 </label>
+
+                <label className="field">
+                  <span>Desconto no PIX (%)</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={pixDiscountInput}
+                    onChange={(e) => setPixDiscountInput(e.target.value)}
+                    placeholder="Ex.: 5 (vazio = desativado)"
+                  />
+                  <small>Aplicado automaticamente no checkout e anunciado na vitrine/PDP.</small>
+                </label>
+
+                <label className="field">
+                  <span>E-mail de alertas operacionais</span>
+                  <input
+                    type="email"
+                    maxLength={200}
+                    value={settings.store_alert_email ?? ""}
+                    onChange={(e) => setSettings({ ...settings, store_alert_email: e.target.value })}
+                    placeholder="alertas@seudominio.com.br"
+                  />
+                  <small>Recebe aviso imediato de novas vendas pagas e alertas de estorno.</small>
+                </label>
+              </div>
+            </div>
+
+            {/* 3B. Pixels de Marketing & Anúncios (LGPD opt-in) */}
+            <div className="store-admin-section">
+              <div className="store-admin-section-head">
+                <div>
+                  <h3>Pixels de anúncios e mensuração (LGPD)</h3>
+                  <p>Só carregam no navegador quando o visitante ativa “Marketing de terceiros” no banner de cookies.</p>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <label className="field">
+                  <span>Meta Pixel ID (Facebook/Instagram)</span>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={settings.meta_pixel_id ?? ""}
+                    onChange={(e) => setSettings({ ...settings, meta_pixel_id: e.target.value })}
+                    placeholder="Ex.: 123456789012345"
+                  />
+                </label>
+                <label className="field">
+                  <span>Google Analytics 4 (GA4 ID)</span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={settings.ga4_measurement_id ?? ""}
+                    onChange={(e) => setSettings({ ...settings, ga4_measurement_id: e.target.value })}
+                    placeholder="Ex.: G-XXXXXXXXXX"
+                  />
+                </label>
+                <label className="field">
+                  <span>Google Ads Tag ID</span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={settings.google_ads_id ?? ""}
+                    onChange={(e) => setSettings({ ...settings, google_ads_id: e.target.value })}
+                    placeholder="Ex.: AW-123456789"
+                  />
+                </label>
+                <label className="field">
+                  <span>TikTok Pixel ID</span>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={settings.tiktok_pixel_id ?? ""}
+                    onChange={(e) => setSettings({ ...settings, tiktok_pixel_id: e.target.value })}
+                    placeholder="Ex.: CXXXXXXXXXXXX"
+                  />
+                </label>
               </div>
             </div>
 
@@ -1426,9 +1611,10 @@ export function StoreAdminClient({
                           value={cat.name}
                           onChange={(e) => {
                             const name = e.target.value;
+                            const autoMatched = !cat.slug || cat.slug === toSlug(cat.name);
                             updateCategory(idx, {
                               name,
-                              slug: cat.slug ? cat.slug : toSlug(name),
+                              slug: autoMatched ? toSlug(name) : cat.slug,
                             });
                           }}
                           placeholder="Ex.: Periféricos"
@@ -1542,13 +1728,23 @@ export function StoreAdminClient({
                         />
                       </label>
                       <label className="field field-wide">
-                        <span>Imagem de fundo (URL https:// ou /brand/…) *</span>
+                        <span>Imagem de fundo Desktop (URL https:// ou /brand/…) *</span>
                         <input
                           type="text"
                           maxLength={2048}
                           value={banner.image_url}
                           onChange={(e) => updateBanner(idx, { image_url: e.target.value })}
                           placeholder="/brand/hero-luxury-gold.jpg"
+                        />
+                      </label>
+                      <label className="field field-wide">
+                        <span>Imagem de fundo Mobile (opcional, formato vertical)</span>
+                        <input
+                          type="text"
+                          maxLength={2048}
+                          value={banner.mobile_image_url ?? ""}
+                          onChange={(e) => updateBanner(idx, { mobile_image_url: e.target.value })}
+                          placeholder="Vazio = usa a imagem desktop"
                         />
                       </label>
                     </div>
@@ -2002,18 +2198,33 @@ export function StoreAdminClient({
                     </select>
                   </label>
 
-                  <label className="field">
-                    <span>Caminho no bucket digital-products (opcional)</span>
+                  <div className="field">
+                    <span>Arquivo digital no bucket privado</span>
+                    <div className="store-upload-bar" style={{ marginBottom: 6 }}>
+                      <label className="button button-secondary button-small" style={{ cursor: uploadingDigital || savingProduct ? "not-allowed" : "pointer" }}>
+                        <input
+                          type="file"
+                          className="store-upload-input"
+                          disabled={uploadingDigital || savingProduct}
+                          onChange={(e) => {
+                            void handleUploadDigitalFile(e.target.files);
+                            e.target.value = "";
+                          }}
+                        />
+                        {uploadingDigital ? "Enviando arquivo…" : "Enviar arquivo digital do PC"}
+                      </label>
+                      <small>PDF, ZIP, XLSX, MP4, EXE (até 50 MB)</small>
+                    </div>
                     <input
                       type="text"
                       maxLength={500}
                       value={productForm.digital_asset_path}
                       onChange={(e) => setProductForm({ ...productForm, digital_asset_path: e.target.value })}
                       placeholder={assetPrefixHint}
-                      disabled={savingProduct}
+                      disabled={savingProduct || uploadingDigital}
                     />
-                    <small>Deve começar com o ID da sua organização: {assetPrefixHint}</small>
-                  </label>
+                    <small>Caminho preenchido automaticamente ao enviar ou informe {assetPrefixHint}</small>
+                  </div>
 
                   <label className="field field-wide">
                     <span>Link externo de entrega (opcional, https://)</span>
@@ -2128,6 +2339,66 @@ export function StoreAdminClient({
                 <small>Aceita fotos enviadas acima, links https:// ou caminhos internos (exceto /brand/*). A primeira foto é a capa na vitrine.</small>
               </div>
 
+              <label className="field">
+                <span>Marca (opcional · Google Shopping / SEO)</span>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={productForm.brand}
+                  onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                  placeholder="Ex.: Logitech, SMKON"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field">
+                <span>EAN / GTIN (código de barras)</span>
+                <input
+                  type="text"
+                  maxLength={14}
+                  value={productForm.gtin_ean}
+                  onChange={(e) => setProductForm({ ...productForm, gtin_ean: e.target.value.replace(/\D/g, "") })}
+                  placeholder="8 a 14 dígitos"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field">
+                <span>NCM Fiscal (8 dígitos)</span>
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={productForm.ncm}
+                  onChange={(e) => setProductForm({ ...productForm, ncm: e.target.value.replace(/\D/g, "") })}
+                  placeholder="Ex.: 84716052"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field">
+                <span>Preço de custo (R$ · interno)</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={productForm.cost_brl}
+                  onChange={(e) => setProductForm({ ...productForm, cost_brl: e.target.value })}
+                  placeholder="Ex.: 85,00"
+                  disabled={savingProduct}
+                />
+              </label>
+
+              <label className="field field-wide">
+                <span>Vídeo demonstrativo do produto (URL https:// MP4 ou YouTube)</span>
+                <input
+                  type="url"
+                  maxLength={2048}
+                  value={productForm.video_url}
+                  onChange={(e) => setProductForm({ ...productForm, video_url: e.target.value })}
+                  placeholder="https://www.youtube.com/watch?v=... ou https://.../video.mp4"
+                  disabled={savingProduct}
+                />
+              </label>
+
               <label className="field field-wide">
                 <span>Descrição completa</span>
                 <textarea
@@ -2217,6 +2488,18 @@ export function StoreAdminClient({
           onClose={() => setSelectedOrder(null)}
           onSaved={(message) => {
             setSelectedOrder(null);
+            setOrdersNotice(message);
+            setOrdersReloadKey((key) => key + 1);
+          }}
+        />
+      )}
+
+      {/* Detalhe operacional completo do pedido (itens, endereço, NF-e, etiqueta, estorno) */}
+      {inspectOrderId && (
+        <OrderDetailDialog
+          orderId={inspectOrderId}
+          onClose={() => setInspectOrderId(null)}
+          onUpdated={(message) => {
             setOrdersNotice(message);
             setOrdersReloadKey((key) => key + 1);
           }}

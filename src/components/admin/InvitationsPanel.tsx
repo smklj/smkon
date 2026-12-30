@@ -170,8 +170,8 @@ export function InvitationsPanel() {
                 <div className="row-main">
                   <p className="row-title">{item.email}</p>
                   <p className="row-meta">
-                    {roleLabel(item.role)} · enviado em {new Date(item.created_at).toLocaleDateString("pt-BR")}
-                    {pending ? ` · expira em ${new Date(item.expires_at).toLocaleDateString("pt-BR")}` : ""}
+                    {roleLabel(item.role)} · enviado em {new Date(item.created_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+                    {pending ? ` · expira em ${new Date(item.expires_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}
                   </p>
                 </div>
                 <Badge tone={status.tone}>{status.label}</Badge>

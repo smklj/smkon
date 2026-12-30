@@ -11,6 +11,10 @@ import {
   parseProductPatch,
   productSlug,
 } from "@/lib/admin/product-input";
+import { sendStoreEmail } from "@/lib/store/email";
+import { buildBackInStockEmail } from "@/lib/store/order-emails";
+import { getStoreSettings } from "@/lib/store/repository";
+import { siteBaseUrl } from "@/lib/store/digital-delivery-service";
 
 /** Catálogo da loja: permissão `store.products.write` (dono, administrador, editor). */
 async function authContext() {
@@ -30,7 +34,8 @@ export async function GET() {
       .select("*")
       .eq("organization_id", ctx.workspace.organizationId)
       .neq("status", "archived")
-      .order("updated_at", { ascending: false });
+      .order("updated_at", { ascending: false })
+      .limit(500);
 
     if (error) throw error;
 
@@ -80,7 +85,7 @@ export async function POST(request: Request) {
     // Autor na trilha (A2): o banco registra a pessoa da sessão, não "servidor".
     const serviceClient = createServiceClientAs(ctx.userId);
     if (!serviceClient) {
-      return jsonError(503, "service_unavailable", "Servidor sem SUPABASE_SERVICE_ROLE_KEY: cadastro de produto indisponível.");
+      return jsonError(503, "service_unavailable", "Serviço de cadastro de produtos indisponível no momento.");
     }
 
     const newProduct = {
@@ -128,20 +133,24 @@ export async function PATCH(request: Request) {
 
     const serviceClient = createServiceClientAs(ctx.userId);
     if (!serviceClient) {
-      return jsonError(503, "service_unavailable", "Servidor sem SUPABASE_SERVICE_ROLE_KEY: edição de produto indisponível.");
+      return jsonError(503, "service_unavailable", "Serviço de edição de produtos indisponível no momento.");
     }
 
     const current = await serviceClient
       .from("products")
-      .select("id, price_cents, compare_at_price_cents, variant_option_names" as string)
+      .select("id, name, slug, price_cents, compare_at_price_cents, stock_quantity, variant_option_names" as string)
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .maybeSingle();
     if (current.error) throw current.error;
     if (!current.data) return jsonError(404, "product_not_found", "Produto não encontrado.");
     const row = current.data as unknown as {
+      id: string;
+      name: string;
+      slug: string;
       price_cents: number | null;
       compare_at_price_cents: number | null;
+      stock_quantity: number | null;
       variant_option_names: string[] | null;
     };
 
@@ -171,9 +180,92 @@ export async function PATCH(request: Request) {
 
     if (error) throw error;
 
+    // Se o produto voltou ao estoque (0 -> >0), dispara alertas "Avise-me quando chegar".
+    const prevStock = Number(row.stock_quantity ?? 0);
+    const nextStock = typeof parsed.value.stock_quantity === "number" ? parsed.value.stock_quantity : prevStock;
+    if (prevStock <= 0 && nextStock > 0) {
+      const { data: alerts } = await (serviceClient.from("store_back_in_stock_alerts" as never) as unknown as {
+        select: (c: string) => {
+          eq: (a: string, b: string) => {
+            eq: (a: string, b: string) => {
+              is: (a: string, b: null) => { limit: (n: number) => Promise<{ data: Array<{ id: string; customer_email: string }> | null }> };
+            };
+          };
+        };
+      })
+        .select("id, customer_email")
+        .eq("organization_id", ctx.workspace.organizationId)
+        .eq("product_id", id)
+        .is("notified_at", null)
+        .limit(50);
+
+      if (alerts && alerts.length > 0) {
+        const settings = await getStoreSettings(ctx.workspace.organizationId).catch(() => null);
+        const updatedRow = data as unknown as { name?: string; slug?: string; price_cents?: number };
+        const notifiedIds: string[] = [];
+        for (const alertRow of alerts) {
+          const sent = await sendStoreEmail({
+            to: alertRow.customer_email,
+            ...buildBackInStockEmail({
+              storeName: settings?.store_name || "SMKON Loja",
+              productName: String(updatedRow?.name || row.name),
+              productSlug: String(updatedRow?.slug || row.slug),
+              priceCents: Number(updatedRow?.price_cents ?? row.price_cents ?? 0),
+              siteUrl: siteBaseUrl(),
+            }),
+          });
+          if (sent.sent) notifiedIds.push(alertRow.id);
+        }
+        if (notifiedIds.length > 0) {
+          await (serviceClient.from("store_back_in_stock_alerts" as never) as unknown as {
+            update: (v: Record<string, unknown>) => { in: (c: string, vals: string[]) => { eq: (c: string, v: string) => Promise<unknown> } };
+          })
+            .update({ notified_at: new Date().toISOString() })
+            .in("id", notifiedIds)
+            .eq("organization_id", ctx.workspace.organizationId);
+        }
+      }
+    }
+
     revalidateStore((data as { slug?: string | null } | null)?.slug);
     return NextResponse.json({ product: data });
   } catch (err) {
     return toErrorResponse("api.admin.store.products.patch", err, "Falha ao atualizar produto.");
+  }
+}
+
+/** Arquiva um produto (soft delete preservando pedidos antigos e histórico financeiro). */
+export async function DELETE(request: Request) {
+  try {
+    const ctx = await authContext();
+    if ("response" in ctx) return ctx.response;
+
+    const id = new URL(request.url).searchParams.get("id")?.trim() ?? "";
+    if (!UUID_RE.test(id)) return jsonError(400, "missing_id", "ID do produto é obrigatório.");
+
+    const serviceClient = createServiceClientAs(ctx.userId);
+    if (!serviceClient) {
+      return jsonError(503, "service_unavailable", "Servidor indisponível para arquivar produto.");
+    }
+
+    const { data, error } = await serviceClient
+      .from("products")
+      .update({
+        status: "archived",
+        is_published_in_store: false,
+        updated_at: new Date().toISOString(),
+      } as never)
+      .eq("id", id)
+      .eq("organization_id", ctx.workspace.organizationId)
+      .select("id, slug")
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) return jsonError(404, "product_not_found", "Produto não encontrado.");
+
+    revalidateStore((data as { slug?: string | null }).slug);
+    return NextResponse.json({ ok: true, id });
+  } catch (err) {
+    return toErrorResponse("api.admin.store.products.delete", err, "Falha ao arquivar produto.");
   }
 }

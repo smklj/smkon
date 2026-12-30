@@ -16,9 +16,13 @@
 
   /* Cor só com função: estado e identificação de módulo */
   --gold: #c9a452;
+  --gold-ink: #d4b263;
   --gold-hover: #ddb968;
   --gold-soft: rgba(184, 150, 74, 0.14);
   --gold-glow: 0 0 28px rgba(184, 150, 74, 0.12);
+  --row-hover: rgba(255, 255, 255, 0.03);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
   --ok: #3ddc97;
   --warn: #f5b547;
   --danger: #ff6b6b;
@@ -38,10 +42,12 @@
 
   --font-display-stack: var(--font-display), "Space Grotesk", system-ui, sans-serif;
   --font-sans-stack: var(--font-sans), "Inter", system-ui, sans-serif;
+  --font-mono-stack: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Modo Claro — SMKON Matte Gold (alinhado à identidade da loja) */
-:root[data-theme="light"] {
+/* Modo Claro — SMKON Matte Gold (alinhado à identidade da loja, WCAG 2.1 AA) */
+:root[data-theme="light"],
+.app[data-theme="light"] {
   color-scheme: light;
 
   --bg: #f7f7f5;
@@ -50,37 +56,43 @@
   --elevated: #ece6d6;
   --text: #141414;
   --text-2: #4a4a4a;
-  --muted: #6e6e6e;
+  --muted: #5c5850;
   --line: rgba(20, 20, 20, 0.09);
   --line-strong: rgba(20, 20, 20, 0.18);
 
   --gold: #b8964a;
+  --gold-ink: #80611f;
   --gold-hover: #9e7e38;
   --gold-soft: #f4efe2;
-  --ok: #1e7e4e;
-  --warn: #a66b16;
-  --danger: #c33d3d;
-  --info: #2563eb;
+  --gold-glow: none;
+  --row-hover: rgba(184, 150, 74, 0.08);
+  --ok: #176940;
+  --warn: #8f5608;
+  --danger: #b91c1c;
+  --info: #1d4ed8;
   --shadow-sm: 0 1px 3px rgba(20, 20, 20, 0.05), 0 1px 2px rgba(20, 20, 20, 0.03);
   --shadow-md: 0 8px 24px rgba(20, 20, 20, 0.07), 0 2px 6px rgba(20, 20, 20, 0.04);
-  --focus: 0 0 0 2px var(--bg), 0 0 0 4px rgba(184, 150, 74, 0.55);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px rgba(128, 97, 31, 0.55);
 }
 
 :root[data-theme="light"] .panel,
+.app[data-theme="light"] .panel,
 :root[data-theme="light"] .auth-panel {
   box-shadow: var(--shadow-sm);
 }
-:root[data-theme="light"] .app-nav-item.active {
+:root[data-theme="light"] .app-nav-item.active,
+.app[data-theme="light"] .app-nav-item.active {
   background: var(--gold-soft);
   color: #141414;
-  box-shadow: inset 3px 0 0 var(--gold);
 }
-:root[data-theme="light"] .app-sidebar {
+:root[data-theme="light"] .app-sidebar,
+.app[data-theme="light"] .app-sidebar {
   background: #ffffff;
   box-shadow: 1px 0 0 var(--line);
 }
 
-:root[data-theme="light"] ::selection {
+:root[data-theme="light"] ::selection,
+.app[data-theme="light"] ::selection {
   background: rgba(184, 150, 74, 0.25);
   color: #141414;
 }
@@ -109,7 +121,7 @@
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--gold-soft);
-  color: var(--gold);
+  color: var(--gold-ink);
 }
 .app-mobile-actions {
   display: inline-flex;

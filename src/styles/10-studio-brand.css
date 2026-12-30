@@ -17,11 +17,12 @@
 }
 
 .smkon-brand-stage-pane {
-  background: radial-gradient(circle at 50% 30%, rgba(37, 99, 255, 0.08) 0%, transparent 70%), #080d12;
-  border: 1px solid rgba(37, 99, 255, 0.25);
-  border-radius: var(--radius-md);
+  background: radial-gradient(circle at 50% 30%, rgba(184, 150, 74, 0.08) 0%, transparent 70%), #080d12;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   padding: 24px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-md);
+  color: #f8f7f3;
 }
 
 .smkon-banner-canvas-wrap {
@@ -50,15 +51,14 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #00f0ff;
-  box-shadow: 0 0 8px #00f0ff;
+  background: var(--gold);
 }
 
 .canvas-title {
-  font-family: var(--font-sora), sans-serif;
+  font-family: var(--font-display-stack);
   font-size: 13px;
   font-weight: 700;
-  color: var(--text);
+  color: #f8f7f3;
   letter-spacing: 0.02em;
 }
 
@@ -94,16 +94,14 @@
 }
 
 .btn-canvas-action.primary {
-  background: #2563ff;
-  border-color: #2563ff;
-  color: #fff;
-  box-shadow: 0 0 12px rgba(37, 99, 255, 0.4);
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #141414;
 }
 
 .btn-canvas-action.primary:hover {
-  background: #3b82f6;
-  border-color: #3b82f6;
-  box-shadow: 0 0 18px rgba(37, 99, 255, 0.6);
+  background: var(--gold-hover);
+  border-color: var(--gold-hover);
 }
 
 .banner-canvas-stage {
@@ -161,17 +159,16 @@
   font-weight: 700;
   padding: 4px 8px;
   border-radius: 4px;
-  background: rgba(0, 240, 255, 0.12);
-  border: 1px solid rgba(0, 240, 255, 0.4);
-  color: #00f0ff;
+  background: var(--gold-soft);
+  border: 1px solid var(--line-strong);
+  color: var(--gold-ink);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
 }
 
 .btn-sync-draft:hover {
-  background: rgba(0, 240, 255, 0.22);
-  border-color: #00f0ff;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+  background: var(--elevated);
+  border-color: var(--gold);
 }
 
 .official-presets-pills {
@@ -186,23 +183,23 @@
   font-weight: 600;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-2);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 
 .preset-pill:hover {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: var(--elevated);
 }
 
 .preset-pill.active {
-  background: rgba(37, 99, 255, 0.18);
-  border-color: #2563ff;
-  color: #fff;
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--text);
 }
 
 .ratio-toggle-group {
@@ -218,23 +215,22 @@
   padding: 6px 4px;
   text-align: center;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-2);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 
 .ratio-toggle-group button:hover {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.3);
+  color: var(--text);
+  border-color: var(--line-strong);
 }
 
 .ratio-toggle-group button.active {
-  background: #2563ff;
-  border-color: #2563ff;
-  color: #fff;
-  box-shadow: 0 0 10px rgba(37, 99, 255, 0.4);
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #141414;
 }
 
 .hud-config-row {

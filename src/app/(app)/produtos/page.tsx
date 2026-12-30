@@ -95,7 +95,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                   <Link className="row-title" href={`/produtos/${product.id}`}>{product.name}</Link>
                   <p className="row-meta">
                     {SOURCE_LABEL[product.source]} · {REVENUE_DOMAIN_LABEL[product.revenue_domain]} · atualizado em{" "}
-                    {new Date(product.updated_at).toLocaleDateString("pt-BR")}
+                    {new Date(product.updated_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                   </p>
                 </div>
                 <Badge tone={product.status === "active" ? "ok" : product.status === "archived" ? "neutral" : "info"}>

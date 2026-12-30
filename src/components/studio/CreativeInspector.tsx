@@ -104,7 +104,7 @@ export function CreativeInspector({
         {/* Gancho Viral (0-3s Hook) */}
         <div className="inspector-group">
           <div className="inspector-row-head">
-            <label className="inspector-label">
+            <label className="inspector-label" htmlFor="inspector-viral-hook">
               <span>Gancho Viral de Retenção (0–3s)</span>
               <small>Retenção comprovada para Reels, TikTok e Shorts</small>
             </label>
@@ -120,6 +120,7 @@ export function CreativeInspector({
             )}
           </div>
           <select
+            id="inspector-viral-hook"
             className="inspector-select"
             value={selectedHookId || currentHook.id}
             onChange={(e) => {
@@ -142,13 +143,13 @@ export function CreativeInspector({
 
         {/* Marca d'Água SMKON e Proteção de Propriedade */}
         <div className="inspector-group">
-          <label className="inspector-label">
-            <span>Marca d&apos;Água SMKON & Proteção Anti-Cópia</span>
+          <div className="inspector-label">
+            <span>Marca d&apos;Água SMKON &amp; Proteção Anti-Cópia</span>
             <small>Remoção de marca de terceiros e aplicação da nossa marca</small>
-          </label>
+          </div>
           <div className="inspector-fields-grid">
-            <div className="field-compact">
-              <label>Selo / Badge</label>
+            <label className="field-compact">
+              <span>Selo / Badge</span>
               <input
                 type="text"
                 value={watermark.badgeText || ""}
@@ -156,9 +157,9 @@ export function CreativeInspector({
                 placeholder="SMKON · OFICIAL"
                 disabled={disabled}
               />
-            </div>
-            <div className="field-compact">
-              <label>Posição</label>
+            </label>
+            <label className="field-compact">
+              <span>Posição</span>
               <select
                 value={watermark.position}
                 onChange={(e) => handlePositionChange(e.target.value as WatermarkPosition)}
@@ -170,18 +171,18 @@ export function CreativeInspector({
                 <option value="bottom-left">Inferior Esquerdo</option>
                 <option value="bottom-center">Centro Inferior</option>
               </select>
-            </div>
+            </label>
           </div>
         </div>
 
         {/* Cupom e Gatilhos de Afiliado (Shein, Shopee, Kiwify) */}
         <div className="inspector-group">
-          <label className="inspector-label">
+          <div className="inspector-label">
             <span>Conversão de Afiliado / Oferta</span>
             <small>Cupom promocional destacado no vídeo e na legenda</small>
-          </label>
-          <div className="field-compact">
-            <label>Código do Cupom de Desconto</label>
+          </div>
+          <label className="field-compact">
+            <span>Código do Cupom de Desconto</span>
             <input
               type="text"
               value={promoCode || ""}
@@ -189,7 +190,7 @@ export function CreativeInspector({
               placeholder="Ex.: SMKON10, SHEIN20, PROMO50"
               disabled={disabled}
             />
-          </div>
+          </label>
         </div>
 
         {/* Card Final de Chamada para Ação (CTA Outro) */}
@@ -206,8 +207,8 @@ export function CreativeInspector({
             </label>
           </div>
           {watermark.showCtaOutro && (
-            <div className="field-compact mt-2">
-              <label>Texto da Chamada Final</label>
+            <label className="field-compact">
+              <span>Texto da Chamada Final</span>
               <input
                 type="text"
                 value={watermark.outroCtaText}
@@ -215,7 +216,7 @@ export function CreativeInspector({
                 placeholder="Link e Cupom Exclusivo nos Comentários / Bio ⚡"
                 disabled={disabled}
               />
-            </div>
+            </label>
           )}
         </div>
       </div>

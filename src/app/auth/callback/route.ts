@@ -24,7 +24,11 @@ export async function GET(request: NextRequest) {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) return failed;
-    return NextResponse.redirect(new URL(next, request.url));
+    const destination =
+      type === "invite" || type === "recovery"
+        ? `/conta/senha?next=${encodeURIComponent(next)}`
+        : next;
+    return NextResponse.redirect(new URL(destination, request.url));
   }
 
   if (tokenHash && type && OTP_TYPES.has(type)) {

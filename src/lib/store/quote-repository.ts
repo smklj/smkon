@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/service";
+import { createServiceClientAs } from "@/lib/admin/service-actor";
 import type { Json } from "@/lib/supabase/database.types";
 import { log } from "@/lib/observability/log";
 import {
@@ -36,13 +37,20 @@ type QuoteStoreBlob = {
 };
 
 const BLOB_KEY = "__quote_engine_v2";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Fallback em memória quando o ambiente local não possui Supabase configurado
-let memoryBlob: QuoteStoreBlob = {
-  config: { ...DEFAULT_QUOTE_ADMIN_CONFIG },
-  proposals: [],
-  updatedAt: new Date().toISOString(),
-};
+function freshDefaultBlob(): QuoteStoreBlob {
+  return {
+    config: mergeConfig(DEFAULT_QUOTE_ADMIN_CONFIG),
+    proposals: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function configuredStoreOrgId(): string | null {
+  const id = (process.env.STORE_ORGANIZATION_ID || process.env.STORE_DEFAULT_ORGANIZATION_ID || "").trim();
+  return id || null;
+}
 
 function mergeConfig(raw: unknown): QuoteAdminConfig {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_QUOTE_ADMIN_CONFIG };
@@ -83,17 +91,18 @@ export function generateProposalShareToken(protocol: string): string {
 }
 
 async function readBlob(orgId?: string): Promise<{ orgId: string | null; socialLinks: Record<string, unknown>; blob: QuoteStoreBlob }> {
+  const targetOrgId = orgId || configuredStoreOrgId();
   const supabase = createServiceClient();
   if (!supabase) {
-    return { orgId: orgId ?? null, socialLinks: {}, blob: memoryBlob };
+    return { orgId: targetOrgId, socialLinks: {}, blob: freshDefaultBlob() };
   }
 
   try {
     let query = supabase.from("store_settings").select("organization_id, social_links");
-    if (orgId) query = query.eq("organization_id", orgId);
+    if (targetOrgId) query = query.eq("organization_id", targetOrgId);
     const { data, error } = await query.order("updated_at", { ascending: false }).limit(1).maybeSingle();
     if (error || !data) {
-      return { orgId: orgId ?? null, socialLinks: {}, blob: memoryBlob };
+      return { orgId: targetOrgId, socialLinks: {}, blob: freshDefaultBlob() };
     }
 
     const socialLinks =
@@ -109,12 +118,12 @@ async function readBlob(orgId?: string): Promise<{ orgId: string | null; socialL
     return { orgId: String(data.organization_id), socialLinks, blob };
   } catch (err) {
     log("error", "store.quotes.readBlob", { error: err instanceof Error ? err.message : String(err) });
-    return { orgId: orgId ?? null, socialLinks: {}, blob: memoryBlob };
+    return { orgId: targetOrgId, socialLinks: {}, blob: freshDefaultBlob() };
   }
 }
 
 async function resolveFallbackOrgId(supabase: NonNullable<ReturnType<typeof createServiceClient>>): Promise<string | null> {
-  const envOrg = (process.env.STORE_DEFAULT_ORGANIZATION_ID || "").trim();
+  const envOrg = configuredStoreOrgId();
   if (envOrg) return envOrg;
   const { data } = await supabase
     .from("organizations")
@@ -131,8 +140,8 @@ async function writeBlob(
   blob: QuoteStoreBlob,
   updatedBy?: string | null,
 ): Promise<void> {
-  memoryBlob = blob;
-  const supabase = createServiceClient();
+  const supabase =
+    updatedBy && UUID_RE.test(updatedBy) ? createServiceClientAs(updatedBy) : createServiceClient();
   if (!supabase) return;
 
   const resolvedOrgId = targetOrgId ?? (await resolveFallbackOrgId(supabase));

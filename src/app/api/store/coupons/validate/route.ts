@@ -1,11 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { validateCoupon } from "@/lib/store/repository";
-import { checkStoreRateLimit, getClientIp } from "@/lib/security/store-security";
+import { getClientIp } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request);
-    const rate = checkStoreRateLimit(`coupon:${clientIp}`, 25, 60 * 1000);
+    const rate = await consumeStoreRateLimit({
+      scope: "store_coupon_validate",
+      subject: clientIp,
+      maxRequests: 25,
+      windowMs: 60 * 1000,
+    });
     if (!rate.allowed) {
       return NextResponse.json(
         { valid: false, reason: "Muitas tentativas de cupom. Aguarde um minuto." },

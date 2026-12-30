@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { DataTable, type DataColumn } from "@/components/admin/table/DataTable";
 import { SectionHeading } from "@/components/ui/PageHeader";
 import { renderSupportTemplate } from "@/lib/support/triage";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 import {
   INCIDENT_STATUS_LABEL,
   INCIDENT_TYPE_LABEL,
@@ -75,6 +76,14 @@ type ResourcesResponse = {
   slaRules: Array<{ id: string; name: string; priority: TicketPriority; first_response_minutes: number; resolution_minutes: number }>;
   notifications: Array<{ id: string; recipient_type: string; recipient_address: string | null; event_type: string; status: string; error_detail: string | null; created_at: string }>;
 };
+
+async function readJsonSafe<T = Record<string, unknown>>(res: Response): Promise<T | null> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -173,34 +182,37 @@ export function SupportAdminClient({
   const [autoRouting, setAutoRouting] = useState(true);
   const [firstRespDays, setFirstRespDays] = useState(1);
   const [stdEstDays, setStdEstDays] = useState(3);
+  const [confirmDeleteTplId, setConfirmDeleteTplId] = useState<string | null>(null);
+
+  const drawerRef = useRef<HTMLElement>(null);
+  const ticketsAbortRef = useRef<AbortController | null>(null);
+  const detailSeqRef = useRef(0);
 
   const closeDrawer = useCallback(() => {
+    detailSeqRef.current += 1;
     setSelectedTicketId(null);
     setDetail(null);
     setReplyText("");
     setNoteText("");
   }, []);
 
-  // Fecha o drawer lateral ao pressionar Escape
-  useEffect(() => {
-    if (!selectedTicketId) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeDrawer();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [selectedTicketId, closeDrawer]);
+  // Acessibilidade do drawer lateral: Escape, focus trap, restauração de foco e bloqueio de scroll.
+  useModalA11y(drawerRef, Boolean(selectedTicketId), closeDrawer);
 
   const loadDashboard = useCallback(async () => {
     setDashboardError(null);
     try {
       const res = await fetch("/api/admin/support/dashboard");
-      const data = await res.json();
-      if (!res.ok) {
-        setDashboardError(data.error || "Não foi possível carregar indicadores.");
+      const data = await readJsonSafe<{
+        error?: string;
+        metrics?: SupportDashboardMetrics;
+        incidentSuggestion?: { suggested: boolean; categorySlug: string | null; distinctCustomers: number } | null;
+      }>(res);
+      if (!res.ok || !data) {
+        setDashboardError(data?.error || "Não foi possível carregar indicadores.");
         return;
       }
-      setMetrics(data.metrics);
+      if (data.metrics) setMetrics(data.metrics);
       setIncidentSuggestion(data.incidentSuggestion ?? null);
     } catch {
       setDashboardError("Falha de rede ao carregar o dashboard de suporte.");
@@ -210,9 +222,12 @@ export function SupportAdminClient({
   const loadResources = useCallback(async () => {
     try {
       const res = await fetch("/api/admin/support/resources");
-      const data = await res.json();
-      if (!res.ok) return;
-      setResources(data as ResourcesResponse);
+      const data = await readJsonSafe<ResourcesResponse & { error?: string }>(res);
+      if (!res.ok || !data) {
+        setFeedback({ kind: "err", text: data?.error || "Não foi possível carregar configurações e recursos de suporte." });
+        return;
+      }
+      setResources(data);
       if (data.settings) {
         setOutOfHoursMsg(data.settings.out_of_hours_message || "");
         setAutoRouting(Boolean(data.settings.auto_routing_enabled));
@@ -225,6 +240,9 @@ export function SupportAdminClient({
   }, []);
 
   const loadTickets = useCallback(async () => {
+    ticketsAbortRef.current?.abort();
+    const controller = new AbortController();
+    ticketsAbortRef.current = controller;
     setTicketsStatus("loading");
     setTicketsError(null);
     try {
@@ -238,39 +256,44 @@ export function SupportAdminClient({
       if (priorityFilter) qs.set("priority", priorityFilter);
       if (categoryFilter) qs.set("category", categoryFilter);
 
-      const res = await fetch(`/api/admin/support/tickets?${qs.toString()}`);
-      const data = await res.json();
-      if (!res.ok) {
+      const res = await fetch(`/api/admin/support/tickets?${qs.toString()}`, { signal: controller.signal });
+      const data = await readJsonSafe<{ error?: string; items?: TicketRow[]; total?: number }>(res);
+      if (controller.signal.aborted) return;
+      if (!res.ok || !data) {
         setTicketsStatus("error");
-        setTicketsError(data.error || "Erro ao carregar fila de tickets.");
+        setTicketsError(data?.error || "Erro ao carregar fila de tickets.");
         return;
       }
       setTickets(data.items ?? []);
       setTicketsTotal(Number(data.total ?? 0));
       setTicketsStatus("ready");
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setTicketsStatus("error");
       setTicketsError("Falha de rede ao listar tickets.");
     }
   }, [view, page, search, statusFilter, priorityFilter, categoryFilter]);
 
   const loadTicketDetail = useCallback(async (id: string) => {
+    const seq = ++detailSeqRef.current;
     setSelectedTicketId(id);
     setDetailLoading(true);
     setFeedback(null);
     try {
       const res = await fetch(`/api/admin/support/tickets/${encodeURIComponent(id)}`);
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Não foi possível abrir o ticket." });
+      const data = await readJsonSafe<TicketDetailResponse & { error?: string }>(res);
+      if (seq !== detailSeqRef.current) return;
+      if (!res.ok || !data) {
+        setFeedback({ kind: "err", text: data?.error || "Não foi possível abrir o ticket." });
         setDetailLoading(false);
         return;
       }
-      setDetail(data as TicketDetailResponse);
+      setDetail(data);
     } catch {
+      if (seq !== detailSeqRef.current) return;
       setFeedback({ kind: "err", text: "Erro de rede ao carregar detalhes do ticket." });
     } finally {
-      setDetailLoading(false);
+      if (seq === detailSeqRef.current) setDetailLoading(false);
     }
   }, []);
 
@@ -284,11 +307,15 @@ export function SupportAdminClient({
 
   useEffect(() => {
     if (tab !== "tickets") return;
+    const delay = search.trim() ? 300 : 0;
     const t = window.setTimeout(() => {
       void loadTickets();
-    }, 0);
-    return () => window.clearTimeout(t);
-  }, [tab, loadTickets]);
+    }, delay);
+    return () => {
+      window.clearTimeout(t);
+      ticketsAbortRef.current?.abort();
+    };
+  }, [tab, loadTickets, search]);
 
   function openQueueFilter(targetView: TicketView, targetStatus = "") {
     setView(targetView);
@@ -312,9 +339,9 @@ export function SupportAdminClient({
           ...patch,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Erro ao atualizar ticket." });
+        setFeedback({ kind: "err", text: data?.error || "Erro ao atualizar ticket." });
         return;
       }
       setFeedback({ kind: "ok", text: "Ticket atualizado com sucesso." });
@@ -342,9 +369,9 @@ export function SupportAdminClient({
           idempotency_key: `reply-${detail.ticket.id}-${Date.now()}`,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Não foi possível enviar a resposta." });
+        setFeedback({ kind: "err", text: data?.error || "Não foi possível enviar a resposta." });
         return;
       }
       setReplyText("");
@@ -372,9 +399,9 @@ export function SupportAdminClient({
           note_type: noteType,
         }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Não foi possível salvar a nota interna." });
+        setFeedback({ kind: "err", text: data?.error || "Não foi possível salvar a nota interna." });
         return;
       }
       setNoteText("");
@@ -397,9 +424,9 @@ export function SupportAdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Erro ao salvar registro." });
+        setFeedback({ kind: "err", text: data?.error || "Erro ao salvar registro." });
         return;
       }
       onSuccess();
@@ -422,9 +449,9 @@ export function SupportAdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Erro ao atualizar registro." });
+        setFeedback({ kind: "err", text: data?.error || "Erro ao atualizar registro." });
         return;
       }
       setFeedback({ kind: "ok", text: successText });
@@ -443,11 +470,12 @@ export function SupportAdminClient({
       const res = await fetch(`/api/admin/support/resources?resource=${encodeURIComponent(resource)}&id=${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await readJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setFeedback({ kind: "err", text: data.error || "Falha ao excluir." });
+        setFeedback({ kind: "err", text: data?.error || "Falha ao excluir." });
         return;
       }
+      setConfirmDeleteTplId(null);
       setFeedback({ kind: "ok", text: "Item excluído." });
       await loadResources();
     } catch {
@@ -551,8 +579,10 @@ export function SupportAdminClient({
         {tabs.map(([key, label]) => (
           <button
             key={key}
+            id={`support-tab-${key}`}
             type="button"
             role="tab"
+            aria-controls={`support-panel-${key}`}
             aria-selected={tab === key}
             className={tab === key ? "support-admin-tab is-active" : "support-admin-tab"}
             onClick={() => setTab(key)}
@@ -562,7 +592,7 @@ export function SupportAdminClient({
         ))}
       </div>
 
-      {feedback ? (
+      {feedback && !selectedTicketId ? (
         <p
           className={feedback.kind === "err" ? "feedback feedback-error" : "feedback feedback-ok"}
           role={feedback.kind === "err" ? "alert" : "status"}
@@ -573,7 +603,7 @@ export function SupportAdminClient({
 
       {/* ABA 1: VISÃO GERAL & DASHBOARD REAL (3 Faixas Hierárquicas) */}
       {tab === "overview" ? (
-        <div className="support-admin-stack">
+        <div id="support-panel-overview" role="tabpanel" aria-labelledby="support-tab-overview" className="support-admin-stack">
           {dashboardError ? (
             <div className="panel support-admin-stack">
               <p className="feedback feedback-error" role="alert">
@@ -748,7 +778,7 @@ export function SupportAdminClient({
 
       {/* ABA 2: TICKETS & FILAS (com Drawer lateral de detalhe) */}
       {tab === "tickets" ? (
-        <div className="support-admin-stack">
+        <div id="support-panel-tickets" role="tabpanel" aria-labelledby="support-tab-tickets" className="support-admin-stack">
           <section className="panel">
             <div className="support-admin-views" role="group" aria-label="Filas rápidas">
               {(
@@ -865,7 +895,7 @@ export function SupportAdminClient({
 
       {/* ABA 3: RESPOSTAS PRONTAS */}
       {tab === "templates" ? (
-        <section className="panel">
+        <section id="support-panel-templates" role="tabpanel" aria-labelledby="support-tab-templates" className="panel">
           <SectionHeading
             id="tpl-titulo"
             title="Biblioteca de respostas prontas"
@@ -888,6 +918,7 @@ export function SupportAdminClient({
               <div className="support-admin-form-row">
                 <input
                   className="support-admin-input"
+                  aria-label="Título do modelo de resposta pronta"
                   value={newTplTitle}
                   onChange={(e) => setNewTplTitle(e.target.value)}
                   placeholder="Título do modelo"
@@ -895,6 +926,7 @@ export function SupportAdminClient({
                 />
                 <input
                   className="support-admin-input"
+                  aria-label="Categoria da resposta pronta"
                   value={newTplCat}
                   onChange={(e) => setNewTplCat(e.target.value)}
                   placeholder="Categoria (ex.: pedidos)"
@@ -903,6 +935,7 @@ export function SupportAdminClient({
               </div>
               <textarea
                 className="support-admin-textarea"
+                aria-label="Texto da resposta pronta"
                 rows={3}
                 value={newTplBody}
                 onChange={(e) => setNewTplBody(e.target.value)}
@@ -929,9 +962,35 @@ export function SupportAdminClient({
                       <strong>{t.title}</strong>
                     </div>
                     {canManage ? (
-                      <button type="button" className="button button-secondary" onClick={() => void deleteResource("template", t.id)}>
-                        Excluir
-                      </button>
+                      confirmDeleteTplId === t.id ? (
+                        <div className="support-admin-form-actions">
+                          <button
+                            type="button"
+                            className="button button-danger button-small"
+                            disabled={busyAction}
+                            onClick={() => void deleteResource("template", t.id)}
+                          >
+                            Confirmar exclusão
+                          </button>
+                          <button
+                            type="button"
+                            className="button button-secondary button-small"
+                            disabled={busyAction}
+                            onClick={() => setConfirmDeleteTplId(null)}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          disabled={busyAction}
+                          onClick={() => setConfirmDeleteTplId(t.id)}
+                        >
+                          Excluir
+                        </button>
+                      )
                     ) : null}
                   </div>
                   <p className="support-admin-card-body">{t.body}</p>
@@ -944,7 +1003,7 @@ export function SupportAdminClient({
 
       {/* ABA 4: BASE DE CONHECIMENTO */}
       {tab === "articles" ? (
-        <section className="panel">
+        <section id="support-panel-articles" role="tabpanel" aria-labelledby="support-tab-articles" className="panel">
           <SectionHeading
             id="kb-titulo"
             title="Base de conhecimento"
@@ -968,6 +1027,7 @@ export function SupportAdminClient({
               <div className="support-admin-form-row">
                 <input
                   className="support-admin-input"
+                  aria-label="Título do artigo"
                   value={newArtTitle}
                   onChange={(e) => setNewArtTitle(e.target.value)}
                   placeholder="Título do artigo"
@@ -975,6 +1035,7 @@ export function SupportAdminClient({
                 />
                 <input
                   className="support-admin-input"
+                  aria-label="Categoria do artigo"
                   value={newArtCat}
                   onChange={(e) => setNewArtCat(e.target.value)}
                   placeholder="Categoria"
@@ -983,12 +1044,14 @@ export function SupportAdminClient({
               </div>
               <input
                 className="support-admin-input"
+                aria-label="Resumo curto do artigo"
                 value={newArtSummary}
                 onChange={(e) => setNewArtSummary(e.target.value)}
                 placeholder="Resumo curto (opcional)"
               />
               <textarea
                 className="support-admin-textarea"
+                aria-label="Conteúdo do artigo"
                 rows={4}
                 value={newArtBody}
                 onChange={(e) => setNewArtBody(e.target.value)}
@@ -1021,6 +1084,7 @@ export function SupportAdminClient({
                       <button
                         type="button"
                         className="button button-secondary"
+                        disabled={busyAction}
                         onClick={() =>
                           void patchResource(
                             { resource: "article", id: a.id, status: a.status === "published" ? "archived" : "published" },
@@ -1041,7 +1105,7 @@ export function SupportAdminClient({
 
       {/* ABA 5: GESTÃO DE INCIDENTES */}
       {tab === "incidents" ? (
-        <section className="panel">
+        <section id="support-panel-incidents" role="tabpanel" aria-labelledby="support-tab-incidents" className="panel">
           <SectionHeading
             id="inc-titulo"
             title="Gestão de incidentes"
@@ -1063,6 +1127,7 @@ export function SupportAdminClient({
             >
               <input
                 className="support-admin-input"
+                aria-label="Título do incidente"
                 value={newIncTitle}
                 onChange={(e) => setNewIncTitle(e.target.value)}
                 placeholder="Título do incidente (ex.: Instabilidade no checkout PIX)"
@@ -1071,6 +1136,7 @@ export function SupportAdminClient({
               <div className="support-admin-form-row">
                 <select
                   className="support-admin-select"
+                  aria-label="Tipo de incidente"
                   value={newIncType}
                   onChange={(e) => setNewIncType(e.target.value as IncidentType)}
                 >
@@ -1080,6 +1146,7 @@ export function SupportAdminClient({
                 </select>
                 <select
                   className="support-admin-select"
+                  aria-label="Severidade do incidente"
                   value={newIncSeverity}
                   onChange={(e) => setNewIncSeverity(e.target.value as IncidentSeverity)}
                 >
@@ -1091,6 +1158,7 @@ export function SupportAdminClient({
               </div>
               <textarea
                 className="support-admin-textarea"
+                aria-label="Descrição do impacto e sintomas do incidente"
                 rows={3}
                 value={newIncSummary}
                 onChange={(e) => setNewIncSummary(e.target.value)}
@@ -1121,6 +1189,7 @@ export function SupportAdminClient({
                       <button
                         type="button"
                         className="button button-secondary"
+                        disabled={busyAction}
                         onClick={() =>
                           void patchResource(
                             { resource: "incident", id: inc.id, status: inc.status === "resolved" ? "closed" : "resolved" },
@@ -1141,7 +1210,7 @@ export function SupportAdminClient({
 
       {/* ABA 6: EQUIPE, HORÁRIOS, SLA E NOTIFICAÇÕES */}
       {tab === "config" ? (
-        <div className="support-admin-stack">
+        <div id="support-panel-config" role="tabpanel" aria-labelledby="support-tab-config" className="support-admin-stack">
           <section className="panel">
             <SectionHeading id="cfg-horarios" title="Horário de atendimento, prazos e roteamento" />
             <div className="support-admin-stack">
@@ -1219,8 +1288,61 @@ export function SupportAdminClient({
             </div>
           </section>
 
+          <div className="split">
+            <section className="panel">
+              <SectionHeading id="cfg-equipe" title="Equipe de suporte" aside={<span className="muted">{resources?.agents?.length ?? 0} atendente(s)</span>} />
+              {(resources?.agents ?? []).length === 0 ? (
+                <p className="muted">Nenhum atendente configurado neste workspace.</p>
+              ) : (
+                <ul className="rows">
+                  {(resources?.agents ?? []).map((ag) => (
+                    <li key={ag.user_id} className="row">
+                      <div className="row-main">
+                        <p className="row-title">{ag.display_name}</p>
+                        <p className="row-meta">
+                          {ag.is_supervisor ? "Supervisor" : "Atendente"} · limite {ag.max_concurrent_tickets} tickets simultâneos
+                        </p>
+                      </div>
+                      <span className={ag.is_active && ag.is_available ? "badge badge-ok" : "badge"}>
+                        {!ag.is_active ? "Inativo" : ag.is_available ? "Disponível" : "Ocupado"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="panel">
+              <SectionHeading id="cfg-sla" title="Regras de SLA e filas" aside={<span className="muted">{resources?.slaRules?.length ?? 0} regra(s) · {resources?.queues?.length ?? 0} fila(s)</span>} />
+              {(resources?.slaRules ?? []).length === 0 ? (
+                <p className="muted">Usando prazos padrão das configurações acima.</p>
+              ) : (
+                <ul className="rows">
+                  {(resources?.slaRules ?? []).map((rule) => (
+                    <li key={rule.id} className="row">
+                      <div className="row-main">
+                        <p className="row-title">{rule.name}</p>
+                        <p className="row-meta">
+                          1ª resposta: {fmtMinutes(rule.first_response_minutes)} · Resolução: {fmtMinutes(rule.resolution_minutes)}
+                        </p>
+                      </div>
+                      <span className={priorityBadgeClass(rule.priority)}>{TICKET_PRIORITY_LABEL[rule.priority]}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(resources?.queues ?? []).length > 0 ? (
+                <div className="chips" aria-label="Filas ativas">
+                  {(resources?.queues ?? []).map((q) => (
+                    <span key={q.id} className="chip">{q.name}{q.is_default ? " (padrão)" : ""}</span>
+                  ))}
+                </div>
+              ) : null}
+            </section>
+          </div>
+
           <section className="panel">
-            <SectionHeading id="cfg-notif" title="Histórico recente de notificações" aside={<span className="muted">últimos 50 envios</span>} />
+            <SectionHeading id="cfg-notif" title="Histórico recente de notificações" aside={<span className="muted">últimos 15 envios</span>} />
             {(resources?.notifications ?? []).length === 0 ? (
               <p className="muted">Nenhuma notificação registrada ainda.</p>
             ) : (
@@ -1247,6 +1369,8 @@ export function SupportAdminClient({
           }}
         >
           <aside
+            ref={drawerRef}
+            tabIndex={-1}
             className="support-drawer"
             role="dialog"
             aria-modal="true"
@@ -1285,6 +1409,14 @@ export function SupportAdminClient({
             </header>
 
             <div className="support-drawer-body">
+              {feedback ? (
+                <p
+                  className={feedback.kind === "err" ? "feedback feedback-error" : "feedback feedback-ok"}
+                  role={feedback.kind === "err" ? "alert" : "status"}
+                >
+                  {feedback.text}
+                </p>
+              ) : null}
               {detailLoading || !detail ? (
                 <div className="skeleton-list" aria-label="Carregando conversa e histórico">
                   <span />
@@ -1344,6 +1476,23 @@ export function SupportAdminClient({
                         </select>
                       </label>
 
+                      {(resources?.agents ?? []).length > 0 ? (
+                        <label className="support-admin-field">
+                          <span>Responsável</span>
+                          <select
+                            className="support-admin-select"
+                            disabled={busyAction}
+                            value={detail.ticket.assigned_to ?? ""}
+                            onChange={(e) => void patchSelectedTicket({ assigned_to: e.target.value || null })}
+                          >
+                            <option value="">Sem responsável</option>
+                            {(resources?.agents ?? []).map((ag) => (
+                              <option key={ag.user_id} value={ag.user_id}>{ag.display_name}</option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : null}
+
                       {detail.ticket.assigned_to !== currentUserId ? (
                         <button
                           type="button"
@@ -1379,7 +1528,7 @@ export function SupportAdminClient({
                     </div>
 
                     <div className="support-admin-card">
-                      <strong>Perfil & Histórico do Cliente</strong>
+                      <strong>Perfil &amp; Histórico do Cliente</strong>
                       <p className="row-meta">
                         Tickets anteriores: {detail.customerProfile.ticketHistory.length} · Pedidos recentes: {detail.customerProfile.recentOrders.length}
                       </p>
@@ -1388,6 +1537,13 @@ export function SupportAdminClient({
                           Pedido {o.order_code} — {o.status} ({o.payment_status})
                         </div>
                       ))}
+                      {detail.satisfaction ? (
+                        <p className="row-meta">
+                          Satisfação (CSAT): <strong>{detail.satisfaction.rating}/5</strong>
+                          {detail.satisfaction.resolved_confirmed ? " · resolvido" : " · não resolvido"}
+                          {detail.satisfaction.comment ? ` — "${detail.satisfaction.comment}"` : ""}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
@@ -1450,11 +1606,12 @@ export function SupportAdminClient({
                             onChange={(e) => {
                               const tpl = resources?.templates.find((t) => t.id === e.target.value);
                               if (!tpl) return;
+                              const days = resources?.settings.first_response_target_business_days ?? 1;
                               const rendered = renderSupportTemplate(tpl.body, {
                                 cliente: detail.ticket.customer_name,
                                 protocolo: detail.ticket.protocol,
                                 pedido: detail.ticket.order_code,
-                                prazo_estimado: `${resources?.settings.first_response_target_business_days ?? 1} dia útil`,
+                                prazo_estimado: `${days} ${days === 1 ? "dia útil" : "dias úteis"}`,
                               });
                               setReplyText((prev) => (prev ? `${prev}\n\n${rendered}` : rendered));
                               e.target.value = "";

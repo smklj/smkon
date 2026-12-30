@@ -8,6 +8,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // vendor/: runtime público (ex.: WASM do transcritor da legenda automática), sem sessão.
-    "/((?!_next/static|_next/image|vendor/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // Rotas /api/* nunca escapam do proxy mesmo se terminarem com extensão de imagem.
+    "/((?!_next/static|_next/image|vendor/|favicon.ico|(?!api/).*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

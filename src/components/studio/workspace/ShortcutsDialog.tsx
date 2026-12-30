@@ -7,17 +7,18 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { ACTIONS, bindingsFor, checkCombo, eventCombo, formatCombo, type ActionGroup, type ActionId, type ShortcutOverrides } from "@/lib/studio/workspace/shortcuts";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 
 const GROUPS: ActionGroup[] = ["Ferramentas", "Editar", "Camada", "Exibir", "Arquivo", "Aplicativo"];
 
 export function ShortcutsDialog({ overrides, isMac, onChange, onClose }: { overrides: ShortcutOverrides; isMac: boolean; onChange: (next: ShortcutOverrides) => void; onClose: () => void }) {
   const [recording, setRecording] = useState<ActionId | null>(null);
   const [message, setMessage] = useState("");
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    closeRef.current?.focus();
-  }, []);
+  useModalA11y(dialogRef, true, () => {
+    if (!recording) onClose();
+  });
 
   useEffect(() => {
     if (!recording) return;
@@ -47,17 +48,16 @@ export function ShortcutsDialog({ overrides, isMac, onChange, onClose }: { overr
   return (
     <div className="ws-modal-backdrop" onPointerDown={(event) => event.target === event.currentTarget && !recording && onClose()}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="ws-dialog ws-shortcuts"
         role="dialog"
         aria-modal="true"
         aria-labelledby="ws-shortcuts-title"
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !recording) onClose();
-        }}
       >
         <header className="ws-dialog-head">
           <h2 id="ws-shortcuts-title">Atalhos de teclado</h2>
-          <button ref={closeRef} type="button" className="ws-btn" onClick={onClose}>
+          <button type="button" className="ws-btn" onClick={onClose}>
             Fechar
           </button>
         </header>

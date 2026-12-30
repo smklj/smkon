@@ -9,7 +9,7 @@ import {
   type AnySupabase,
 } from "@/lib/support/repository";
 import { addBusinessMinutes, evaluateTicketSla } from "@/lib/support/sla";
-import { generateTicketProtocol, isValidChannel, validateCreateCustomerTicket } from "@/lib/support/validation";
+import { generateTicketProtocol, isValidChannel, isValidUuid, validateCreateCustomerTicket } from "@/lib/support/validation";
 import { TICKET_PRIORITIES, TICKET_STATUSES, type SupportTicket } from "@/lib/support/types";
 
 export async function GET(request: Request) {
@@ -65,6 +65,9 @@ export async function GET(request: Request) {
     if (assigned === "unassigned") {
       query = query.is("assigned_to", null);
     } else if (assigned) {
+      if (!isValidUuid(assigned)) {
+        return jsonError(400, "invalid_assigned", "Filtro de atendente inválido.");
+      }
       query = query.eq("assigned_to", assigned);
     }
     if (q) {

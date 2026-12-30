@@ -87,6 +87,7 @@ export function consentFromChoice(
 
 /** O que vale agora. Default-deny: medição e marketing desligados até opt-in explícito. */
 export function effectiveConsent(state: ConsentState | null, signals: { gpc: boolean }): EffectiveConsent {
+  void signals;
   if (state) return { decided: true, measurement: state.measurement, marketing: state.marketing };
   return { decided: false, measurement: false, marketing: false };
 }

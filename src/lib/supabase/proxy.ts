@@ -161,5 +161,11 @@ export async function updateSession(request: NextRequest) {
     return withCsp(NextResponse.redirect(url), csp);
   }
 
+  if (isAuthenticated && isApiRoute(pathname) && !isPublicRoute(pathname)) {
+    if (!response.headers.has("Cache-Control")) {
+      response.headers.set("Cache-Control", "private, no-store");
+    }
+  }
+
   return response;
 }

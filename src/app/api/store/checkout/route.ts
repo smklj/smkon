@@ -14,6 +14,7 @@ import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 import {
   firstInvalidField,
   normalizeCheckoutCustomer,
+  normalizeCheckoutCustomerExtras,
   normalizeShippingAddress,
   validateCheckoutForm,
   type CheckoutFormValues,
@@ -71,12 +72,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Mesmas regras da tela (src/lib/commerce/checkout-form.ts): CPF com dígito verificador, DDD real.
+    // Mesmas regras da tela (src/lib/commerce/checkout-form.ts): CPF/CNPJ com dígito verificador, DDD real.
     const formValues: CheckoutFormValues = {
       name: String(customer?.name ?? ""),
       email: String(customer?.email ?? ""),
       document: String(customer?.document ?? ""),
+      documentType: customer?.documentType === "CNPJ" ? "CNPJ" : "CPF",
       phone: String(customer?.phone ?? ""),
+      notes: typeof body?.notes === "string" ? body.notes : "",
     };
     const customerErrors = validateCheckoutForm(formValues, { hasPhysical: false });
     if (firstInvalidField(customerErrors)) {
@@ -86,6 +89,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const { name: cleanName, email: cleanEmail, document: cleanDoc, phone: cleanPhone } = normalizeCheckoutCustomer(formValues);
+    const { documentType: cleanDocType, notes: cleanNotes } = normalizeCheckoutCustomerExtras(formValues);
 
     // Sem meio de pagamento configurado não se cria pedido: nada de estoque preso nem QR ilustrativo (L4).
     if (!getCheckoutReadiness().payment.ready) {
@@ -412,7 +416,20 @@ export async function POST(request: NextRequest) {
     const discountAmountCents = couponResult.discountCents;
     const appliedCouponCode = couponResult.code;
 
-    const totalAmountCents = Math.max(0, itemsSubtotalCents - discountAmountCents + shippingAmountCents);
+    const resolvedPaymentMethod =
+      paymentMethod === "credit_card" || paymentMethod === "boleto" || paymentMethod === "checkout_pro"
+        ? paymentMethod
+        : "pix";
+
+    // Desconto PIX real (só quando configurado em store_settings.pix_discount_percent e método = pix)
+    const pixPct = settings.payment_terms.pixDiscountPercent;
+    const pixDiscountCents =
+      resolvedPaymentMethod === "pix" && pixPct && pixPct > 0
+        ? Math.floor((Math.max(0, itemsSubtotalCents - discountAmountCents) * pixPct) / 100)
+        : 0;
+    const totalDiscountCents = discountAmountCents + pixDiscountCents;
+
+    const totalAmountCents = Math.max(0, itemsSubtotalCents - totalDiscountCents + shippingAmountCents);
     if (totalAmountCents < 100) {
       return NextResponse.json(
         {
@@ -423,16 +440,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Criação do Pedido no banco (via RPC atômica `store_create_order` ou fallback seguro)
+    // 4. Criação do Pedido no banco (via RPC atômica `store_create_order` com fallback retrocompatível)
     const generatedCode = generateValidOrderCode();
     const rawAccessToken = randomBytes(24).toString("hex");
     const accessTokenHash = createHash("sha256").update(rawAccessToken).digest("hex");
     const hasMercadoPago = Boolean(getMercadoPagoAccessToken());
     const paymentProvider = hasMercadoPago ? "mercado_pago" : "none";
-    const resolvedPaymentMethod =
-      paymentMethod === "credit_card" || paymentMethod === "boleto" || paymentMethod === "checkout_pro"
-        ? paymentMethod
-        : "pix";
 
     let orderRecord: Record<string, unknown> | null = null;
     const rpcItems = validatedOrderItems.map((item) => ({
@@ -442,31 +455,51 @@ export async function POST(request: NextRequest) {
     }));
     const hasVariantItems = validatedOrderItems.some((item) => Boolean(item.variant_id));
 
-    const { data: rpcData, error: rpcError } = await (supabase.rpc as unknown as (
+    const baseRpcArgs = {
+      p_organization_id: organizationId,
+      p_order_code: generatedCode,
+      p_access_token_hash: accessTokenHash,
+      p_customer_name: cleanName,
+      p_customer_email: cleanEmail,
+      p_customer_phone: cleanPhone,
+      p_shipping_address: hasPhysical ? cleanAddress : null,
+      p_items: rpcItems,
+      p_coupon_code: appliedCouponCode,
+      p_shipping_cents: shippingAmountCents,
+      p_shipping_provider: hasPhysical ? "melhor_envio" : "digital",
+      p_shipping_service_id: hasPhysical ? resolvedShippingOption?.serviceId || null : null,
+      p_shipping_service_name: hasPhysical ? resolvedShippingOption?.serviceName || null : "Entrega Digital",
+      p_shipping_carrier: hasPhysical ? resolvedShippingOption?.carrierName || null : "SMKON Digital",
+      p_shipping_delivery_days: hasPhysical ? Number(resolvedShippingOption?.deliveryDays ?? 5) : 0,
+      p_payment_provider: paymentProvider,
+      p_payment_method: resolvedPaymentMethod,
+    };
+
+    const callRpc = supabase.rpc as unknown as (
       fn: string,
       args: Record<string, unknown>,
-    ) => Promise<{ data: Record<string, unknown> | null; error: { message?: string; code?: string } | null }>)(
-      "store_create_order",
-      {
-        p_organization_id: organizationId,
-        p_order_code: generatedCode,
-        p_access_token_hash: accessTokenHash,
-        p_customer_name: cleanName,
-        p_customer_email: cleanEmail,
-        p_customer_phone: cleanPhone,
-        p_shipping_address: hasPhysical ? cleanAddress : null,
-        p_items: rpcItems,
-        p_coupon_code: appliedCouponCode,
-        p_shipping_cents: shippingAmountCents,
-        p_shipping_provider: hasPhysical ? "melhor_envio" : "digital",
-        p_shipping_service_id: hasPhysical ? resolvedShippingOption?.serviceId || null : null,
-        p_shipping_service_name: hasPhysical ? resolvedShippingOption?.serviceName || null : "Entrega Digital",
-        p_shipping_carrier: hasPhysical ? resolvedShippingOption?.carrierName || null : "SMKON Digital",
-        p_shipping_delivery_days: hasPhysical ? Number(resolvedShippingOption?.deliveryDays ?? 5) : 0,
-        p_payment_provider: paymentProvider,
-        p_payment_method: resolvedPaymentMethod,
-      },
-    );
+    ) => Promise<{ data: Record<string, unknown> | null; error: { message?: string; code?: string } | null }>;
+
+    let { data: rpcData, error: rpcError } = await callRpc("store_create_order", {
+      ...baseRpcArgs,
+      p_customer_document: cleanDoc,
+      p_customer_document_type: cleanDocType,
+      p_notes: cleanNotes ?? null,
+      p_pix_discount_cents: pixDiscountCents,
+    });
+
+    // Retrocompatibilidade: se o banco ainda estiver na assinatura V2 de 17 parâmetros, chama V2 e persiste notes.
+    if (rpcError && (rpcError.code === "PGRST202" || /could not find the function/i.test(rpcError.message ?? ""))) {
+      const fallbackRes = await callRpc("store_create_order", baseRpcArgs);
+      rpcData = fallbackRes.data;
+      rpcError = fallbackRes.error;
+      if (!rpcError && rpcData && cleanNotes) {
+        const fallbackId = String(rpcData.order_id ?? rpcData.id ?? "");
+        if (fallbackId) {
+          await supabase.from("store_orders").update({ notes: cleanNotes }).eq("id", fallbackId);
+        }
+      }
+    }
 
     if (!rpcError && rpcData) {
       orderRecord = rpcData;
@@ -477,6 +510,7 @@ export async function POST(request: NextRequest) {
         product_unavailable: { status: 400, error: "Um ou mais produtos estão indisponíveis no momento." },
         coupon_invalid: { status: 400, error: "Cupom inválido ou expirado." },
         coupon_limit_reached: { status: 400, error: "Este cupom atingiu o limite máximo de utilizações." },
+        coupon_already_used_by_customer: { status: 400, error: "Este cupom permite apenas 1 utilização por cliente." },
         coupon_min_order_not_met: { status: 400, error: "O valor mínimo para uso do cupom não foi atingido." },
         shipping_address_required: { status: 400, error: "Endereço de entrega completo é obrigatório." },
         external_product_cannot_checkout: { status: 400, error: "Itens de afiliado não podem ser finalizados no checkout interno." },
@@ -521,6 +555,15 @@ export async function POST(request: NextRequest) {
     // UTMs da visita gravadas no pedido (ADR-008). Falhar aqui não impede a compra.
     if (orderId && organizationId) {
       await recordOrderAttribution(supabase, { orderId, organizationId, attribution });
+      // Marca eventual carrinho abandonado como recuperado (ignora silenciosamente se tabela V3 ainda não existe).
+      await (supabase.from("store_abandoned_carts" as never) as unknown as {
+        update: (v: Record<string, unknown>) => { eq: (c: string, val: unknown) => { eq: (c: string, val: unknown) => { is: (c: string, val: null) => Promise<unknown> } } };
+      })
+        .update({ recovered_order_id: orderId, updated_at: new Date().toISOString() })
+        .eq("organization_id", organizationId)
+        .eq("customer_email", cleanEmail)
+        .is("recovered_order_id", null)
+        .catch(() => undefined);
     }
 
     revalidateStorefront({
@@ -532,7 +575,7 @@ export async function POST(request: NextRequest) {
       first_name: cleanName.split(" ")[0],
       last_name: cleanName.split(" ").slice(1).join(" ") || "Cliente",
       identification: {
-        type: "CPF",
+        type: cleanDocType,
         number: cleanDoc,
       },
     };
@@ -599,6 +642,7 @@ export async function POST(request: NextRequest) {
           discountAmountCents,
           returnBaseUrl,
           excludedPaymentTypes,
+          statementDescriptor: settings.store_name,
         });
       } catch (gatewayErr) {
         await rollbackOrderOnGatewayFailure(String(gatewayErr));

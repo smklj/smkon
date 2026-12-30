@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 import {
   MOCKUP_THEMES,
   getMockup3DTransforms,
@@ -22,9 +23,13 @@ import {
 import { SMKONBannerCanvas } from "./SMKONBannerCanvas";
 import { PostCarouselStudio } from "./PostCarouselStudio";
 import { SceneSaveControl, type SavedScene, type ScenePiece } from "./SceneSaveControl";
-import { SceneEditor } from "./scene-editor/SceneEditor";
 import { OfferStudio } from "./OfferStudio";
 import dynamic from "next/dynamic";
+
+const SceneEditor = dynamic(
+  () => import("./scene-editor/SceneEditor").then((m) => m.SceneEditor),
+  { ssr: false, loading: () => <p className="muted">Carregando editor de camadas…</p> },
+);
 import type { SmartPostPackage } from "@/lib/content/smart-post-generator";
 import type { SceneDocument } from "@/lib/scene/types";
 import { bannerConfigFromScene, bannerConfigToScene } from "@/lib/scene/templates/smkon-banner";
@@ -147,6 +152,10 @@ export function BannerMockupInspector({
   const [showPreviewModal, setShowPreviewModal] = useState(false);
 
   const themeStyles = useMemo(() => MOCKUP_THEMES[mockupTheme], [mockupTheme]);
+  const previewModalRef = useRef<HTMLDivElement>(null);
+  const previewTitleId = useId();
+  useModalA11y(previewModalRef, showPreviewModal, () => setShowPreviewModal(false));
+
   const transforms3D = useMemo(() => getMockup3DTransforms(mockupKind), [mockupKind]);
   const activeBadge = useMemo(
     () => CONVERSION_BADGE_PRESETS[bannerConfig.badge],
@@ -611,7 +620,7 @@ export function BannerMockupInspector({
       {!editor && activeTab === "video" && <VideoStudio onEdit={(doc) => openEditor(doc, "video", true)} />}
 
       {/* ABA 3: Mockup 3D (Photoshop REA) */}
-      {activeTab === "mockup-3d" && (
+      {!editor && activeTab === "mockup-3d" && (
         <div className="mockup-studio-grid">
           <div className="mockup-preview-stage" style={{ perspective: transforms3D.containerPerspective }}>
             <div
@@ -659,10 +668,10 @@ export function BannerMockupInspector({
           </div>
 
           <div className="mockup-controls-card">
-            <h4 className="controls-title">Configurações do Mockup 3D</h4>
+            <h3 className="controls-title">Configurações do Mockup 3D (prévia visual)</h3>
 
-            <div className="field-compact">
-              <label>Formato 3D</label>
+            <label className="field-compact">
+              <span>Formato 3D</span>
               <select
                 value={mockupKind}
                 onChange={(e) => setMockupKind(e.target.value as MockKindSafe)}
@@ -672,10 +681,10 @@ export function BannerMockupInspector({
                 <option value="tablet-app">Tablet Digital / App</option>
                 <option value="device-mockup">Smartphone Showcase</option>
               </select>
-            </div>
+            </label>
 
-            <div className="field-compact">
-              <label>Paleta de Cores &amp; Acabamento</label>
+            <label className="field-compact">
+              <span>Paleta de Cores &amp; Acabamento</span>
               <select
                 value={mockupTheme}
                 onChange={(e) => setMockupTheme(e.target.value as MockupColorTheme)}
@@ -686,33 +695,33 @@ export function BannerMockupInspector({
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
 
-            <div className="field-compact">
-              <label>Título na Capa</label>
+            <label className="field-compact">
+              <span>Título na Capa</span>
               <input
                 type="text"
                 value={mockupTitle}
                 onChange={(e) => setMockupTitle(e.target.value)}
                 placeholder="Ex.: Manual dos Achadinhos Virais"
               />
-            </div>
+            </label>
 
-            <div className="field-compact">
-              <label>Subtítulo / Promessa Principal</label>
+            <label className="field-compact">
+              <span>Subtítulo / Promessa Principal</span>
               <input
                 type="text"
                 value={mockupSubtitle}
                 onChange={(e) => setMockupSubtitle(e.target.value)}
                 placeholder="Ex.: Do Zero a R$ 5.000/Mês como Afiliado"
               />
-            </div>
+            </label>
           </div>
         </div>
       )}
 
       {/* ABA 3: Banners Promocionais & Stories (Canva REA) */}
-      {activeTab === "banner-promo" && (
+      {!editor && activeTab === "banner-promo" && (
         <div className="banner-studio-grid">
           <div className="banner-preview-stage">
             <div className={`promo-banner-card ${bannerConfig.format}`}>
@@ -756,10 +765,10 @@ export function BannerMockupInspector({
           </div>
 
           <div className="mockup-controls-card">
-            <h4 className="controls-title">Editor de Banners Promocionais</h4>
+            <h3 className="controls-title">Editor de Banners Promocionais (prévia visual)</h3>
 
-            <div className="field-compact">
-              <label>Formato do Banner</label>
+            <label className="field-compact">
+              <span>Formato do Banner</span>
               <select
                 value={bannerConfig.format}
                 onChange={(e) =>
@@ -769,10 +778,10 @@ export function BannerMockupInspector({
                 <option value="feed-square">Feed Quadrado (1:1)</option>
                 <option value="story-vertical">Story Vertical (9:16) com Enquete</option>
               </select>
-            </div>
+            </label>
 
-            <div className="field-compact">
-              <label>Selo de Conversão (Badge)</label>
+            <label className="field-compact">
+              <span>Selo de Conversão (Badge)</span>
               <select
                 value={bannerConfig.badge}
                 onChange={(e) =>
@@ -788,34 +797,34 @@ export function BannerMockupInspector({
                 <option value="limited-stock">⚡ Restam Poucas Unidades</option>
                 <option value="verified-stars">⭐ Avaliação 4.9/5.0</option>
               </select>
-            </div>
+            </label>
 
-            <div className="field-compact">
-              <label>Título do Produto / Oferta</label>
+            <label className="field-compact">
+              <span>Título do Produto / Oferta</span>
               <input
                 type="text"
                 value={bannerConfig.headline}
                 onChange={(e) => setBannerConfig({ ...bannerConfig, headline: e.target.value })}
               />
-            </div>
+            </label>
 
-            <div className="field-compact">
-              <label>Preço Promocional</label>
+            <label className="field-compact">
+              <span>Preço Promocional</span>
               <input
                 type="text"
                 value={bannerConfig.salePrice}
                 onChange={(e) => setBannerConfig({ ...bannerConfig, salePrice: e.target.value })}
               />
-            </div>
+            </label>
           </div>
         </div>
       )}
 
       {/* ABA 4: Fábrica de Infoprodutos Digitais (S25) */}
-      {activeTab === "infoproduct-factory" && (
+      {!editor && activeTab === "infoproduct-factory" && (
         <div className="infoproduct-factory-grid">
           <div className="blueprint-selector-pane">
-            <h4>Catálogo de Infoprodutos Prontos para Venda</h4>
+            <h3>Catálogo de Infoprodutos Prontos para Venda</h3>
             <div className="blueprint-cards-list">
               {INFOPRODUCT_BLUEPRINTS.map((bp) => (
                 <button
@@ -856,7 +865,7 @@ export function BannerMockupInspector({
                   className="button button-small button-primary"
                   onClick={handleDownloadHtml}
                 >
-                  ⬇️ Baixar HTML/PDF
+                  ⬇️ Baixar HTML
                 </button>
               </div>
             </div>
@@ -893,13 +902,24 @@ export function BannerMockupInspector({
 
       {/* Modal de Prévia Completa do Infoproduto */}
       {showPreviewModal && (
-        <div className="modal-backdrop">
-          <div className="modal-container-large">
+        <div
+          className="modal-backdrop"
+          onPointerDown={(event) => event.target === event.currentTarget && setShowPreviewModal(false)}
+        >
+          <div
+            ref={previewModalRef}
+            tabIndex={-1}
+            className="modal-container-large"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={previewTitleId}
+          >
             <div className="modal-header">
-              <h3>Prévia do Infoproduto: {selectedBlueprint.title}</h3>
+              <h3 id={previewTitleId}>Prévia do Infoproduto: {selectedBlueprint.title}</h3>
               <button
                 type="button"
                 className="modal-close-btn"
+                aria-label="Fechar prévia do infoproduto"
                 onClick={() => setShowPreviewModal(false)}
               >
                 ✕

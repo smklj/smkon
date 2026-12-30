@@ -590,7 +590,28 @@ export function VideoEditor({ initialScene, unsaved = false, piece, role, onSave
 
       <section className="video-timeline" aria-label="Linha do tempo">
         <div className="video-track-label">Vídeo</div>
-        <div className="video-track" onClick={seekFromTrack} data-testid="video-track">
+        <div
+          className="video-track"
+          role="slider"
+          tabIndex={0}
+          aria-label="Linha do tempo do vídeo"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(timeline.duration * 10) / 10}
+          aria-valuenow={Math.round(time * 10) / 10}
+          onClick={seekFromTrack}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowRight") {
+              event.preventDefault();
+              setPlaying(false);
+              setTime((t) => Math.min(timeline.duration, t + (event.shiftKey ? 5 : 0.5)));
+            } else if (event.key === "ArrowLeft") {
+              event.preventDefault();
+              setPlaying(false);
+              setTime((t) => Math.max(0, t - (event.shiftKey ? 5 : 0.5)));
+            }
+          }}
+          data-testid="video-track"
+        >
           {timeline.clips.map((item, index) => (
             <button
               type="button"

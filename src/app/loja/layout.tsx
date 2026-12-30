@@ -17,6 +17,7 @@ import { StoreSupportBot } from "@/components/store/StoreSupportBot";
 import { StoreShell } from "@/components/store/StoreShell";
 import { CookieConsent } from "@/components/store/CookieConsent";
 import { AttributionCapture } from "@/components/store/FunnelTracking";
+import { MarketingPixels } from "@/components/store/MarketingPixels";
 import "./store.css";
 
 export const viewport: Viewport = {
@@ -66,7 +67,25 @@ export default async function LojaLayout({
                 <WishlistDrawer />
                 <StoreSupportBot storeName={settings.store_name} />
                 <AttributionCapture />
-                <CookieConsent serverSnapshot={consent} />
+                <MarketingPixels
+                  metaPixelId={settings.meta_pixel_id ?? process.env.NEXT_PUBLIC_META_PIXEL_ID ?? null}
+                  ga4MeasurementId={settings.ga4_measurement_id ?? process.env.NEXT_PUBLIC_GA4_ID ?? null}
+                  googleAdsId={settings.google_ads_id ?? process.env.NEXT_PUBLIC_GOOGLE_ADS_ID ?? null}
+                  tiktokPixelId={settings.tiktok_pixel_id ?? process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID ?? null}
+                />
+                <CookieConsent
+                  serverSnapshot={consent}
+                  hasMarketingPixels={Boolean(
+                    settings.meta_pixel_id ||
+                      settings.ga4_measurement_id ||
+                      settings.google_ads_id ||
+                      settings.tiktok_pixel_id ||
+                      process.env.NEXT_PUBLIC_META_PIXEL_ID ||
+                      process.env.NEXT_PUBLIC_GA4_ID ||
+                      process.env.NEXT_PUBLIC_GOOGLE_ADS_ID ||
+                      process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID,
+                  )}
+                />
               </Suspense>
             }
             footer={<StoreFooter settings={settings} />}

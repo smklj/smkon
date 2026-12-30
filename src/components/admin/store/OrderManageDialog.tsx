@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 import {
   ORDER_STATUS_LABEL,
   allowedNextStatuses,
@@ -50,32 +51,9 @@ export function OrderManageDialog({
   const trackingEditable = canEditTracking(snapshot) || (toStatus === "shipped" && order.has_physical_items);
   const isCancel = toStatus === "cancelled";
 
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLElement>("select, input, textarea, button")?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) onClose();
-      if (event.key !== "Tab" || !dialogRef.current) return;
-      const focusables = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>("select, input, textarea, button:not([disabled])"),
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      previous?.focus?.();
-    };
-  }, [onClose, saving]);
+  useModalA11y(dialogRef, true, () => {
+    if (!saving) onClose();
+  });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -131,32 +109,17 @@ export function OrderManageDialog({
 
   return (
     <div
+      className="admin-modal-backdrop"
       onPointerDown={(event) => event.target === event.currentTarget && !saving && onClose()}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 60,
-        display: "grid",
-        placeItems: "center",
-        padding: 16,
-        background: "rgba(0, 0, 0, 0.72)",
-      }}
     >
       <div
         ref={dialogRef}
+        tabIndex={-1}
+        className="admin-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        style={{
-          width: "100%",
-          maxWidth: 520,
-          maxHeight: "calc(100dvh - 32px)",
-          overflowY: "auto",
-          background: "var(--surface)",
-          border: "1px solid var(--line-strong)",
-          borderRadius: "var(--radius)",
-          padding: 24,
-        }}
+        style={{ maxWidth: 520 }}
       >
         <h3 id={titleId} style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>
           Pedido {order.order_code}

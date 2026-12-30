@@ -52,6 +52,22 @@ export async function getContact(supabase: SupabaseClient, organizationId: strin
   return (data as unknown as ContactRow) ?? null;
 }
 
+export async function listContactsByIds(
+  supabase: SupabaseClient,
+  organizationId: string,
+  ids: string[],
+): Promise<ContactRow[]> {
+  const uniqueIds = Array.from(new Set(ids)).slice(0, 100);
+  if (uniqueIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("contacts")
+    .select(CONTACT_COLUMNS)
+    .eq("organization_id", organizationId)
+    .in("id", uniqueIds);
+  if (error) throw error;
+  return (data ?? []) as unknown as ContactRow[];
+}
+
 export async function listConsentEvents(supabase: SupabaseClient, organizationId: string, contactId: string): Promise<ConsentEventRow[]> {
   const { data, error } = await supabase
     .from("consent_events")

@@ -3,7 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
 import { requirePanelPermission } from "@/lib/admin/access";
 import { log } from "@/lib/observability/log";
-import { checkStoreRateLimit } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 import { integrationCenter } from "@/lib/integrations/center";
 import { isConnectionTestId, runConnectionTest } from "@/lib/integrations/connection-test";
 import { loadOrgCredentials } from "@/lib/integrations/metricool/executor";
@@ -26,7 +26,12 @@ export async function POST(request: Request) {
     if ("response" in ctx) return ctx.response;
     const { supabase, user, workspace } = ctx;
 
-    const limit = checkStoreRateLimit(`admin-integration-test:${user.id}`, 10, 60_000);
+    const limit = await consumeStoreRateLimit({
+      scope: "admin_integration_test",
+      subject: user.id,
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
     if (!limit.allowed) {
       return NextResponse.json(
         { error: `Muitos testes seguidos. Tente de novo em ${limit.retryAfterSec} s.`, code: "rate_limited" },

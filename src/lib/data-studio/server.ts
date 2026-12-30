@@ -1,5 +1,6 @@
 import "server-only";
 
+import { can } from "@/lib/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { findWorkspace } from "@/lib/tenancy/service";
 import { errorFields, log } from "@/lib/observability/log";
@@ -12,7 +13,7 @@ export type DataStudioState =
   | { state: "error" };
 
 /**
- * Lê os dados do workspace com a sessão do usuário: a RLS decide o que cada papel vê.
+ * Lê os dados do workspace com a sessão do usuário: a RLS e a matriz RBAC decidem o que cada papel vê.
  * Carrega até DATA_STUDIO_ROW_LIMIT + 1 linhas por modelo só para saber se há mais.
  */
 export async function loadDataStudio(): Promise<DataStudioState> {
@@ -24,6 +25,7 @@ export async function loadDataStudio(): Promise<DataStudioState> {
     if (!workspace) return { state: "no-workspace" };
     const org = workspace.organizationId;
     const limit = DATA_STUDIO_ROW_LIMIT + 1;
+    const canReadRevenue = can(workspace.role, "store.revenue.read");
 
     const [products, contents, ledger] = await Promise.all([
       supabase
@@ -40,18 +42,21 @@ export async function loadDataStudio(): Promise<DataStudioState> {
         .order("updated_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(limit),
-      supabase
-        .from("financial_ledger_entries")
-        .select("id,domain,entry_type,source_table,amount,currency,effective_at")
-        .eq("organization_id", org)
-        .order("effective_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(limit),
+      canReadRevenue
+        ? supabase
+            .from("financial_ledger_entries")
+            .select("id,domain,entry_type,source_table,amount,currency,effective_at")
+            .eq("organization_id", org)
+            .order("effective_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(limit)
+        : Promise.resolve({ data: [] as LedgerRecord[], error: null }),
     ]);
 
-    for (const result of [products, contents, ledger]) {
-      if (result.error) throw result.error;
-    }
+    if (products.error && contents.error) throw products.error;
+    if (products.error) log("warn", "data_studio.products", errorFields(products.error));
+    if (contents.error) log("warn", "data_studio.contents", errorFields(contents.error));
+    if (ledger.error) log("warn", "data_studio.ledger", errorFields(ledger.error));
 
     const productRows = (products.data ?? []) as ProductRecord[];
     const contentRows = (contents.data ?? []) as ContentRecord[];

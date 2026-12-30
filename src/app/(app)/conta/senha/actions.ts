@@ -19,5 +19,11 @@ export async function updatePassword(_prev: PasswordState, formData: FormData): 
     log("error", "account.updatePassword", { code: error.code ?? "unknown" });
     return { error: "Não foi possível definir a senha. Tente novamente." };
   }
+  // Encerra outras sessões ativas após troca de senha (best-effort para não bloquear o fluxo).
+  try {
+    await supabase.auth.signOut({ scope: "others" });
+  } catch {
+    log("warn", "account.updatePassword.revoke_others_failed", {});
+  }
   redirect(safeNextPath(formData.get("next"), "/painel?senha=ok"));
 }

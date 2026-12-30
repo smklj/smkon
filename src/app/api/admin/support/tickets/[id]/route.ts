@@ -45,17 +45,7 @@ export async function GET(_request: Request, context: RouteContext) {
     if (!ticketRow) return jsonError(404, "not_found", "Ticket não encontrado.");
     const ticket = ticketRow as SupportTicket;
 
-    // Presença suave: registra quem está visualizando (sem sobrescrever versão)
-    if (ctx.can("support.tickets.write")) {
-      await db
-        .from("support_tickets")
-        .update({
-          active_viewer_id: ctx.user.id,
-          active_viewer_at: new Date().toISOString(),
-        })
-        .eq("id", id)
-        .eq("organization_id", ctx.workspace.organizationId);
-    }
+    // GET mantém-se somente leitura (presença de visualização deve ser sinalizada via mutação explícita).
 
     const [msgRes, notesRes, attRes, eventsRes, csatRes, customerTicketsRes, ordersRes] = await Promise.all([
       db
@@ -228,6 +218,17 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     if (parsed.value.assigned_to !== undefined && parsed.value.assigned_to !== current.assigned_to) {
+      if (parsed.value.assigned_to !== null) {
+        const { data: member } = await db
+          .from("organization_members")
+          .select("user_id")
+          .eq("organization_id", organizationId)
+          .eq("user_id", parsed.value.assigned_to)
+          .maybeSingle();
+        if (!member) {
+          return jsonError(400, "invalid_assignee", "Responsável não pertence a este workspace.");
+        }
+      }
       patchPayload.assigned_to = parsed.value.assigned_to;
       eventsToLog.push({
         type: current.assigned_to ? "transferred" : "assigned",
@@ -236,6 +237,17 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     if (parsed.value.queue_id !== undefined && parsed.value.queue_id !== current.queue_id) {
+      if (parsed.value.queue_id !== null) {
+        const { data: queue } = await db
+          .from("support_queues")
+          .select("id")
+          .eq("id", parsed.value.queue_id)
+          .eq("organization_id", organizationId)
+          .maybeSingle();
+        if (!queue) {
+          return jsonError(400, "invalid_queue", "Fila não encontrada neste workspace.");
+        }
+      }
       patchPayload.queue_id = parsed.value.queue_id;
       eventsToLog.push({
         type: "transferred",
@@ -248,6 +260,17 @@ export async function PATCH(request: Request, context: RouteContext) {
     }
 
     if (parsed.value.incident_id !== undefined && parsed.value.incident_id !== current.incident_id) {
+      if (parsed.value.incident_id !== null) {
+        const { data: incident } = await db
+          .from("support_incidents")
+          .select("id")
+          .eq("id", parsed.value.incident_id)
+          .eq("organization_id", organizationId)
+          .maybeSingle();
+        if (!incident) {
+          return jsonError(400, "invalid_incident", "Incidente não encontrado neste workspace.");
+        }
+      }
       patchPayload.incident_id = parsed.value.incident_id;
       eventsToLog.push({
         type: "incident_linked",

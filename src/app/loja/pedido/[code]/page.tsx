@@ -12,6 +12,7 @@ import { OrderPixBox } from "./OrderPixBox";
 import { OrderStatusPoller } from "./OrderStatusPoller";
 import { OrderItemReview } from "./OrderItemReview";
 import { OrderDigitalDeliveries } from "./OrderDigitalDeliveries";
+import { OrderReturnRequest } from "./OrderReturnRequest";
 import { getStoreEmailStatus } from "@/lib/store/email";
 import { canReviewOrderItem, suggestedDisplayName } from "@/lib/commerce/reviews";
 import {
@@ -277,6 +278,33 @@ export default async function OrderPage({ params }: Props) {
         />
       )}
 
+      {/* Nota Fiscal (NF-e / DANFE) quando anexada */}
+      {isPaid && (order.invoice_url || order.invoice_key) && (
+        <section className="store-flow-card order-invoice-card">
+          <div className="order-rma-head">
+            <div>
+              <h2 className="store-flow-card-title">Nota Fiscal {order.invoice_number ? `nº ${order.invoice_number}` : ""}</h2>
+              {order.invoice_key && (
+                <p className="order-status-meta">
+                  Chave de acesso: <code>{order.invoice_key}</code>
+                </p>
+              )}
+            </div>
+            {order.invoice_url && safeHttpUrl(order.invoice_url) && (
+              <a
+                href={safeHttpUrl(order.invoice_url)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="store-btn store-btn-primary store-btn-sm"
+              >
+                <span>Baixar DANFE / NF-e</span>
+                <IconArrowUpRight size={14} />
+              </a>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Grid Principal: Itens + Logística & Pagamento */}
       <div className="store-flow-grid">
         {/* Coluna esquerda: Itens & Resumo Financeiro */}
@@ -472,6 +500,9 @@ export default async function OrderPage({ params }: Props) {
           </section>
         </aside>
       </div>
+
+      {/* Solicitação de Troca / Devolução (RMA — CDC 7 dias / garantia) */}
+      {isPaid && !isCancelled && <OrderReturnRequest orderCode={order.order_code} />}
     </div>
   );
 }

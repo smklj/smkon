@@ -52,12 +52,13 @@ type Props = {
   onCreate: () => void;
   onEdit?: (product: StoreProduct) => void;
   onVariants?: (product: StoreProduct) => void;
+  onArchive?: (product: StoreProduct) => void;
   onTogglePublish: (product: StoreProduct) => void;
   /** Produto com publicação em andamento (evita duplo clique). */
   pendingId: string | null;
 };
 
-export function ProductsTable({ products, status, errorMessage, onRetry, onCreate, onEdit, onVariants, onTogglePublish, pendingId }: Props) {
+export function ProductsTable({ products, status, errorMessage, onRetry, onCreate, onEdit, onVariants, onArchive, onTogglePublish, pendingId }: Props) {
   const [state, setState] = useState<TableState<ProductSort, ProductFilter>>(() => defaultTableState(PRODUCT_TABLE_SPEC));
 
   const view = useMemo(
@@ -176,6 +177,16 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
           <a className="button button-ghost button-small" href={`/loja/produtos/${p.slug || p.id}`} target="_blank" rel="noopener noreferrer">
             Ver
           </a>
+          {onArchive ? (
+            <button
+              type="button"
+              className="button button-ghost button-small dt-danger"
+              onClick={() => onArchive(p)}
+              disabled={pendingId === p.id}
+            >
+              Arquivar
+            </button>
+          ) : null}
         </div>
       ),
     },

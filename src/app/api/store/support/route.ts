@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getStoreSettings, listStoreProducts } from "@/lib/store/repository";
-import { checkStoreRateLimit, getClientIp, safeOrderCode } from "@/lib/security/store-security";
+import { getClientIp, safeOrderCode } from "@/lib/security/store-security";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 import { getPublicSupportMeta } from "@/lib/support/repository";
 import { normalizeProtocol } from "@/lib/support/validation";
+import { createServiceClient } from "@/lib/supabase/service";
 
 type SupportRequestBody = {
   message?: string;
@@ -75,8 +77,9 @@ function buildRuleBasedReply(
   if (q.includes("rastrear") || q.includes("rastreio") || q.includes("pedido") || q.includes("acompanhar")) {
     return {
       reply:
-        "Para acompanhar um pedido ou acessar seus downloads digitais, basta me enviar aqui o código do seu pedido (ex: SMK-261125-1234) ou abrir o link recebido na confirmação da compra.",
+        "Para acompanhar um pedido ou acessar seus downloads digitais, basta me enviar aqui o código do seu pedido (ex: SMK-A1B2C3D4) ou consultar todos os seus pedidos pelo e-mail na Central de Rastreamento.",
       suggestions: ["Formas de pagamento", "Falar com atendimento humano"],
+      links: [{ label: "Acompanhar pedido", href: "/loja/rastrear" }],
     };
   }
 
@@ -127,7 +130,12 @@ function buildRuleBasedReply(
 export async function POST(request: NextRequest) {
   try {
     const clientIp = getClientIp(request);
-    const rate = checkStoreRateLimit(`support:${clientIp}`, 30, 60 * 1000);
+    const rate = await consumeStoreRateLimit({
+      scope: "store_support_chat",
+      subject: clientIp,
+      maxRequests: 30,
+      windowMs: 60 * 1000,
+    });
     if (!rate.allowed) {
       return NextResponse.json(
         {
@@ -176,12 +184,44 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 2. Busca produtos relevantes caso o usuário mencione algum termo
+    // 2. Busca na Base de Conhecimento publicada (artigos reais de suporte) + catálogo
     const searchKeywords = message
       .replace(/[^\p{L}\p{N}\s]/gu, " ")
       .split(/\s+/)
       .filter((w) => w.length >= 4)
       .slice(0, 2);
+
+    if (searchKeywords.length > 0) {
+      const supabase = createServiceClient();
+      if (supabase) {
+        const kw = searchKeywords[0];
+        const { data: kbRows } = await (supabase.from("support_kb_articles" as never) as unknown as {
+          select: (c: string) => {
+            eq: (a: string, b: boolean) => {
+              eq: (a: string, b: string) => {
+                or: (f: string) => { limit: (n: number) => Promise<{ data: Array<{ title: string; body?: string | null; slug: string }> | null }> };
+              };
+            };
+          };
+        })
+          .select("title, body, slug")
+          .eq("is_published", true)
+          .eq("visibility", "public")
+          .or(`title.ilike.%${kw}%,body.ilike.%${kw}%`)
+          .limit(2);
+
+        if (kbRows && kbRows.length > 0) {
+          const top = kbRows[0];
+          const cleanBody = top.body ? top.body.replace(/\s+/g, " ").trim().slice(0, 220) : "";
+          const excerpt = cleanBody ? `\n\n${cleanBody}${top.body && top.body.length > 220 ? "…" : ""}` : "";
+          return NextResponse.json({
+            reply: `Encontrei uma orientação oficial sobre isso: ${top.title}${excerpt}`,
+            suggestions: ["Falar com atendimento humano", "Rastrear meu pedido"],
+            links: kbRows.map((a) => ({ label: a.title, href: `/loja/suporte?artigo=${encodeURIComponent(a.slug)}` })),
+          });
+        }
+      }
+    }
 
     let productMatches: Array<{ name: string; price_cents: number; fulfillment_mode: string; slug: string }> = [];
     if (searchKeywords.length > 0) {

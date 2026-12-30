@@ -27,7 +27,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { errorFields, log } from "@/lib/observability/log";
 import { findWorkspace } from "@/lib/tenancy/service";
-import { can } from "@/lib/admin/permissions";
+import { can, canAny } from "@/lib/admin/permissions";
 
 export const metadata: Metadata = { title: "Visão geral" };
 
@@ -227,6 +227,7 @@ export default async function OverviewPage({
 }) {
   const [overview, params] = await Promise.all([loadOverview(), searchParams]);
   const data = overview.state === "ok" ? overview.data : null;
+  const role = overview.state === "ok" ? overview.role : null;
   const complete = overview.state === "ok" && overview.complete;
   const canManageIntegrations = overview.state === "ok" && can(overview.role, "integrations.manage");
   const hubsDiagnostics = canManageIntegrations ? runSecurityAdminDiagnostics(process.env) : null;
@@ -460,6 +461,7 @@ export default async function OverviewPage({
         </section>
       ) : null}
 
+      {can(role, "store.revenue.read") ? (
       <section className="panel" aria-labelledby="financeiro-titulo">
         <SectionHeading
           id="financeiro-titulo"
@@ -537,6 +539,7 @@ export default async function OverviewPage({
           </FinanceDomain>
         </div>
       </section>
+      ) : null}
 
       <div className="split">
         <section className="panel" aria-labelledby="operacao-titulo">
@@ -575,11 +578,19 @@ export default async function OverviewPage({
         <section className="panel" aria-labelledby="modulos-titulo">
           <SectionHeading id="modulos-titulo" title="Módulos" />
           <ul className="rows">
-            {NAV_ITEMS.map((item) => (
+            {NAV_ITEMS.filter(
+              (item) => !item.requiredPermissions?.length || canAny(role, item.requiredPermissions),
+            ).map((item) => (
               <li key={item.area} className="row">
                 <span className="row-icon" style={{ color: item.accent }}><Icon name={item.icon} size={16} /></span>
                 <div className="row-main">
-                  <p className="row-title">{item.area} · {item.label}</p>
+                  <p className="row-title">
+                    {item.href ? (
+                      <Link className="link" href={item.href}>{item.area} · {item.label}</Link>
+                    ) : (
+                      `${item.area} · ${item.label}`
+                    )}
+                  </p>
                   <p className="row-meta">{item.summary}</p>
                 </div>
                 <Badge tone={item.status === "available" ? "ok" : item.status === "building" ? "info" : "neutral"}>

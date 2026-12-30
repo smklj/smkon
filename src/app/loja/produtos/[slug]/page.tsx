@@ -15,6 +15,7 @@ import {
   VariantStock,
 } from "@/components/store/ProductVariants";
 import { ProductReviews, ReviewSummaryLink } from "@/components/store/ProductReviews";
+import { ProductQuestions } from "@/components/store/ProductQuestions";
 import { formatBRL } from "@/lib/commerce/pricing";
 import { hasVariants } from "@/lib/commerce/variants";
 import type { StoreProduct } from "@/lib/store/types";
@@ -43,8 +44,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 
+  const seoTitle = product.seo_title?.trim() || product.name;
   const description =
-    metaDescription(product.short_description || product.description) ??
+    metaDescription(product.seo_description || product.short_description || product.description) ??
     `${product.name} por ${formatBRL(product.price_cents)} na ${settings.store_name}.`;
   const base = storeSiteUrl();
   // Canonical sem `?variante=`: uma página por produto, variações no JSON-LD (ProductGroup).
@@ -52,7 +54,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const ogImage = productImageUrls(base, product.image_urls)[0];
 
   return {
-    title: product.name,
+    title: seoTitle,
     description,
     alternates: { canonical: url },
     // Demo nunca entra no índice.
@@ -80,7 +82,9 @@ function formatWeight(grams: number): string {
 
 function specRows(product: StoreProduct): Array<[string, string]> {
   const rows: Array<[string, string]> = [];
+  if (product.brand) rows.push(["Marca", product.brand]);
   if (product.sku) rows.push(["Código (SKU)", product.sku]);
+  if (product.gtin_ean) rows.push(["Código de barras (EAN)", product.gtin_ean]);
   if (hasVariants(product.variant_option_names) && (product.variants ?? []).length > 0) {
     rows.push(["Opções", product.variant_option_names.join(", ")]);
   }
@@ -250,6 +254,21 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
           </section>
         )}
 
+        {product.video_url && safeHttpUrl(product.video_url) && (
+          <section className="pdp-section" aria-labelledby="pdp-video">
+            <h2 id="pdp-video">Vídeo demonstrativo</h2>
+            {/\.(mp4|webm)(\?|$)/i.test(product.video_url) ? (
+              <video controls preload="metadata" className="pdp-video-player" src={safeHttpUrl(product.video_url)!} />
+            ) : (
+              <p>
+                <a href={safeHttpUrl(product.video_url)!} target="_blank" rel="noopener noreferrer" className="pdp-video-link">
+                  Assistir demonstração do produto ↗
+                </a>
+              </p>
+            )}
+          </section>
+        )}
+
         {isDigital && product.digital_benefits.length > 0 && (
           <section className="pdp-section" aria-labelledby="pdp-included">
             <h2 id="pdp-included">O que está incluído</h2>
@@ -262,6 +281,8 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
         )}
 
         {reviews.summary && <ProductReviews summary={reviews.summary} reviews={reviews.reviews} />}
+
+        {!isAffiliate && !isDemo && <ProductQuestions productId={product.id} productName={product.name} />}
 
         <section className="pdp-section" aria-labelledby="pdp-specs">
           <h2 id="pdp-specs">Especificações</h2>

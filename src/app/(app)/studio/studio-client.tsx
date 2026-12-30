@@ -384,9 +384,20 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
     }
   }
 
+  const activeIdRef = useRef(activeId);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const canEdit = role === null || role === "owner" || role === "admin";
+  const formDisabled = saving || !canEdit;
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
   function openItem(item: ContentItem) {
     setDraft(item);
     setActiveId(item.id);
+    activeIdRef.current = item.id;
+    setConfirmDeleteId(null);
     setError("");
     setNotice("");
     setSavedScene(null);
@@ -399,7 +410,7 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
       const res = await fetch(`/api/content/scene?id=${encodeURIComponent(id)}`, { cache: "no-store" });
       if (!res.ok) return;
       const body = (await res.json()) as SavedScene;
-      if (body.id === id) setSavedScene(body.scene ?? null);
+      if (body.id === id && activeIdRef.current === id) setSavedScene(body.scene ?? null);
     } catch {
       // Sem design salvo na tela: a peça continua editável normalmente.
     }
@@ -407,35 +418,50 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
 
   /** Design gravado: o banco criou uma versão nova (e, se estava aprovada, voltou para rascunho). */
   function handleSceneSaved(saved: SavedScene) {
+    const nextStatus = STATUS_TO_LABEL[saved.status as keyof typeof STATUS_TO_LABEL] ?? "Rascunho";
+    const wasApproved = draft.id === saved.id && draft.status === "Aprovado";
     const patch = {
       version: saved.version,
       contentHash: saved.content_hash,
-      status: STATUS_TO_LABEL[saved.status as keyof typeof STATUS_TO_LABEL] ?? "Rascunho",
+      status: nextStatus,
       approvedVersion: saved.status === "approved" ? draft.approvedVersion : null,
       approvedAt: saved.status === "approved" ? draft.approvedAt : null,
     } satisfies Partial<ContentItem>;
     setDraft((current) => (current.id === saved.id ? { ...current, ...patch } : current));
     setItems((current) => current.map((item) => (item.id === saved.id ? { ...item, ...patch } : item)));
+    if (wasApproved && nextStatus === "Rascunho") {
+      setCounts((prev) =>
+        prev
+          ? { ...prev, approved: Math.max(0, prev.approved - 1), draft: prev.draft + 1 }
+          : prev,
+      );
+    }
     setNotice(`Design salvo na peça (versão ${saved.version}).`);
   }
 
   function newDraft() {
     setDraft(emptyItem());
     setActiveId("");
+    activeIdRef.current = "";
+    setConfirmDeleteId(null);
     setError("");
     setNotice("");
     setSavedScene(null);
   }
 
   async function removeDraft(id: string) {
-    if (!id) return;
-    if (!window.confirm("Excluir esta peça? Conteúdos com aprovação registrada só podem ser arquivados.")) return;
+    if (!id || !canEdit) return;
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       const res = await fetch(`/api/content?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Não foi possível excluir.");
+      setConfirmDeleteId(null);
       setNotice("Peça removida do workspace.");
       if (activeId === id) newDraft();
       await loadItems();
@@ -527,17 +553,22 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
             <div><p className="eyebrow">Produção</p><h2>{activeId ? "Editar conteúdo" : "Nova peça de conteúdo"}</h2></div>
             <span className="studio-step">01 / 03 · Briefing</span>
           </div>
+          {!canEdit ? (
+            <p className="feedback feedback-info" role="status">
+              Modo somente leitura: seu papel permite visualizar peças e aprovações, mas apenas owner ou admin podem criar, editar ou aprovar conteúdo.
+            </p>
+          ) : null}
           {activeId && draft.status === "Aprovado" && (
             <p className="feedback feedback-info" role="status">
               Versão {draft.approvedVersion} aprovada. Qualquer alteração cria uma nova versão e exige nova aprovação.
             </p>
           )}
-          <TemplatePicker hasWriting={draftHasWriting(draft)} disabled={saving} onApply={applyTemplate} />
+          <TemplatePicker hasWriting={draftHasWriting(draft)} disabled={formDisabled} onApply={applyTemplate} />
           {role === null || role === "owner" || role === "admin" || role === "analyst" ? (
             <AiAssistPanel
               draft={draft}
               hasWriting={draftHasWriting(draft)}
-              canWrite={role === null || role === "owner" || role === "admin"}
+              canWrite={canEdit}
               disabled={saving}
               onApply={(fields) => {
                 setDraft((prev) => ({ ...prev, ...fields }));
@@ -546,12 +577,12 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
             />
           ) : null}
           <div className="studio-form-grid">
-            <label className="studio-field studio-wide"><span>Título interno *</span><input value={draft.title} onChange={(e) => update("title", e.target.value)} placeholder="Ex.: Review honesta — produto X" disabled={saving} /></label>
-            <label className="studio-field"><span>Produto / oferta</span><input value={draft.product} onChange={(e) => update("product", e.target.value)} placeholder="Nome do produto" disabled={saving} /></label>
-            <label className="studio-field"><span>Link do produto</span><input value={draft.assetUrl} onChange={(e) => update("assetUrl", e.target.value)} placeholder="https://..." disabled={saving} /></label>
+            <label className="studio-field studio-wide"><span>Título interno *</span><input value={draft.title} onChange={(e) => update("title", e.target.value)} placeholder="Ex.: Review honesta — produto X" disabled={formDisabled} /></label>
+            <label className="studio-field"><span>Produto / oferta</span><input value={draft.product} onChange={(e) => update("product", e.target.value)} placeholder="Nome do produto" disabled={formDisabled} /></label>
+            <label className="studio-field"><span>Link do produto</span><input value={draft.assetUrl} onChange={(e) => update("assetUrl", e.target.value)} placeholder="https://..." disabled={formDisabled} /></label>
             <label className="studio-field studio-wide">
               <span>Mídia da peça</span>
-              <select value={draft.mediaAssetId ?? ""} onChange={(e) => update("mediaAssetId", e.target.value || null)} disabled={saving}>
+              <select value={draft.mediaAssetId ?? ""} onChange={(e) => update("mediaAssetId", e.target.value || null)} disabled={formDisabled}>
                 <option value="">Sem mídia</option>
                 {media.map((option) => (
                   <option key={option.id} value={option.id}>
@@ -561,10 +592,10 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
               </select>
               <small className="studio-muted">A mídia faz parte da versão aprovada. Envie arquivos e registre licenças em <Link className="link" href="/midia">Mídia e licenças</Link>.</small>
             </label>
-            <label className="studio-field studio-wide"><span>Vídeo de referência / UGC</span><input value={draft.sourceUrl} onChange={(e) => update("sourceUrl", e.target.value)} placeholder="URL do vídeo original ou referência (opcional)" disabled={saving} /></label>
+            <label className="studio-field studio-wide"><span>Vídeo de referência / UGC</span><input value={draft.sourceUrl} onChange={(e) => update("sourceUrl", e.target.value)} placeholder="URL do vídeo original ou referência (opcional)" disabled={formDisabled} /></label>
             {draft.sourceUrl && (
               <label className="studio-rights studio-wide">
-                <input type="checkbox" checked={draft.rightsConfirmed} onChange={(e) => update("rightsConfirmed", e.target.checked)} disabled={saving} />
+                <input type="checkbox" checked={draft.rightsConfirmed} onChange={(e) => update("rightsConfirmed", e.target.checked)} disabled={formDisabled} />
                 <span>Confirmo que tenho autorização/licença para reutilizar ou adaptar este vídeo. Dar crédito, isoladamente, não substitui autorização.</span>
               </label>
             )}
@@ -572,23 +603,33 @@ export default function StudioClient({ styleNonce }: { styleNonce?: string }) {
               <span>Canais de destino</span>
               <div className="studio-channel-picks">
                 {CHANNELS.map((channel) => (
-                  <button type="button" key={channel} className={draft.channels.includes(channel) ? "picked" : ""} onClick={() => toggleChannel(channel)} disabled={saving}>
+                  <button type="button" key={channel} className={draft.channels.includes(channel) ? "picked" : ""} onClick={() => toggleChannel(channel)} disabled={formDisabled}>
                     <i />{channel}
                   </button>
                 ))}
               </div>
             </div>
-            <label className="studio-field studio-wide"><span>Roteiro / estrutura do vídeo</span><textarea rows={6} value={draft.script} onChange={(e) => update("script", e.target.value)} placeholder={"HOOK (0–3s)\nDESENVOLVIMENTO\nDEMONSTRAÇÃO / PROVA\nFECHAMENTO"} disabled={saving} /></label>
-            <label className="studio-field studio-wide"><span>Legenda</span><textarea rows={4} value={draft.caption} onChange={(e) => update("caption", e.target.value)} placeholder="Escreva a legenda adaptada aos canais selecionados..." disabled={saving} /></label>
-            <label className="studio-field"><span>CTA</span><input value={draft.cta} onChange={(e) => update("cta", e.target.value)} placeholder="Ex.: Confira no link..." disabled={saving} /></label>
-            <label className="studio-field"><span>Hashtags</span><input value={draft.hashtags} onChange={(e) => update("hashtags", e.target.value)} placeholder="#smkon #review" disabled={saving} /></label>
+            <label className="studio-field studio-wide"><span>Roteiro / estrutura do vídeo</span><textarea rows={6} value={draft.script} onChange={(e) => update("script", e.target.value)} placeholder={"HOOK (0–3s)\nDESENVOLVIMENTO\nDEMONSTRAÇÃO / PROVA\nFECHAMENTO"} disabled={formDisabled} /></label>
+            <label className="studio-field studio-wide"><span>Legenda</span><textarea rows={4} value={draft.caption} onChange={(e) => update("caption", e.target.value)} placeholder="Escreva a legenda adaptada aos canais selecionados..." disabled={formDisabled} /></label>
+            <label className="studio-field"><span>CTA</span><input value={draft.cta} onChange={(e) => update("cta", e.target.value)} placeholder="Ex.: Confira no link..." disabled={formDisabled} /></label>
+            <label className="studio-field"><span>Hashtags</span><input value={draft.hashtags} onChange={(e) => update("hashtags", e.target.value)} placeholder="#smkon #review" disabled={formDisabled} /></label>
           </div>
           <div className="studio-editor-actions">
-            <button className="studio-secondary" onClick={() => save("draft")} disabled={saving}>{saving ? "Salvando…" : "Salvar rascunho"}</button>
-            <button className="studio-primary" onClick={approve} disabled={saving}>{saving ? "Salvando…" : "Aprovar esta versão ↗"}</button>
-            {activeId && <button className="studio-secondary" onClick={() => save("archived")} disabled={saving}>Arquivar</button>}
+            <button className="studio-secondary" onClick={() => save("draft")} disabled={formDisabled}>{saving ? "Salvando…" : "Salvar rascunho"}</button>
+            <button className="studio-primary" onClick={approve} disabled={formDisabled}>{saving ? "Salvando…" : "Aprovar esta versão ↗"}</button>
+            {activeId && <button className="studio-secondary" onClick={() => save("archived")} disabled={formDisabled}>Arquivar</button>}
           </div>
-          {activeId && <button className="studio-delete" onClick={() => removeDraft(activeId)} disabled={saving}>Excluir esta peça</button>}
+          {activeId && canEdit ? (
+            confirmDeleteId === activeId ? (
+              <div className="studio-editor-actions" role="alert">
+                <span className="muted">Confirmar exclusão? Peças aprovadas só podem ser arquivadas.</span>
+                <button type="button" className="studio-delete" onClick={() => removeDraft(activeId)} disabled={saving}>Confirmar exclusão</button>
+                <button type="button" className="studio-secondary" onClick={() => setConfirmDeleteId(null)} disabled={saving}>Cancelar</button>
+              </div>
+            ) : (
+              <button type="button" className="studio-delete" onClick={() => removeDraft(activeId)} disabled={saving}>Excluir esta peça</button>
+            )
+          ) : null}
         </section>
       </div>
 

@@ -121,7 +121,7 @@ export default async function FinancePage() {
                       <p className="row-title">{from} → {COMMISSION_LABEL[to]}</p>
                       <p className="row-meta">
                         {row.commission_amount === null ? "sem valor informado" : formatMoney(row.commission_amount, row.currency)} ·{" "}
-                        {new Date(row.changed_at).toLocaleString("pt-BR")}
+                        {new Date(row.changed_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
                       </p>
                     </div>
                     <Badge tone={TONE[to]}>{COMMISSION_LABEL[to]}</Badge>

@@ -37,20 +37,34 @@ export function ReelsPreviewPlayer({
   const animationFrameRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
   const pausedTimeRef = useRef<number>(0);
+  const currentTimeRef = useRef<number>(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  // Loop de reprodução em tempo real
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
+
+  // Loop de reprodução em tempo real (sem `currentTime` nas dependências para não reiniciar a cada frame)
   useEffect(() => {
     if (isPlaying) {
       startTimeRef.current = performance.now() - pausedTimeRef.current * 1000;
+      if (videoRef.current) {
+        videoRef.current.currentTime = pausedTimeRef.current;
+        void videoRef.current.play().catch(() => {
+          // autoplay pode ser bloqueado em mídias com áudio
+        });
+      }
 
       const tick = (now: number) => {
         const elapsed = (now - startTimeRef.current) / 1000;
         if (elapsed >= totalDuration) {
           setCurrentTime(0);
+          currentTimeRef.current = 0;
           pausedTimeRef.current = 0;
           setIsPlaying(false);
         } else {
           setCurrentTime(elapsed);
+          currentTimeRef.current = elapsed;
           animationFrameRef.current = requestAnimationFrame(tick);
         }
       };
@@ -60,7 +74,8 @@ export function ReelsPreviewPlayer({
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
       }
-      pausedTimeRef.current = currentTime;
+      pausedTimeRef.current = currentTimeRef.current;
+      videoRef.current?.pause();
     }
 
     return () => {
@@ -68,21 +83,30 @@ export function ReelsPreviewPlayer({
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [isPlaying, currentTime, totalDuration]);
+  }, [isPlaying, totalDuration]);
 
   const togglePlay = () => setIsPlaying((prev) => !prev);
 
   const resetPlay = () => {
     setIsPlaying(false);
     setCurrentTime(0);
+    currentTimeRef.current = 0;
     pausedTimeRef.current = 0;
+    if (videoRef.current) {
+      videoRef.current.pause();
+      videoRef.current.currentTime = 0;
+    }
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newTime = Number(e.target.value);
     setCurrentTime(newTime);
+    currentTimeRef.current = newTime;
     pausedTimeRef.current = newTime;
     startTimeRef.current = performance.now() - newTime * 1000;
+    if (videoRef.current) {
+      videoRef.current.currentTime = newTime;
+    }
   };
 
   // Determina legenda ativa no segundo atual
@@ -107,6 +131,7 @@ export function ReelsPreviewPlayer({
         <div className="reels-viewport">
           {sourceVideoUrl ? (
             <video
+              ref={videoRef}
               src={sourceVideoUrl}
               className="reels-video-element"
               playsInline

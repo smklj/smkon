@@ -276,7 +276,7 @@
 .audit-changes { margin: 8px 0 0; display: grid; gap: 6px; padding: 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .audit-change { display: grid; grid-template-columns: minmax(90px, 30%) 1fr; gap: 8px; align-items: baseline; }
 .audit-change dt, .audit-change dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.audit-before { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.25); }
+.audit-before { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .audit-after { color: var(--text); }
 .audit-more { display: grid; justify-items: center; gap: 8px; }
 .roles-table-wrap { position: relative; overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); }
@@ -315,7 +315,7 @@
 .dt th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 0 12px; height: 40px; border-bottom: 1px solid var(--line); background: var(--surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dt td { padding: 12px; border-top: 1px solid var(--line); vertical-align: middle; min-width: 0; color: var(--text-2); overflow: hidden; }
 .dt tbody tr:first-child td { border-top: 0; }
-.dt tbody tr:hover td { background: rgba(255, 255, 255, 0.02); }
+.dt tbody tr:hover td { background: var(--row-hover); }
 .dt .dt-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dt .dt-num .dt-actions { justify-content: flex-end; }
 .dt th.dt-num .dt-sort { flex-direction: row-reverse; margin-left: auto; }
@@ -716,7 +716,8 @@
   display: grid;
   gap: 10px;
 }
-:root[data-theme="light"] .support-notes-box { background: #fffbeb; }
+:root[data-theme="light"] .support-notes-box,
+.app[data-theme="light"] .support-notes-box { background: #fffbeb; }
 .support-note-item {
   padding: 9px 12px;
   border: 1px solid var(--line);
@@ -739,3 +740,7 @@
   .support-drawer-head,
   .support-drawer-body { padding-left: 16px; padding-right: 16px; }
 }
+
+.auth-reset { margin-top: 16px; }
+.auth-reset summary { cursor: pointer; }
+.auth-reset-form { margin-top: 10px; }

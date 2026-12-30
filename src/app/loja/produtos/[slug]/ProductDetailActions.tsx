@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
@@ -36,11 +37,15 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
   const [cep, setCep] = useState("");
   const [quote, setQuote] = useState<QuoteState>({ status: "idle" });
   const [stickyVisible, setStickyVisible] = useState(false);
+  const [notifyEmail, setNotifyEmail] = useState("");
+  const [notifyStatus, setNotifyStatus] = useState<"idle" | "loading" | "ok" | "error">("idle");
+  const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const addedTimerRef = useRef<number | null>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
   const cepId = useId();
 
-  const { addItem, setShippingOption } = useCart();
+  const { addItem } = useCart();
   const { trackView } = useWishlist();
   const router = useRouter();
 
@@ -131,6 +136,42 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
     if (requireChoice() || !canBuy) return;
     if (!addItem(product, safeQty, { openDrawer: false, variant })) return;
     router.push("/loja/checkout");
+  };
+
+  const handleBackInStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!notifyEmail.trim() || notifyStatus === "loading") return;
+    setNotifyStatus("loading");
+    setNotifyMessage(null);
+    try {
+      const res = await fetch("/api/store/back-in-stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: product.id, variantId: variant?.id ?? null, email: notifyEmail.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!res.ok) {
+        setNotifyStatus("error");
+        setNotifyMessage(data.error || "Não foi possível registrar seu aviso.");
+        return;
+      }
+      setNotifyStatus("ok");
+      setNotifyEmail("");
+      setNotifyMessage(data.message || "Pronto! Avisaremos assim que voltar ao estoque.");
+    } catch {
+      setNotifyStatus("error");
+      setNotifyMessage("Sem conexão no momento. Tente novamente.");
+    }
+  };
+
+  const handleCopyShare = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // Fallback silencioso
+    }
   };
 
   const handleQuote = async (e: React.FormEvent) => {
@@ -326,6 +367,52 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
         <p className="pdp-sr-status" role="status" aria-live="polite">
           {justAdded ? `${product.name} adicionado ao carrinho.` : ""}
         </p>
+
+        {stock.state === "out" && !isDemo && (
+          <form onSubmit={handleBackInStock} className="pdp-notify-box" noValidate>
+            <strong>Avise-me quando chegar</strong>
+            <p className="pdp-muted">Deixe seu e-mail para ser avisado assim que este item voltar ao estoque.</p>
+            <div className="pdp-notify-row">
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={notifyEmail}
+                onChange={(e) => setNotifyEmail(e.target.value)}
+                placeholder="seu@email.com"
+                className="pdp-input"
+                required
+              />
+              <button type="submit" disabled={notifyStatus === "loading"} className="pdp-btn pdp-btn-ghost">
+                {notifyStatus === "loading" ? "Salvando…" : "Avise-me"}
+              </button>
+            </div>
+            {notifyMessage && (
+              <p className={`store-v3-notice${notifyStatus === "error" ? " is-error" : " is-ok"}`} role={notifyStatus === "error" ? "alert" : "status"}>
+                {notifyMessage}
+              </p>
+            )}
+          </form>
+        )}
+
+        <div className="pdp-share-bar">
+          <button type="button" onClick={() => void handleCopyShare()} className="pdp-share-link">
+            {copiedLink ? "Link copiado!" : "Copiar link"}
+          </button>
+          <span aria-hidden="true">·</span>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(`Olha este produto na SMKON: ${product.name}`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pdp-share-link"
+          >
+            Compartilhar no WhatsApp
+          </a>
+          <span aria-hidden="true">·</span>
+          <Link href={`/loja/suporte?assunto=${encodeURIComponent(`Dúvida sobre ${product.name}`)}`} className="pdp-share-link">
+            Tirar dúvida
+          </Link>
+        </div>
       </div>
 
       <div className={`pdp-sticky${showSticky ? " is-visible" : ""}`} aria-hidden={!showSticky}>

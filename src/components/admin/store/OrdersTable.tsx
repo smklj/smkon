@@ -44,6 +44,8 @@ type Props = {
   canUpdate: boolean;
   /** Abre o diálogo de gestão do pedido (A0.1). */
   onManage: (order: AdminStoreOrder) => void;
+  /** Abre os detalhes completos do pedido (itens, endereço, NF-e, etiqueta, estorno). */
+  onInspect?: (order: AdminStoreOrder) => void;
   /** Muda quando um pedido foi salvo: recarrega a página atual. */
   reloadKey: number;
   /** Querystring da tabela (só o que difere do padrão), para a página guardar na URL. */
@@ -95,7 +97,7 @@ async function fetchOrders(query: string) {
   };
 }
 
-export function OrdersTable({ initialState, canSeeCustomers, canUpdate, onManage, reloadKey, onQueryChange, onSummary }: Props) {
+export function OrdersTable({ initialState, canSeeCustomers, canUpdate, onManage, onInspect, reloadKey, onQueryChange, onSummary }: Props) {
   const [state, setState] = useState<OrderTableState>(initialState);
   const [result, setResult] = useState<Result | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -236,23 +238,30 @@ export function OrdersTable({ initialState, canSeeCustomers, canUpdate, onManage
           order.tracking_code ? <Truncate text={order.tracking_code} className="dt-code" /> : <span className="muted">—</span>,
       },
     );
-    if (canUpdate) {
+    if (canUpdate || onInspect) {
       list.push({
         id: "acoes",
         header: "Ações",
         align: "end",
-        width: "112px",
+        width: canUpdate && onInspect ? "200px" : "112px",
         render: (order) => (
           <div className="dt-actions">
-            <button type="button" className="button button-secondary" onClick={() => onManage(order)}>
-              Gerenciar
-            </button>
+            {onInspect ? (
+              <button type="button" className="button button-ghost button-small" onClick={() => onInspect(order)}>
+                Detalhes
+              </button>
+            ) : null}
+            {canUpdate ? (
+              <button type="button" className="button button-secondary button-small" onClick={() => onManage(order)}>
+                Gerenciar
+              </button>
+            ) : null}
           </div>
         ),
       });
     }
     return list;
-  }, [canSeeCustomers, canUpdate, onManage]);
+  }, [canSeeCustomers, canUpdate, onManage, onInspect]);
 
   const info = load.status === "ready" ? load.page : pageInfo(0, state.page, state.pageSize);
 

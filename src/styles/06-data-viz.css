@@ -9,6 +9,13 @@
   --step-3: #b0b0b0;
   --step-4: #f2f2f2;
 }
+:root[data-theme="light"],
+.app[data-theme="light"] {
+  --step-1: #d6cfc0;
+  --step-2: #a89f8d;
+  --step-3: #6e6759;
+  --step-4: #141414;
+}
 
 /* Indicadores principais sem caixa: números grandes sobre o fundo, divisão por linha fina. */
 .metrics-open { background: none; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; }
@@ -64,7 +71,7 @@
 .panel-collapsible { padding: 0; }
 .panel-collapsible > summary { list-style: none; cursor: pointer; padding: 18px 20px; border-radius: var(--radius-lg); transition: background-color var(--dur-1) var(--ease-out); }
 .panel-collapsible > summary::-webkit-details-marker { display: none; }
-.panel-collapsible > summary:hover { background: rgba(255, 255, 255, 0.02); }
+.panel-collapsible > summary:hover { background: var(--row-hover); }
 .panel-collapsible > summary .section-heading { margin-bottom: 0; }
 .panel-collapsible > summary .section-heading h2::before { content: "›"; display: inline-block; width: 14px; color: var(--muted); transition: transform var(--dur-2) var(--ease-out); }
 .panel-collapsible[open] > summary .section-heading h2::before { transform: rotate(90deg); }

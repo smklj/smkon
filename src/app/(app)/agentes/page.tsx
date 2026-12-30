@@ -52,13 +52,16 @@ async function load(cursor: string | null): Promise<Data> {
     if (!user) return { state: "no-workspace" };
     const workspace = await findWorkspace(supabase, user.id);
     if (!workspace) return { state: "no-workspace" };
-    const missions = await loadMissions(supabase, workspace.organizationId);
-    try {
-      return { state: "ok", role: workspace.role, agents: await loadAgents(supabase, workspace.organizationId, { cursor }), missions, cursorReset: false };
-    } catch (error) {
-      if (!(error instanceof InvalidCursorError)) throw error;
-      return { state: "ok", role: workspace.role, agents: await loadAgents(supabase, workspace.organizationId), missions, cursorReset: true };
-    }
+    const [missions, agentsResult] = await Promise.all([
+      loadMissions(supabase, workspace.organizationId),
+      loadAgents(supabase, workspace.organizationId, { cursor })
+        .then((agents) => ({ agents, cursorReset: false }))
+        .catch(async (error) => {
+          if (!(error instanceof InvalidCursorError)) throw error;
+          return { agents: await loadAgents(supabase, workspace.organizationId), cursorReset: true };
+        }),
+    ]);
+    return { state: "ok", role: workspace.role, agents: agentsResult.agents, missions, cursorReset: agentsResult.cursorReset };
   } catch (error) {
     log("error", "page.agentes", errorFields(error));
     return { state: "error" };

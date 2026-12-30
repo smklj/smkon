@@ -36,7 +36,8 @@ async function load(): Promise<State> {
       .select("id,provider,domain,display_name,status,last_synced_at")
       .eq("organization_id", workspace.organizationId)
       .order("domain")
-      .order("provider");
+      .order("provider")
+      .limit(100);
     if (error) throw error;
     return { state: "ok", rows: data ?? [], canManage: workspace.role === "owner" || workspace.role === "admin" };
   } catch (error) {

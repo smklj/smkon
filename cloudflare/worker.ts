@@ -44,6 +44,7 @@ const worker = {
     const baseUrl = String(env.NEXT_PUBLIC_SITE_URL || "https://smkon.smkonlj.workers.dev").replace(/\/+$/, "");
     const tasks: Promise<void>[] = [
       callCronEndpoint(baseUrl, "/api/cron/expire-pix-orders", env.CRON_SECRET, env, ctx),
+      callCronEndpoint(baseUrl, "/api/cron/store-lifecycle", env.CRON_SECRET, env, ctx),
     ];
 
     if (controller.cron === "17 11 * * *" && env.AGENT_EXECUTOR_ENABLED === "true") {

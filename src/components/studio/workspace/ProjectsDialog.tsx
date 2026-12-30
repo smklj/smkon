@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { CloudProjectMeta } from "@/lib/studio/cloud/types";
+import { useModalA11y } from "@/lib/ui/use-modal-a11y";
 import { sourceOptions, type SourceOption } from "@/lib/studio/workspace/sources";
 import type { ProjectSummary } from "@/lib/studio/workspace/storage";
 import { formatVersionTime } from "@/lib/studio/workspace/versions";
@@ -113,13 +114,11 @@ export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const firstRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const options = sourceOptions();
   const groups = [...new Set(options.map((option) => option.group))];
 
-  useEffect(() => {
-    firstRef.current?.focus();
-  }, []);
+  useModalA11y(dialogRef, true, onClose);
 
   useEffect(() => {
     if (tab !== "recentes") return;
@@ -134,11 +133,11 @@ export function ProjectsDialog({ currentId, loadList, onCreate, onOpen, onDelete
 
   return (
     <div className="ws-modal-backdrop" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="ws-dialog ws-projects" role="dialog" aria-modal="true" aria-labelledby="ws-projects-title" onKeyDown={(event) => event.key === "Escape" && onClose()}>
+      <div ref={dialogRef} tabIndex={-1} className="ws-dialog" role="dialog" aria-modal="true" aria-labelledby="ws-projects-title">
         <header className="ws-dialog-head">
           <h2 id="ws-projects-title">Projetos</h2>
           <div className="ws-tabs" role="tablist" aria-label="Projetos">
-            <button ref={firstRef} type="button" role="tab" aria-selected={tab === "novo"} onClick={() => setTab("novo")}>
+            <button type="button" role="tab" aria-selected={tab === "novo"} onClick={() => setTab("novo")}>
               Novo
             </button>
             <button type="button" role="tab" aria-selected={tab === "recentes"} onClick={() => setTab("recentes")}>

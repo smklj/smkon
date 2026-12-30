@@ -87,7 +87,7 @@ ul.motor-notice { padding-left: 32px; }
 }
 .motor-field select:focus-visible,
 .motor-field input:focus-visible { outline: none; box-shadow: var(--focus); }
-.motor-field-range input { width: 100%; min-width: 160px; accent-color: #ffffff; }
+.motor-field-range input { width: 100%; min-width: 160px; accent-color: var(--gold); }
 
 .motor-file { position: relative; overflow: hidden; height: 34px; }
 .motor-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -136,7 +136,7 @@ ul.motor-notice { padding-left: 32px; }
 .motor-segmented { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
 .motor-segmented legend { font-size: 11px; color: var(--muted); margin-bottom: 4px; padding: 0; }
 .motor-segmented label, .motor-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
-.motor-segmented input, .motor-check input { accent-color: #ffffff; }
+.motor-segmented input, .motor-check input { accent-color: var(--gold); }
 .motor-segmented input:disabled + * { opacity: 0.5; }
 
 .motor-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin: 0; }
@@ -151,7 +151,7 @@ ul.motor-notice { padding-left: 32px; }
 .motor-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 
 .motor-progress { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; font-size: 12px; color: var(--text-2); }
-.motor-progress progress { grid-column: 1 / -1; width: 100%; height: 6px; accent-color: #ffffff; }
+.motor-progress progress { grid-column: 1 / -1; width: 100%; height: 6px; accent-color: var(--gold); }
 
 /* ---- responsivo ------------------------------------------------------------------------ */
 @media (max-width: 1080px) {
