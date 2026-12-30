@@ -1,7 +1,7 @@
 # GO_LIVE_HANDOFF.md — Checklist Completo para Retomada e Go-Live da Loja SMKON
 
-> **Última atualização:** 29/12/2026 · **Branch:** `main` · **URL atual:** `https://smkon.smkonlj.workers.dev`
-> **Qualidade validada antes deste push:** `npm run typecheck` (0 erros) · `npm run test:unit` (1.018/1.018 passando; todas as 10 catracas do painel em `0`) · `npx eslint` nos arquivos alterados (0 erros) · `npm run build:vinext` + `npm run check:worker` (494 arquivos, 1,12 MB gzip / limite 3,00 MB).
+> **Última atualização:** 30/12/2026 · **Branch:** `main` · **URL atual:** `https://smkon.smkonlj.workers.dev` (Version ID `eeb70d8a-b830-4cb5-bf61-f8408ddd3a89`)
+> **Qualidade validada antes deste push:** `npm run typecheck` (0 erros) · `npm run test:unit` (1.031/1.031 passando; todas as 10 catracas do painel em `0`) · `npm run lint` (0 erros) · `npm run build:vinext` + `npm run check:worker` (523 arquivos, 1,17 MB gzip / limite 3,00 MB).
 > **Regra para a próxima IA:** Leia este arquivo inteiro + `docs/CONTINUITY_STATE.md` + `AGENTS.md` antes de qualquer ação. **Nunca** reescreva o que já está marcado como concluído abaixo sem evidência real de bug.
 
 ---
@@ -42,6 +42,11 @@
 - **Painel de Controles (P0 + P1):** escape de HTML nos e-mails de resposta do suporte (`tickets/[id]/route.ts`), redirecionamento pós-convite para `/painel?convite=aceito`, `QuotesAdminPanel` e `ExternalActionsPanel` padronizados (catraca `classe-btn-inexistente = 0`), contraste corrigido no modo claro em `01-tokens-base.css`..`15-studio-workspace.css`, RBAC `store.revenue.read` em `/financeiro` e `/api/integrations/mercado-livre/reconciliation`, `integrations.manage` no diagnóstico de `/painel`, destaque exclusivo da sidebar + tecla `Escape` + link `/conta/senha`, recuperação de senha em `/login`, botão "Desconectar" no card Mercado Livre, Central de Integrações (`center.ts`) atualizada com Resend e Analytics próprios, e `SupportAdminClient` com abas acessíveis, feedback real e resumo de filas/equipe/SLA.
 - **Polimento P2 da Loja:** `src/app/loja/suporte/layout.tsx` com título/canonical/OG, `storeOpenGraph` preservando `og-store.jpg` padrão, `/loja/preview-pdv` sem sufixo duplicado, `score` interno omitido em `/api/store/products`, página de download digital em tema claro Quiet Luxury, `QuickViewModal` com preço de variação e sem stepper em digitais, `WishlistDrawer` bloqueando esgotados/demo, e CSS limpo (`.store-legal-crumb`, `.consent-btn`, sem classes mortas/duplicadas).
 
+### 1.6 Auditoria Completa V3 (Maturidade E-commerce End-to-End) & Hardening do Painel
+- **Migrations em Produção (`hpplboyysmfcjsnjrdmw`):** aplicadas `20261229100000_panel_security_audit_hardening.sql` (RLS/RBAC financeiro, cupons, audiência, suporte OS-01 e `audit_redact`) e `20261229120000_store_v3_commerce_completeness.sql` (CPF/CNPJ, desconto PIX, NF-e, etiqueta Melhor Envio, feeds Shopping/Meta, pixels + CAPI, RMA, OTP, Q&A, newsletter, carrinho abandonado e avise-me).
+- **Operação Admin (`/admin/loja`):** `OrderDetailDialog` (romaneio/declaração de conteúdo imprimível, NF-e/DANFE, compra/impressão de etiqueta Melhor Envio v2 e estorno real Mercado Pago), upload direto de arquivo digital para o bucket `digital-products`, arquivamento de produtos, moderação de Q&A e painel `StoreAnalyticsPanel` (funil, mix de pagamento, estoque baixo e exportação CSV).
+- **Storefront, Logística, Marketing & Retenção:** CPF/CNPJ + observação no checkout, desconto real no PIX configurável, webhook Melhor Envio (`/api/webhooks/melhor-envio`, com `MELHOR_ENVIO_WEBHOOK_SECRET`), cron de ciclo de vida (`/api/cron/store-lifecycle`), healthcheck (`/api/health`), feeds `/api/store/feeds/google-merchant.xml` e `/api/store/feeds/meta-catalog.csv`, pixels LGPD-safe + Meta CAPI server-side, portal **Meus Pedidos por código OTP** em `/loja/rastrear`, solicitação de devolução/troca (RMA) + DANFE em `/loja/pedido/[code]`, Q&A e "Avise-me" na PDP e newsletter no rodapé.
+
 ---
 
 ## 2. O que FALTA FAZER para Vender em Produção (Passo a Passo Exato)
@@ -63,13 +68,15 @@ npx cf secret put MERCADO_PAGO_WEBHOOK_SECRET
 npx cf secret put MELHOR_ENVIO_TOKEN
 npx cf secret put MELHOR_ENVIO_SANDBOX          # valor: false
 npx cf secret put MELHOR_ENVIO_USER_AGENT       # ex.: SMKON Loja Oficial (suporte@seudominio.com.br)
+npx cf secret put MELHOR_ENVIO_WEBHOOK_SECRET   # opcional/recomendado para /api/webhooks/melhor-envio
 
-# 3. Resend (E-mails de pedido, pagamento, rastreio e entrega digital)
+# 3. Resend (E-mails de pedido, pagamento, rastreio, OTP e entrega digital)
 npx cf secret put RESEND_API_KEY
 npx cf secret put STORE_EMAIL_FROM              # ex.: SMKON Loja <pedidos@seudominio.com.br>
 
-# 4. Ambiente de produção
+# 4. Ambiente de produção e Meta CAPI (opcional)
 npx cf secret put SMKON_ENV                     # valor: production
+npx cf secret put META_CAPI_ACCESS_TOKEN        # opcional: server-side Conversions API quando meta_pixel_id estiver ativo
 ```
 *(Se usar Wrangler em vez de `cf`, o comando equivalente é `npx wrangler secret put <NOME> --name smkon`.)*
 
@@ -83,6 +90,8 @@ npx cf secret put SMKON_ENV                     # valor: production
 - `[x]` **`20261212160000_store_digital_products_bucket.sql`** — **APLICADA em produção** (bucket privado `digital-products` ativo).
 - `[x]` **`20261228120000_store_public_rate_limit_rpc.sql`** — **APLICADA em produção** (RPC atômica `rate_limit_consume_store` ativa).
 - `[x]` **`20261228183000_store_confirm_payment_card_retry_and_paid_at.sql`** — **APLICADA em produção** (`paid_at` automático e retentativa de cartão no Checkout Pro sem `refund_due`).
+- `[x]` **`20261229100000_panel_security_audit_hardening.sql`** — **APLICADA em produção** (hardening RLS/RBAC do painel, `ensure_workspace` e `audit_redact`).
+- `[x]` **`20261229120000_store_v3_commerce_completeness.sql`** — **APLICADA em produção** (schema completo V3, tabelas de retenção/RMA/OTP/Q&A e RPC unificada `store_create_order`).
 - `[x]` **Base de Conhecimento (`/loja/suporte`)** — **6 artigos públicos publicados em produção** (`pagamentos`, `entregas`, `produtos-digitais`, `trocas`, `pedidos`, `atendimento`).
 - `[ ]` **Supabase Dashboard → Authentication → Settings:** ativar **Leaked Password Protection** (1 clique).
 - `[ ]` *(Opcional — somente para o Content Studio)* `supabase/migrations/20261206120000_studio_projects.sql`.

@@ -1,10 +1,8 @@
 -- ==========================================================================
 -- Hardening da Auditoria Completa do Painel de Controles (29/12/2026)
 --
--- ATENÇÃO: esta migration foi gerada localmente e NÃO foi aplicada em
--- produção automaticamente (regra de governança: requer autorização explícita
--- do owner antes de executar no Supabase produção).
---
+-- STATUS: APLICADA em produção (hpplboyysmfcjsnjrdmw) em 30/12/2026.
+-- ==========================================================================
 -- Escopo:
 --   1. P0-SEC-1: Travar public.ensure_workspace() para fazer bootstrap apenas
 --      quando ainda não existe nenhuma organização (evita que ex-membro

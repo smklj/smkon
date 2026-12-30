@@ -1,12 +1,6 @@
 -- SMKON Loja Virtual — Auditoria V3 (Completude Comercial, Operacional, Fiscal, Retenção e Q&A)
--- NÃO aplicar automaticamente no Supabase de produção sem autorização explícita do owner.
--- Totalmente idempotente e retrocompatível com todas as migrations anteriores.
+-- Aplicada em produção (hpplboyysmfcjsnjrdmw) em 30/12/2026.
 
-begin;
-
--- ---------------------------------------------------------------------------
--- 1. Extensão de products (atributos fiscais, Google Shopping, vídeo e SEO)
--- ---------------------------------------------------------------------------
 alter table public.products
   add column if not exists brand text check (brand is null or char_length(brand) <= 100),
   add column if not exists gtin_ean text check (gtin_ean is null or gtin_ean ~ '^[0-9]{8,14}$'),
@@ -16,9 +10,6 @@ alter table public.products
   add column if not exists seo_title text check (seo_title is null or char_length(seo_title) <= 120),
   add column if not exists seo_description text check (seo_description is null or char_length(seo_description) <= 320);
 
--- ---------------------------------------------------------------------------
--- 2. Extensão de store_settings (Desconto PIX, alertas e pixels de marketing)
--- ---------------------------------------------------------------------------
 alter table public.store_settings
   add column if not exists pix_discount_percent numeric(5,2)
     check (pix_discount_percent is null or (pix_discount_percent > 0 and pix_discount_percent <= 30)),
@@ -28,16 +19,10 @@ alter table public.store_settings
   add column if not exists google_ads_id text check (google_ads_id is null or google_ads_id ~ '^AW-[0-9]{5,20}$'),
   add column if not exists tiktok_pixel_id text check (tiktok_pixel_id is null or tiktok_pixel_id ~ '^[A-Z0-9]{6,32}$');
 
--- ---------------------------------------------------------------------------
--- 3. Extensão de store_coupons (Frete grátis e 1 uso por cliente)
--- ---------------------------------------------------------------------------
 alter table public.store_coupons
   add column if not exists free_shipping boolean not null default false,
   add column if not exists one_per_customer boolean not null default false;
 
--- ---------------------------------------------------------------------------
--- 4. Extensão de store_orders (CPF/CNPJ, Desconto PIX, NF-e, Etiqueta ME e Lifecycle)
--- ---------------------------------------------------------------------------
 alter table public.store_orders
   add column if not exists customer_document text check (customer_document is null or customer_document ~ '^[0-9]{11,14}$'),
   add column if not exists customer_document_type text check (customer_document_type is null or customer_document_type in ('CPF', 'CNPJ')),
@@ -57,9 +42,6 @@ create index if not exists store_orders_lifecycle_idx
   on public.store_orders (status, payment_method, created_at)
   where status in ('pending_payment', 'delivered');
 
--- ---------------------------------------------------------------------------
--- 5. Avise-me quando chegar (Back-in-stock)
--- ---------------------------------------------------------------------------
 create table if not exists public.store_back_in_stock_alerts (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -80,6 +62,7 @@ revoke all on public.store_back_in_stock_alerts from public, anon, authenticated
 grant select, insert, update, delete on public.store_back_in_stock_alerts to service_role;
 grant select on public.store_back_in_stock_alerts to authenticated;
 
+drop policy if exists "members read back in stock alerts" on public.store_back_in_stock_alerts;
 create policy "members read back in stock alerts"
   on public.store_back_in_stock_alerts for select to authenticated
   using (exists (
@@ -89,9 +72,6 @@ create policy "members read back in stock alerts"
       and m.role in ('owner', 'admin')
   ));
 
--- ---------------------------------------------------------------------------
--- 6. Carrinhos Abandonados (Recuperação automática)
--- ---------------------------------------------------------------------------
 create table if not exists public.store_abandoned_carts (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -116,6 +96,7 @@ revoke all on public.store_abandoned_carts from public, anon, authenticated;
 grant select, insert, update, delete on public.store_abandoned_carts to service_role;
 grant select on public.store_abandoned_carts to authenticated;
 
+drop policy if exists "owners admins read abandoned carts" on public.store_abandoned_carts;
 create policy "owners admins read abandoned carts"
   on public.store_abandoned_carts for select to authenticated
   using (exists (
@@ -125,9 +106,6 @@ create policy "owners admins read abandoned carts"
       and m.role in ('owner', 'admin')
   ));
 
--- ---------------------------------------------------------------------------
--- 7. Newsletter (LGPD com opt-in e token de descadastro)
--- ---------------------------------------------------------------------------
 create table if not exists public.store_newsletter_subscribers (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -148,6 +126,7 @@ revoke all on public.store_newsletter_subscribers from public, anon, authenticat
 grant select, insert, update, delete on public.store_newsletter_subscribers to service_role;
 grant select on public.store_newsletter_subscribers to authenticated;
 
+drop policy if exists "owners admins read newsletter" on public.store_newsletter_subscribers;
 create policy "owners admins read newsletter"
   on public.store_newsletter_subscribers for select to authenticated
   using (exists (
@@ -157,9 +136,6 @@ create policy "owners admins read newsletter"
       and m.role in ('owner', 'admin')
   ));
 
--- ---------------------------------------------------------------------------
--- 8. Perguntas & Respostas na PDP (Q&A com moderação)
--- ---------------------------------------------------------------------------
 create table if not exists public.store_product_questions (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -182,6 +158,7 @@ revoke all on public.store_product_questions from public, anon, authenticated;
 grant select, insert, update, delete on public.store_product_questions to service_role;
 grant select, update on public.store_product_questions to authenticated;
 
+drop policy if exists "owners admins support manage product questions" on public.store_product_questions;
 create policy "owners admins support manage product questions"
   on public.store_product_questions for all to authenticated
   using (exists (
@@ -197,9 +174,6 @@ create policy "owners admins support manage product questions"
       and m.role in ('owner', 'admin', 'support')
   ));
 
--- ---------------------------------------------------------------------------
--- 9. Solicitações de Troca e Devolução (RMA — CDC 7 dias / garantia)
--- ---------------------------------------------------------------------------
 create table if not exists public.store_return_requests (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -224,6 +198,7 @@ revoke all on public.store_return_requests from public, anon, authenticated;
 grant select, insert, update, delete on public.store_return_requests to service_role;
 grant select, update on public.store_return_requests to authenticated;
 
+drop policy if exists "owners admins support manage returns" on public.store_return_requests;
 create policy "owners admins support manage returns"
   on public.store_return_requests for all to authenticated
   using (exists (
@@ -239,9 +214,6 @@ create policy "owners admins support manage returns"
       and m.role in ('owner', 'admin', 'support')
   ));
 
--- ---------------------------------------------------------------------------
--- 10. Pool de Chaves de Licença Únicas (infoprodutos/PDV)
--- ---------------------------------------------------------------------------
 create table if not exists public.store_license_keys (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -264,6 +236,7 @@ revoke all on public.store_license_keys from public, anon, authenticated;
 grant select, insert, update, delete on public.store_license_keys to service_role;
 grant select, insert, update, delete on public.store_license_keys to authenticated;
 
+drop policy if exists "owners admins manage license keys" on public.store_license_keys;
 create policy "owners admins manage license keys"
   on public.store_license_keys for all to authenticated
   using (exists (
@@ -279,9 +252,6 @@ create policy "owners admins manage license keys"
       and m.role in ('owner', 'admin')
   ));
 
--- ---------------------------------------------------------------------------
--- 11. OTP para Portal do Cliente (Meus Pedidos sem senha)
--- ---------------------------------------------------------------------------
 create table if not exists public.store_customer_otps (
   id uuid primary key default gen_random_uuid(),
   email text not null,
@@ -299,10 +269,11 @@ alter table public.store_customer_otps enable row level security;
 revoke all on public.store_customer_otps from public, anon, authenticated;
 grant select, insert, update, delete on public.store_customer_otps to service_role;
 
--- ---------------------------------------------------------------------------
--- 12. Atualização retrocompatível de store_create_order
---     (suporta CPF/CNPJ, observações, desconto PIX real e cupom 1x/cliente + frete grátis)
--- ---------------------------------------------------------------------------
+drop function if exists public.store_create_order(
+  uuid, text, text, text, text, text, jsonb, jsonb,
+  text, integer, text, text, text, text, integer, text, text
+);
+
 create or replace function public.store_create_order(
   p_organization_id uuid,
   p_order_code text,
@@ -523,7 +494,6 @@ begin
     where id = v_coupon.id;
   end if;
 
-  -- Desconto PIX real (calculado autoritativamente pela configuração da loja)
   if p_payment_method = 'pix' then
     select coalesce(s.pix_discount_percent, 0) into v_pix_pct
     from public.store_settings s
@@ -611,38 +581,3 @@ grant execute on function public.store_create_order(
   text, integer, text, text, text, text, integer, text, text,
   text, text, text, integer
 ) to service_role;
-
--- 13. Inclui customer_document na redação recursiva de auditoria
-create or replace function public.audit_redact(payload jsonb)
-returns jsonb
-language sql
-immutable
-as $$
-  select case
-    when payload is null then null
-    when jsonb_typeof(payload) = 'array' then (
-      select coalesce(jsonb_agg(public.audit_redact(elem)), '[]'::jsonb)
-      from jsonb_array_elements(payload) as elem
-    )
-    when jsonb_typeof(payload) = 'object' then (
-      select coalesce(
-        jsonb_object_agg(
-          e.key,
-          case
-            when e.key <> 'content_hash'
-             and e.key ~* '(token|secret|password|hash|key|email|phone|cpf|cnpj|address|whatsapp|client_ip|shareToken|customer_name|customer_email|customer_phone|customer_document)'
-              then to_jsonb('[oculto]'::text)
-            when jsonb_typeof(e.value) in ('object', 'array')
-              then public.audit_redact(e.value)
-            else e.value
-          end
-        ),
-        '{}'::jsonb
-      )
-      from jsonb_each(payload) as e
-    )
-    else payload
-  end;
-$$;
-
-commit;
