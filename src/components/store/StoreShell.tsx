@@ -205,28 +205,6 @@ export function StoreShell({
 
       {header}
 
-      {!isCheckoutFlow && settings.categories_nav && settings.categories_nav.length > 0 && (
-        <nav className="store-cat-strip" aria-label="Categorias em destaque">
-          <div className="store-cat-strip-inner">
-            <Link href="/loja/produtos" className="store-cat-strip-link">
-              Todos os produtos
-            </Link>
-            {settings.categories_nav.slice(0, 8).map((cat) => (
-              <Link
-                key={cat.id || cat.slug}
-                href={`/loja/produtos?categoria=${encodeURIComponent(cat.slug)}`}
-                className="store-cat-strip-link"
-              >
-                {cat.name}
-              </Link>
-            ))}
-            <Link href="/loja/orcamentos" className="store-cat-strip-link is-accent">
-              Sites & APIs
-            </Link>
-          </div>
-        </nav>
-      )}
-
       {settings.announcement_bar?.enabled && settings.announcement_bar.text?.trim() && (
         <div className="store-announcement" role="region" aria-label="Aviso da loja">
           {settings.announcement_bar.link ? (
