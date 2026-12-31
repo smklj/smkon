@@ -2166,6 +2166,7 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 
 .pcard-media {
   position: relative;
+  z-index: 2;
   aspect-ratio: 1 / 1;
   background: var(--surface-secondary);
   border-radius: 18px;
@@ -2189,7 +2190,6 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 @media (hover: hover) and (pointer: fine) {
   .pcard:hover .pcard-media {
     box-shadow: 0 18px 40px -24px rgba(72, 56, 25, 0.28);
-    transform: translateY(-2px);
   }
 
   .pcard:hover .pcard-media::after {
@@ -2212,18 +2212,11 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 
 .pcard-img {
   object-fit: cover;
-  transition: transform 520ms var(--ease-snappy);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .pcard:hover .pcard-img {
-    transform: scale(1.035);
-  }
 }
 
 .pcard-img-alt {
   opacity: 0;
-  transition: opacity 240ms var(--ease-snappy), transform 520ms var(--ease-snappy);
+  transition: opacity 240ms var(--ease-snappy);
 }
 
 @media (hover: hover) and (pointer: fine) {

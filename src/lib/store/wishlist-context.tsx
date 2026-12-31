@@ -73,13 +73,19 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     favoritesRef.current = favorites;
   }, [favorites]);
 
-  // Hidrata listas salvas apenas no cliente após montagem para evitar hydration mismatch SSR
+  // Hidrata favoritos salvos apenas no cliente após montagem para evitar hydration mismatch SSR.
+  // Os vistos recentes ficam só em memória: recarregar a página limpa a faixa "Continuar de onde você parou".
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const storedFavs = readStoredList(FAVORITES_KEY);
       favoritesRef.current = storedFavs;
       setFavorites(storedFavs);
-      setRecentIds(readStoredList(RECENT_KEY));
+      try {
+        window.localStorage.removeItem(RECENT_KEY);
+      } catch {
+        // Ignora armazenamento indisponível/bloqueado.
+      }
+      setRecentIds([]);
     }, 0);
     return () => {
       window.clearTimeout(timer);
@@ -165,15 +171,12 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     if (!productId) return;
     setRecentIds((prev) => {
       const filtered = prev.filter((id) => id !== productId);
-      const next = [productId, ...filtered].slice(0, 8);
-      writeStoredList(RECENT_KEY, next);
-      return next;
+      return [productId, ...filtered].slice(0, 8);
     });
   }, []);
 
   const clearRecent = useCallback(() => {
     setRecentIds([]);
-    writeStoredList(RECENT_KEY, []);
   }, []);
 
   const isFavorite = useCallback((productId: string) => favorites.includes(productId), [favorites]);
