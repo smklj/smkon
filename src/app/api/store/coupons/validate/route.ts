@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { validateCoupon } from "@/lib/store/repository";
+import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
 import { getClientIp } from "@/lib/security/store-security";
 import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 
@@ -30,7 +30,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await validateCoupon(undefined, rawCode, Math.round(subtotalCents));
+    const settings = await getStoreSettings();
+    const result = await validateCoupon(settings.organization_id, rawCode, Math.round(subtotalCents));
     return NextResponse.json(result);
   } catch {
     return NextResponse.json(

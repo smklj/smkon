@@ -350,6 +350,7 @@ export function parseProductPatch(
     price_cents: number | null;
     compare_at_price_cents: number | null;
     fulfillment_mode?: string | null;
+    source?: string | null;
     affiliate_url?: string | null;
   },
 ): ProductInputResult<ProductPatch> {
@@ -361,14 +362,25 @@ export function parseProductPatch(
   const value = parseCommon(body, errors);
   if (Object.keys(value).length === 0 && !errors._form) errors._form = "Nada para atualizar.";
   const effectiveMode = (value.fulfillment_mode as FulfillmentMode | undefined) ?? current?.fulfillment_mode;
+  const effectiveSource = (value.source as AdminProductSource | undefined) ?? current?.source ?? null;
   const effectiveAffiliateUrl =
     "affiliate_url" in value ? (value.affiliate_url as string | null) : (current?.affiliate_url ?? null);
+  const effectivePriceCents =
+    typeof value.price_cents === "number" ? value.price_cents : (current?.price_cents ?? null);
+
+  if (effectiveSource === "shopee" && effectiveMode && effectiveMode !== "external_affiliate") {
+    errors.fulfillment_mode ??= "Produtos com fonte Shopee devem usar a vitrine Achados da Shopee / Afiliado.";
+  }
+  const requiresAffiliate = effectiveMode === "external_affiliate" || effectiveSource === "shopee";
   if (
-    effectiveMode === "external_affiliate" &&
-    ("fulfillment_mode" in value || "affiliate_url" in value) &&
+    requiresAffiliate &&
+    ("fulfillment_mode" in value || "source" in value || "affiliate_url" in value || value.is_published_in_store === true) &&
     !effectiveAffiliateUrl
   ) {
     errors.affiliate_url ??= "Link de afiliado: obrigatório para achado de afiliado / Shopee.";
+  }
+  if (value.is_published_in_store === true && (effectivePriceCents === null || effectivePriceCents < 1)) {
+    errors.price_cents ??= "Preço: informe um preço maior que R$ 0,00 antes de publicar na loja.";
   }
   priceRelation(
     value.price_cents ?? current?.price_cents,
@@ -389,6 +401,9 @@ export function parseProductCreate(body: unknown): ProductInputResult<ProductCre
   const mode = body.fulfillment_mode ?? "internal_physical";
   if (typeof mode !== "string" || !(FULFILLMENT_MODES as readonly string[]).includes(mode)) {
     errors.fulfillment_mode = "Tipo de produto inválido.";
+  }
+  if (value.source === "shopee" && mode !== "external_affiliate") {
+    errors.fulfillment_mode ??= "Produtos com fonte Shopee devem usar a vitrine Achados da Shopee / Afiliado.";
   }
   if ((mode === "external_affiliate" || value.source === "shopee") && !value.affiliate_url) {
     errors.affiliate_url ??= "Link de afiliado: obrigatório para achado de afiliado / Shopee.";

@@ -29,6 +29,7 @@ export type StoreRateLimitScope =
   | "admin_integration_test"
   | "admin_metricool_save"
   | "admin_product_upload"
+  | "admin_digital_upload"
   | "admin_audience_export"
   | "admin_external_execute";
 

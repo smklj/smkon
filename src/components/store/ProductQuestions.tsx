@@ -89,6 +89,7 @@ export function ProductQuestions({ productId, productName }: { productId: string
           <div className="pdp-qa-row">
             <input
               type="text"
+              aria-label="Seu nome"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Seu nome"
@@ -97,6 +98,7 @@ export function ProductQuestions({ productId, productName }: { productId: string
             />
             <input
               type="email"
+              aria-label="Seu e-mail"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Seu e-mail (não será exibido)"
@@ -106,6 +108,7 @@ export function ProductQuestions({ productId, productName }: { productId: string
           </div>
           <textarea
             rows={3}
+            aria-label="Sua dúvida sobre o produto"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Escreva sua dúvida sobre compatibilidade, dimensões, garantia ou uso…"

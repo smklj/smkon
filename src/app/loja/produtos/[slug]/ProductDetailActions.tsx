@@ -401,7 +401,7 @@ export function ProductDetailActions({ product, isDemo }: { product: StoreProduc
           </button>
           <span aria-hidden="true">·</span>
           <a
-            href={`https://wa.me/?text=${encodeURIComponent(`Olha este produto na SMKON: ${product.name}`)}`}
+            href={`https://wa.me/?text=${encodeURIComponent(`Olha este produto na SMKON: ${product.name} — ${typeof window !== "undefined" ? window.location.href : `/loja/produtos/${product.slug}`}`)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="pdp-share-link"

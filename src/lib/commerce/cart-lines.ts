@@ -4,6 +4,7 @@
  * tests/unit/store-cart-lines.test.ts.
  */
 import { PRODUCT_IMAGE_PLACEHOLDER } from "../store/gallery.ts";
+import { isAffiliateProduct } from "./affiliate.ts";
 import { UNTRACKED_MAX_QUANTITY } from "./stock.ts";
 import { hasVariants, variantInStock, variantLabel, variantPricing, type ProductVariant } from "./variants.ts";
 import type { CartItem, StoreProduct } from "../store/types";
@@ -45,7 +46,7 @@ export function buildCartLine(
   variant: ProductVariant | null,
   quantity: number,
 ): { ok: true; item: CartItem } | { ok: false; reason: CartLineRejection } {
-  if (product.fulfillment_mode === "external_affiliate") return { ok: false, reason: "affiliate" };
+  if (isAffiliateProduct(product)) return { ok: false, reason: "affiliate" };
   const withVariants = hasVariants(product.variant_option_names);
   if (withVariants && !variant) return { ok: false, reason: "variant_required" };
   if (
@@ -64,7 +65,9 @@ export function buildCartLine(
 
   const pricing = variantPricing(product, variant);
   const wanted = Math.max(1, Math.floor(quantity) || 1);
-  const capped = product.track_inventory ? Math.min(wanted, Math.max(1, stock)) : wanted;
+  const capped = product.track_inventory
+    ? Math.min(wanted, Math.max(1, stock), MAX_LINE_QUANTITY)
+    : Math.min(wanted, MAX_LINE_QUANTITY);
 
   return {
     ok: true,

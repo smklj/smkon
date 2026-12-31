@@ -4,6 +4,8 @@
  * apresenta: estimativa sinalizada quando não há cotação real e frete grátis com prazo real.
  */
 
+import { isAffiliateProduct } from "./affiliate.ts";
+
 export type QuoteLike = {
   serviceId: string;
   serviceName: string;
@@ -66,6 +68,9 @@ export function formatDeliveryDays(days: number): string {
 export type ShippingCatalogProduct = {
   id: string;
   fulfillment_mode: string | null;
+  source?: string | null;
+  revenue_domain?: string | null;
+  category?: string | null;
   price_cents: number | null;
   weight_grams: number | null;
   width_cm: number | null;
@@ -114,6 +119,13 @@ export function resolveVerifiedShippingPackage(
     const product = productsById.get(req.productId);
     if (!product) {
       return { ok: false, code: "item_not_found", error: "Um ou mais produtos não estão disponíveis na loja." };
+    }
+    if (isAffiliateProduct(product)) {
+      return {
+        ok: false,
+        code: "external_product_cannot_ship",
+        error: "Produtos de afiliado não têm frete calculado pela SMKON. A entrega é feita pela loja parceira.",
+      };
     }
 
     const quantity = Math.round(Number(req.quantity));

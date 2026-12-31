@@ -9,6 +9,7 @@ import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
 import { withFreeShipping } from "@/lib/commerce/shipping";
 import { resolveOrderCoupon } from "@/lib/commerce/cart";
 import { isAffiliateProduct } from "@/lib/commerce/affiliate";
+import { pixDiscountCents as computePixDiscountCents } from "@/lib/commerce/pricing";
 import { hasVariants, variantLabel } from "@/lib/commerce/variants";
 import { getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
 import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
@@ -210,6 +211,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const effectiveMode = prod.fulfillment_mode || "internal_physical";
       const rawQty = Math.round(Number(item.quantity) || 1);
       if (!Number.isFinite(rawQty) || rawQty <= 0 || rawQty > 100) {
         return NextResponse.json(
@@ -217,7 +219,7 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
-      if (prod.fulfillment_mode === "internal_digital" && rawQty > 1) {
+      if (effectiveMode === "internal_digital" && rawQty > 1) {
         return NextResponse.json(
           { error: `Produtos digitais como "${prod.name}" permitem apenas 1 unidade por pedido.`, code: "digital_quantity_limit" },
           { status: 400 },
@@ -249,7 +251,7 @@ export async function POST(request: NextRequest) {
       const availableStock = variant ? Number(variant.stock_quantity) : prod.stock_quantity;
 
       // Verificação de estoque para produtos com controle ativo (da variação, quando houver)
-      if (prod.fulfillment_mode === "internal_physical" && prod.track_inventory && availableStock < qty) {
+      if (effectiveMode === "internal_physical" && prod.track_inventory && availableStock < qty) {
         return NextResponse.json(
           {
             error: availableStock > 0
@@ -261,7 +263,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (prod.fulfillment_mode === "internal_physical") {
+      if (effectiveMode === "internal_physical") {
         hasPhysical = true;
       }
 
@@ -283,7 +285,7 @@ export async function POST(request: NextRequest) {
         product_slug: prod.slug || prod.id,
         sku: variant?.sku || prod.sku || null,
         image_url: variant?.image_url || images[0] || null,
-        fulfillment_mode: prod.fulfillment_mode || "internal_physical",
+        fulfillment_mode: effectiveMode,
         quantity: qty,
         unit_price_cents: unitPriceCents,
         subtotal_cents: subtotalCents,
@@ -422,11 +424,10 @@ export async function POST(request: NextRequest) {
         ? paymentMethod
         : "pix";
 
-    // Desconto PIX real (só quando configurado em store_settings.pix_discount_percent e método = pix)
-    const pixPct = settings.payment_terms.pixDiscountPercent;
+    // Desconto PIX real (mesma regra de arredondamento da vitrine: `pixDiscountCents`)
     const pixDiscountCents =
-      resolvedPaymentMethod === "pix" && pixPct && pixPct > 0
-        ? Math.floor((Math.max(0, itemsSubtotalCents - discountAmountCents) * pixPct) / 100)
+      resolvedPaymentMethod === "pix"
+        ? computePixDiscountCents(Math.max(0, itemsSubtotalCents - discountAmountCents), settings.payment_terms)
         : 0;
     const totalDiscountCents = discountAmountCents + pixDiscountCents;
 

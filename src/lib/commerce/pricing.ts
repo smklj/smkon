@@ -95,6 +95,14 @@ export function pixPriceCents(priceCents: number, terms: PaymentTerms): number |
   return Math.floor((price * (100 - terms.pixDiscountPercent)) / 100);
 }
 
+/** Desconto exato em centavos no Pix (mesmo arredondamento de `pixPriceCents` no checkout e na vitrine). */
+export function pixDiscountCents(amountCents: number, terms: PaymentTerms): number {
+  const safe = safeCents(amountCents);
+  const discounted = pixPriceCents(safe, terms);
+  if (discounted === null) return 0;
+  return Math.max(0, safe - discounted);
+}
+
 export type InterestFreeOffer = { count: number; installmentCents: number };
 
 /**

@@ -89,7 +89,14 @@ export function CartNotices() {
 }
 
 /** Totais da sacola. O frete só entra quando foi cotado para este pacote. */
-export function CartTotalsList({ shippingPendingLabel }: { shippingPendingLabel: string }) {
+export function CartTotalsList({
+  shippingPendingLabel,
+  pixSavingsCents = 0,
+}: {
+  shippingPendingLabel: string;
+  /** Desconto adicional de Pix já aplicado no total exibido (quando Pix estiver selecionado no checkout). */
+  pixSavingsCents?: number;
+}) {
   const {
     subtotalCents,
     discountCents,
@@ -101,7 +108,9 @@ export function CartTotalsList({ shippingPendingLabel }: { shippingPendingLabel:
     coupon,
   } = useCart();
   const terms = usePaymentTerms();
-  const offer = interestFreeOffer(totalCents, terms);
+  const effectivePixDiscount = Math.max(0, Math.round(pixSavingsCents));
+  const finalTotalCents = Math.max(0, totalCents - effectivePixDiscount);
+  const offer = effectivePixDiscount > 0 ? null : interestFreeOffer(finalTotalCents, terms);
 
   return (
     <dl className="cart-totals">
@@ -115,6 +124,12 @@ export function CartTotalsList({ shippingPendingLabel }: { shippingPendingLabel:
         <div className="is-discount">
           <dt>Cupom {coupon?.code}</dt>
           <dd>−{formatBRL(discountCents)}</dd>
+        </div>
+      )}
+      {effectivePixDiscount > 0 && (
+        <div className="is-discount">
+          <dt>Desconto Pix ({terms.pixDiscountPercent}%)</dt>
+          <dd>−{formatBRL(effectivePixDiscount)}</dd>
         </div>
       )}
       <div>
@@ -137,7 +152,7 @@ export function CartTotalsList({ shippingPendingLabel }: { shippingPendingLabel:
       <div className="is-total">
         <dt>{hasPhysical && !shippingOption ? "Total sem frete" : "Total"}</dt>
         <dd>
-          {formatBRL(totalCents)}
+          {formatBRL(finalTotalCents)}
           {offer && (
             <span className="cart-totals-sub">
               ou {offer.count}x de {formatBRL(offer.installmentCents)} sem juros

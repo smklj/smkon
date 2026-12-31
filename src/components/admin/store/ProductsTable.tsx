@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Image from "next/image";
 import { DataTable, TablePagination, TableToolbar, Truncate, type DataColumn } from "@/components/admin/table/DataTable";
 import type { StoreProduct } from "@/lib/store/types";
+import { isAffiliateProduct } from "@/lib/commerce/affiliate";
 import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import {
   applyClientTable,
@@ -40,9 +41,19 @@ export const PRODUCT_TABLE_SPEC: TableSpec<ProductSort, ProductFilter> = {
   },
 };
 
+function effectiveMode(product: StoreProduct): StoreProduct["fulfillment_mode"] {
+  if (isAffiliateProduct(product)) return "external_affiliate";
+  return product.fulfillment_mode;
+}
+
+function safeThumbUrl(urls: string[] | undefined): string {
+  const valid = (urls ?? []).find((u) => typeof u === "string" && /^(\/(?!\/)|https:\/\/)/i.test(u.trim()));
+  return valid || PRODUCT_IMAGE_PLACEHOLDER;
+}
+
 /** Estoque para ordenar: afiliado (externo) e sem controle de estoque vão para o fim. */
 function stockValue(product: StoreProduct): number | null {
-  if (product.fulfillment_mode === "external_affiliate" || !product.track_inventory) return null;
+  if (effectiveMode(product) === "external_affiliate" || !product.track_inventory) return null;
   return product.stock_quantity;
 }
 
@@ -69,7 +80,7 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       applyClientTable(products, state, {
         search: (p) => [p.name, p.sku ?? "", p.category, p.subcategory ?? "", p.slug].join(" "),
         filter: {
-          tipo: (p) => p.fulfillment_mode,
+          tipo: (p) => effectiveMode(p),
           loja: (p) => (p.is_published_in_store ? "publicado" : "oculto"),
         },
         sort: {
@@ -90,7 +101,7 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       sortKey: "nome",
       sortLabels: { asc: "A a Z", desc: "Z a A" },
       render: (p) => {
-        const thumb = p.image_urls?.[0] || PRODUCT_IMAGE_PLACEHOLDER;
+        const thumb = safeThumbUrl(p.image_urls);
         return (
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
             <Image
@@ -113,11 +124,14 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       id: "tipo",
       header: "Tipo",
       width: "130px",
-      render: (p) => (
-        <span className={`badge ${p.fulfillment_mode === "external_affiliate" ? "badge-warn" : p.fulfillment_mode === "internal_digital" ? "badge-info" : ""}`}>
-          {FULFILLMENT_LABEL[p.fulfillment_mode] ?? p.fulfillment_mode}
-        </span>
-      ),
+      render: (p) => {
+        const mode = effectiveMode(p);
+        return (
+          <span className={`badge ${mode === "external_affiliate" ? "badge-warn" : mode === "internal_digital" ? "badge-info" : ""}`}>
+            {FULFILLMENT_LABEL[mode] ?? mode}
+          </span>
+        );
+      },
     },
     { id: "categoria", header: "Categoria", width: "15%", hideOnMobile: true, render: (p) => <Truncate text={p.category || "—"} /> },
     {
@@ -137,7 +151,7 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       align: "end",
       width: "110px",
       render: (p) =>
-        p.fulfillment_mode === "external_affiliate" ? (
+        effectiveMode(p) === "external_affiliate" ? (
           <span className="muted">Externo</span>
         ) : !p.track_inventory ? (
           <span className="muted">Sem controle</span>
@@ -169,52 +183,62 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       header: "Ações",
       align: "end",
       width: "360px",
-      render: (p) => (
-        <div className="dt-actions">
-          {onEdit ? (
-            <button type="button" className="button button-ghost button-small" onClick={() => onEdit(p)}>
-              Editar
-            </button>
-          ) : null}
-          {onVariants && p.fulfillment_mode !== "external_affiliate" ? (
-            <button type="button" className="button button-ghost button-small" onClick={() => onVariants(p)}>
-              Variações
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={() => onTogglePublish(p)}
-            disabled={pendingId === p.id}
-            aria-busy={pendingId === p.id || undefined}
-          >
-            {pendingId === p.id ? "Salvando…" : p.is_published_in_store ? "Ocultar" : "Publicar"}
-          </button>
-          <a className="button button-ghost button-small" href={`/loja/produtos/${p.slug || p.id}`} target="_blank" rel="noopener noreferrer">
-            Ver
-          </a>
-          {onArchive ? (
+      render: (p) => {
+        const mode = effectiveMode(p);
+        const busy = pendingId === p.id;
+        return (
+          <div className="dt-actions">
+            {onEdit ? (
+              <button type="button" className="button button-ghost button-small" onClick={() => onEdit(p)} disabled={busy}>
+                Editar
+              </button>
+            ) : null}
+            {onVariants && mode !== "external_affiliate" ? (
+              <button type="button" className="button button-ghost button-small" onClick={() => onVariants(p)} disabled={busy}>
+                Variações
+              </button>
+            ) : null}
             <button
               type="button"
-              className="button button-ghost button-small"
-              onClick={() => onArchive(p)}
-              disabled={pendingId === p.id}
+              className="button button-secondary button-small"
+              onClick={() => onTogglePublish(p)}
+              disabled={busy}
+              aria-busy={busy || undefined}
             >
-              Arquivar
+              {busy ? "Salvando…" : p.is_published_in_store ? "Ocultar" : "Publicar"}
             </button>
-          ) : null}
-          {onPermanentDelete ? (
-            <button
-              type="button"
-              className="button button-ghost button-small dt-danger"
-              onClick={() => onPermanentDelete(p)}
-              disabled={pendingId === p.id}
-            >
-              Excluir
-            </button>
-          ) : null}
-        </div>
-      ),
+            {p.is_published_in_store ? (
+              <a className="button button-ghost button-small" href={`/loja/produtos/${p.slug || p.id}`} target="_blank" rel="noopener noreferrer">
+                Ver
+              </a>
+            ) : (
+              <button type="button" className="button button-ghost button-small" disabled title="Publique na loja para visualizar na vitrine">
+                Ver
+              </button>
+            )}
+            {onArchive ? (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                onClick={() => onArchive(p)}
+                disabled={busy}
+              >
+                Arquivar
+              </button>
+            ) : null}
+            {onPermanentDelete ? (
+              <button
+                type="button"
+                className="button button-ghost button-small dt-danger"
+                onClick={() => onPermanentDelete(p)}
+                disabled={busy}
+              >
+                Excluir
+              </button>
+            ) : null}
+          </div>
+        );
+      },
     },
   ];
 

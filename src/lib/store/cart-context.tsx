@@ -2,6 +2,8 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { buildCartLine, cartLineKey, mergeCartLine, parseStoredCart, setCartLineQuantity } from "@/lib/commerce/cart-lines";
+import { isAffiliateProduct } from "@/lib/commerce/affiliate";
+import { safeHttpUrl } from "@/lib/security/url-safety";
 import {
   cartTotals,
   freeShippingProgress,
@@ -304,8 +306,9 @@ export function CartProvider({
       options?: { openDrawer?: boolean; variant?: ProductVariant | null },
     ): boolean => {
       // Produtos Shopee/afiliados externos abrem direto o link oficial
-      if (product.fulfillment_mode === "external_affiliate") {
-        if (product.affiliate_url) window.open(product.affiliate_url, "_blank", "noopener,noreferrer");
+      if (isAffiliateProduct(product)) {
+        const href = safeHttpUrl(product.affiliate_url);
+        if (href) window.open(href, "_blank", "noopener,noreferrer");
         return false;
       }
 

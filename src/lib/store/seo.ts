@@ -13,6 +13,7 @@
  * Módulo puro (sem rede, banco ou alias "@/"), testado em tests/unit/store-seo.test.ts.
  */
 
+import { isAffiliateProduct } from "../commerce/affiliate.ts";
 import { describeStock } from "../commerce/stock.ts";
 import { hasVariants, variantInStock, variantLabel, variantPricing, type ProductVariant } from "../commerce/variants.ts";
 import type { ReviewSummary } from "../commerce/reviews.ts";
@@ -188,6 +189,8 @@ export type ProductJsonLdInput = {
   currency: string;
   image_urls: string[];
   fulfillment_mode: "internal_physical" | "internal_digital" | "external_affiliate";
+  source?: string | null;
+  revenue_domain?: string | null;
   track_inventory: boolean;
   stock_quantity: number;
   variant_option_names: string[];
@@ -265,7 +268,7 @@ export function productJsonLd(
   product: ProductJsonLdInput,
   options: { storeName: string; reviews?: ReviewSummary | null },
 ) {
-  if (product.fulfillment_mode === "external_affiliate") return null;
+  if (isAffiliateProduct(product)) return null;
   if (!Number.isFinite(product.price_cents) || product.price_cents <= 0) return null;
 
   const url = `${base}/loja/produtos/${encodeURIComponent(product.slug)}`;

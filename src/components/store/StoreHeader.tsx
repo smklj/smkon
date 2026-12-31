@@ -11,6 +11,7 @@ import { useWishlist } from "@/lib/store/wishlist-context";
 import { Logo } from "@/components/brand/Logo";
 import { formatBRL } from "@/lib/commerce/pricing";
 import type { StoreProduct, StoreSettings } from "@/lib/store/types";
+import { affiliatePlatformMeta, isAffiliateProduct } from "@/lib/commerce/affiliate";
 import { useOverlayDialog, useSheetDrag } from "./useOverlayManager";
 import { SmkDrawerBrand, SmkMenuButton } from "./SmkMenuButton";
 import {
@@ -401,8 +402,8 @@ export function StoreHeader({ settings }: { settings: StoreSettings }) {
                   <div className="store-search-result-title">{prod.name}</div>
                   <div className="store-search-result-meta">
                     {prod.category}
-                    {prod.fulfillment_mode === "external_affiliate"
-                      ? " · Shopee"
+                    {isAffiliateProduct(prod)
+                      ? ` · ${affiliatePlatformMeta(prod).badgeLabel}`
                       : prod.fulfillment_mode === "internal_digital"
                         ? " · Infoproduto"
                         : ""}

@@ -39,7 +39,10 @@ export async function GET() {
 
     if (error) throw error;
 
-    return NextResponse.json({ products: data ?? [] });
+    return NextResponse.json(
+      { products: data ?? [] },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (err) {
     return toErrorResponse("api.admin.store.products.get", err, "Falha ao carregar produtos da loja.");
   }
@@ -215,10 +218,17 @@ export async function PATCH(request: Request) {
 
     if (error) throw error;
 
-    // Se o produto voltou ao estoque (0 -> >0), dispara alertas "Avise-me quando chegar".
+    // Se o produto publicado e ativo voltou ao estoque (0 -> >0), dispara alertas "Avise-me quando chegar".
     const prevStock = Number(row.stock_quantity ?? 0);
     const nextStock = typeof parsed.value.stock_quantity === "number" ? parsed.value.stock_quantity : prevStock;
-    if (prevStock <= 0 && nextStock > 0) {
+    const updatedRow = data as unknown as {
+      name?: string;
+      slug?: string | null;
+      price_cents?: number;
+      is_published_in_store?: boolean;
+      status?: string;
+    };
+    if (prevStock <= 0 && nextStock > 0 && updatedRow?.is_published_in_store === true && updatedRow?.status === "active") {
       const { data: alerts } = await (serviceClient.from("store_back_in_stock_alerts" as never) as unknown as {
         select: (c: string) => {
           eq: (a: string, b: string) => {
@@ -236,7 +246,7 @@ export async function PATCH(request: Request) {
 
       if (alerts && alerts.length > 0) {
         const settings = await getStoreSettings(ctx.workspace.organizationId).catch(() => null);
-        const updatedRow = data as unknown as { name?: string; slug?: string; price_cents?: number };
+        const safeSlug = String(updatedRow?.slug || row.slug || id);
         const notifiedIds: string[] = [];
         for (const alertRow of alerts) {
           const sent = await sendStoreEmail({
@@ -244,7 +254,7 @@ export async function PATCH(request: Request) {
             ...buildBackInStockEmail({
               storeName: settings?.store_name || "SMKON Loja",
               productName: String(updatedRow?.name || row.name),
-              productSlug: String(updatedRow?.slug || row.slug),
+              productSlug: safeSlug,
               priceCents: Number(updatedRow?.price_cents ?? row.price_cents ?? 0),
               siteUrl: siteBaseUrl(),
             }),

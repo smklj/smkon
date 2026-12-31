@@ -3,6 +3,7 @@ import { requirePanelPermission } from "@/lib/admin/access";
 import { createServiceClientAs } from "@/lib/admin/service-actor";
 import { DIGITAL_BUCKET } from "@/lib/store/digital-delivery-service";
 import { jsonError, toErrorResponse } from "@/lib/http/errors";
+import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,19 @@ export async function POST(request: Request) {
   try {
     const ctx = await requirePanelPermission("store.products.write");
     if ("response" in ctx) return ctx.response;
+
+    const limit = await consumeStoreRateLimit({
+      scope: "admin_digital_upload",
+      subject: ctx.user.id,
+      maxRequests: 15,
+      windowMs: 60_000,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: `Muitos envios seguidos. Tente novamente em ${limit.retryAfterSec} s.`, code: "rate_limited" },
+        { status: 429, headers: { "retry-after": String(limit.retryAfterSec) } },
+      );
+    }
 
     const formData = await request.formData().catch(() => null);
     const file = formData?.get("file");
@@ -51,7 +65,7 @@ export async function POST(request: Request) {
     const { error } = await service.storage
       .from(DIGITAL_BUCKET)
       .upload(storagePath, bytes, {
-        contentType: file.type || "application/octet-stream",
+        contentType: "application/octet-stream",
         upsert: false,
       });
 

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getStoreSettings, listStoreProducts } from "@/lib/store/repository";
 import { absoluteUrl, storeSiteUrl } from "@/lib/store/seo";
 import { describeStock } from "@/lib/commerce/stock";
+import { isAffiliateProduct } from "@/lib/commerce/affiliate";
+import { hasVariants } from "@/lib/commerce/variants";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +21,7 @@ export async function GET() {
 
   const items = catalog.source === "live"
     ? catalog.products.filter(
-        (p) => p.fulfillment_mode !== "external_affiliate" && p.price_cents > 0 && !p.id.startsWith("demo-"),
+        (p) => !isAffiliateProduct(p) && p.price_cents > 0 && !p.id.startsWith("demo-"),
       )
     : [];
 
@@ -41,17 +43,20 @@ export async function GET() {
   const rows = items.map((p) => {
     const link = `${base}/loja/produtos/${encodeURIComponent(p.slug)}`;
     const img = absoluteUrl(base, p.image_urls[0]) ?? `${base}/brand/og-store.jpg`;
+    const withVars = hasVariants(p.variant_option_names) && p.variant_summary;
+    const effectivePriceCents = withVars ? p.variant_summary!.minPriceCents : p.price_cents;
     const stock = describeStock(p);
-    const hasSale = Boolean(p.compare_at_price_cents && p.compare_at_price_cents > p.price_cents);
-    const regularPrice = `${((hasSale ? p.compare_at_price_cents! : p.price_cents) / 100).toFixed(2)} BRL`;
-    const salePrice = hasSale ? `${(p.price_cents / 100).toFixed(2)} BRL` : "";
+    const inStock = withVars ? p.variant_summary!.inStockCount > 0 : stock.purchasable;
+    const hasSale = Boolean(!withVars && p.compare_at_price_cents && p.compare_at_price_cents > effectivePriceCents);
+    const regularPrice = `${((hasSale ? p.compare_at_price_cents! : effectivePriceCents) / 100).toFixed(2)} BRL`;
+    const salePrice = hasSale ? `${(effectivePriceCents / 100).toFixed(2)} BRL` : "";
     const desc = (p.short_description || p.description || p.name).replace(/\s+/g, " ").trim().slice(0, 4000);
 
     return [
       p.sku || p.id,
       p.name.slice(0, 150),
       desc,
-      stock.purchasable ? "in stock" : "out of stock",
+      inStock ? "in stock" : "out of stock",
       "new",
       regularPrice,
       salePrice,

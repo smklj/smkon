@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import { hasVariants } from "@/lib/commerce/variants";
+import { affiliatePlatformMeta, isAffiliateProduct } from "@/lib/commerce/affiliate";
 import { describeStock } from "@/lib/commerce/stock";
 import { isDemoProductId } from "@/lib/store/catalog-source";
 import { safeHttpUrl } from "@/lib/security/url-safety";
@@ -203,12 +204,19 @@ export function WishlistDrawer() {
             )}
 
             {resolvedProducts.map((product) => {
-              const isShopee = product.fulfillment_mode === "external_affiliate";
-              const affiliateHref = isShopee ? safeHttpUrl(product.affiliate_url) : null;
+              const isAffiliate = isAffiliateProduct(product);
+              const affiliateMeta = isAffiliate ? affiliatePlatformMeta(product) : null;
+              const affiliateHref = isAffiliate ? safeHttpUrl(product.affiliate_url) : null;
               const img = product.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER;
+              const withVars = !isAffiliate && hasVariants(product.variant_option_names);
+              const displayPriceCents =
+                withVars && product.variant_summary?.minPriceCents != null
+                  ? product.variant_summary.minPriceCents
+                  : product.price_cents;
               const stock = describeStock(product);
               const isDemo = isDemoProductId(product.id);
-              const canBuy = stock.purchasable && !isDemo;
+              const inStock = withVars && product.variant_summary ? product.variant_summary.inStockCount > 0 : stock.purchasable;
+              const canBuy = inStock && !isDemo && !isAffiliate;
               return (
                 <div key={product.id} className="store-drawer-item">
                   <Link href={`/loja/produtos/${product.slug}`} onClick={closeWishlist} className="wdrawer-thumb-link">
@@ -228,10 +236,13 @@ export function WishlistDrawer() {
                     >
                       {product.name}
                     </Link>
-                    <span className="store-drawer-item-price">{formatBRL(product.price_cents)}</span>
+                    <span className="store-drawer-item-price">{formatBRL(displayPriceCents)}</span>
+                    {isAffiliate && affiliateMeta ? (
+                      <span className="pcard-disclosure" style={{ fontSize: 11 }}>{affiliateMeta.disclosure}</span>
+                    ) : null}
 
                     <div className="wdrawer-item-actions">
-                      {isShopee ? (
+                      {isAffiliate && affiliateMeta ? (
                         affiliateHref ? (
                           <a
                             href={affiliateHref}
@@ -239,7 +250,7 @@ export function WishlistDrawer() {
                             rel="noopener noreferrer sponsored"
                             className="wdrawer-action-pill is-shopee"
                           >
-                            <span>Shopee</span>
+                            <span>{affiliateMeta.ctaLabel}</span>
                             <IconArrowUpRight size={11} />
                           </a>
                         ) : (
@@ -247,7 +258,7 @@ export function WishlistDrawer() {
                             Link indisponível
                           </span>
                         )
-                      ) : hasVariants(product.variant_option_names) && canBuy ? (
+                      ) : withVars && canBuy ? (
                         <Link
                           href={`/loja/produtos/${product.slug}`}
                           onClick={closeWishlist}

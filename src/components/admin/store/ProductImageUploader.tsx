@@ -92,6 +92,7 @@ export function ProductImageUploader({
   const [dragging, setDragging] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  const [manualDraft, setManualDraft] = useState("");
   const dragCounterRef = useRef(0);
   const urlsRef = useRef(urls);
   const pendingRef = useRef(pending);
@@ -188,7 +189,12 @@ export function ProductImageUploader({
           }
           uploadedUrls.push(data.url);
         } catch {
-          errors.push(`Erro ao processar ou enviar "${marker.fileName}".`);
+          const isHeic = /\.(heic|heif)$/i.test(rawFile.name || "") || /heic|heif/i.test(rawFile.type || "");
+          errors.push(
+            isHeic
+              ? `"${marker.fileName}": formato HEIC/HEIF não é suportado por este navegador. Exporte ou salve a foto como JPG ou PNG.`
+              : `Erro ao processar ou enviar "${marker.fileName}".`,
+          );
         } finally {
           URL.revokeObjectURL(marker.previewUrl);
           setPending((prev) => prev.filter((item) => item.tempId !== marker.tempId));
@@ -198,9 +204,12 @@ export function ProductImageUploader({
       if (uploadedUrls.length > 0) {
         const latest = urlsRef.current.filter((u) => !u.startsWith("blob:"));
         let next: string[];
+        let evictedLast = false;
         if (options?.asCover) {
           const cover = uploadedUrls[0];
-          next = [cover, ...latest.filter((u) => u !== cover)].slice(0, maxImages);
+          const rest = latest.filter((u) => u !== cover);
+          evictedLast = rest.length >= maxImages;
+          next = [cover, ...rest].slice(0, maxImages);
         } else {
           const seen = new Set(latest);
           next = [...latest];
@@ -211,7 +220,15 @@ export function ProductImageUploader({
             }
           }
         }
+        urlsRef.current = next;
         onChange(next);
+        if (evictedLast) {
+          setFeedback({
+            type: "ok",
+            text: `Nova capa salva! Como o limite é ${maxImages} fotos, a última imagem da galeria foi substituída.`,
+          });
+          return;
+        }
       }
 
       if (errors.length > 0 && uploadedUrls.length === 0) {
@@ -472,24 +489,52 @@ export function ProductImageUploader({
           <button
             type="button"
             className="button button-ghost button-small"
-            onClick={() => setManualOpen((v) => !v)}
+            onClick={() => {
+              setManualOpen((v) => {
+                const nextOpen = !v;
+                if (nextOpen) setManualDraft(urls.join("\n"));
+                return nextOpen;
+              });
+            }}
           >
             {manualOpen ? "Ocultar links manuais" : "Adicionar ou editar links https:// manualmente"}
           </button>
           {manualOpen && (
-            <textarea
-              rows={3}
-              value={urls.join("\n")}
-              onChange={(e) => {
-                const next = e.target.value
-                  .split("\n")
-                  .map((line) => line.trim())
-                  .filter((line) => line.length > 0 && !line.toLowerCase().startsWith("blob:"));
-                onChange(next.slice(0, maxImages));
-              }}
-              placeholder={"https://…/foto-principal.webp\nhttps://…/foto-detalhe.webp"}
-              disabled={disabled || uploading}
-            />
+            <>
+              <textarea
+                rows={3}
+                value={manualDraft}
+                onChange={(e) => setManualDraft(e.target.value)}
+                onBlur={() => {
+                  const next = manualDraft
+                    .split("\n")
+                    .map((line) => line.trim())
+                    .filter((line) => line.length > 0 && !line.toLowerCase().startsWith("blob:"))
+                    .slice(0, maxImages);
+                  urlsRef.current = next;
+                  onChange(next);
+                }}
+                placeholder={"https://…/foto-principal.webp\nhttps://…/foto-detalhe.webp"}
+                disabled={disabled || uploading}
+              />
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={disabled || uploading}
+                onClick={() => {
+                  const next = manualDraft
+                    .split("\n")
+                    .map((line) => line.trim())
+                    .filter((line) => line.length > 0 && !line.toLowerCase().startsWith("blob:"))
+                    .slice(0, maxImages);
+                  urlsRef.current = next;
+                  onChange(next);
+                  setManualDraft(next.join("\n"));
+                }}
+              >
+                Aplicar links
+              </button>
+            </>
           )}
         </div>
       )}

@@ -89,8 +89,8 @@ export function ProductForm() {
             const next = e.target.value as ProductSource;
             setSource(next);
             if (next === "shopee") {
-              setFulfillmentMode("external_affiliate");
-              setRevenueDomain("affiliate");
+              handleVitrineChange("external_affiliate");
+              setSource("shopee");
             }
           }}
         >
@@ -121,7 +121,11 @@ export function ProductForm() {
           onChange={(e) => {
             const next = e.target.value as RevenueDomain;
             setRevenueDomain(next);
-            if (next === "affiliate") setFulfillmentMode("external_affiliate");
+            if (next === "affiliate") {
+              handleVitrineChange("external_affiliate");
+            } else if (next === "owned_sales" && fulfillmentMode === "external_affiliate") {
+              handleVitrineChange(productType === "digital" || productType === "info" ? "internal_digital" : "internal_physical");
+            }
           }}
         >
           {REVENUE_DOMAINS.map((value) => (

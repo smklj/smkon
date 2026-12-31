@@ -50,6 +50,10 @@ export async function compressProductImage(
     let outExt = "webp";
 
     if (!blob || blob.type !== "image/webp") {
+      // Preenche fundo branco antes do fallback JPEG para PNGs transparentes não ficarem pretos.
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, targetW, targetH);
       blob = await toBlob("image/jpeg", quality);
       outType = "image/jpeg";
       outExt = "jpg";

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { useCart } from "@/lib/store/cart-context";
@@ -39,8 +40,12 @@ export function QuickViewModal({
   const paymentTerms = usePaymentTerms();
   const isDemo = isDemoProductId(product.id);
   const stock = describeStock(product);
-  const canBuy = stock.purchasable && !isDemo;
   const productHasVariants = !isAffiliate && hasVariants(product.variant_option_names);
+  const inStock =
+    productHasVariants && product.variant_summary
+      ? product.variant_summary.inStockCount > 0
+      : stock.purchasable;
+  const canBuy = inStock && !isDemo && !isAffiliate;
   const displayPriceCents =
     productHasVariants && product.variant_summary?.minPriceCents != null
       ? product.variant_summary.minPriceCents
@@ -49,11 +54,11 @@ export function QuickViewModal({
     productHasVariants &&
     product.variant_summary != null &&
     product.variant_summary.minPriceCents < product.variant_summary.maxPriceCents;
-  const pixCents = isAffiliate ? null : pixPriceCents(displayPriceCents, paymentTerms);
+  const pixCents = isAffiliate || hasPriceRange ? null : pixPriceCents(displayPriceCents, paymentTerms);
   const installments = isAffiliate ? null : interestFreeOffer(displayPriceCents, paymentTerms);
   const affiliateHref = safeHttpUrl(product.affiliate_url);
 
-  return (
+  const modalContent = (
     <div
       className="store-quickview-overlay"
       data-store-portal="true"
@@ -195,4 +200,7 @@ export function QuickViewModal({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return modalContent;
+  return createPortal(modalContent, document.body);
 }

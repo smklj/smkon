@@ -81,6 +81,9 @@ export async function POST(request: NextRequest) {
           productsById.set(demo.id, {
             id: demo.id,
             fulfillment_mode: demo.fulfillment_mode,
+            source: demo.source,
+            revenue_domain: demo.revenue_domain,
+            category: demo.category,
             price_cents: demo.price_cents,
             weight_grams: demo.weight_grams,
             width_cm: demo.width_cm,
@@ -102,10 +105,10 @@ export async function POST(request: NextRequest) {
 
       const { data: dbProducts, error: prodError } = await supabase
         .from("products")
-        .select("id, organization_id, fulfillment_mode, price_cents, weight_grams, width_cm, height_cm, length_cm")
+        .select("id, organization_id, fulfillment_mode, source, revenue_domain, category, price_cents, weight_grams, width_cm, height_cm, length_cm")
         .in("id", dbProductIds)
         .eq("is_published_in_store", true)
-        .neq("status", "archived");
+        .eq("status", "active");
 
       if (prodError) {
         return NextResponse.json(
@@ -119,6 +122,9 @@ export async function POST(request: NextRequest) {
         productsById.set(row.id, {
           id: row.id,
           fulfillment_mode: row.fulfillment_mode,
+          source: row.source,
+          revenue_domain: row.revenue_domain,
+          category: row.category,
           price_cents: row.price_cents,
           weight_grams: row.weight_grams,
           width_cm: row.width_cm,

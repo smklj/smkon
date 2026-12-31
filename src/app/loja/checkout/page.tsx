@@ -102,8 +102,9 @@ export default function LojaCheckoutPage() {
   const itemsAfterCouponCents = Math.max(0, totalCents - (hasPhysical && shippingOption ? shippingOption.priceCents : 0));
   const pixDiscountedItems = pixPriceCents(itemsAfterCouponCents, terms);
   const pixSavingsCents = pixDiscountedItems !== null ? Math.max(0, itemsAfterCouponCents - pixDiscountedItems) : 0;
+  const activePixSavingsCents = paymentMethod === "pix" ? pixSavingsCents : 0;
   const effectiveDisplayTotalCents =
-    paymentMethod === "pix" && pixSavingsCents > 0 ? Math.max(0, totalCents - pixSavingsCents) : totalCents;
+    activePixSavingsCents > 0 ? Math.max(0, totalCents - activePixSavingsCents) : totalCents;
   const hasDemoItems = items.some((i) => i.productId.startsWith("demo-"));
 
   const [values, setValues] = useState<CheckoutFormValues>(EMPTY_VALUES);
@@ -478,12 +479,12 @@ export default function LojaCheckoutPage() {
           <span>
             {showSummary ? "Ocultar" : "Ver"} {itemCount} {itemCount === 1 ? "item" : "itens"}
           </span>
-          <strong>{formatBRL(totalCents)}</strong>
+          <strong>{formatBRL(effectiveDisplayTotalCents)}</strong>
         </button>
         {showSummary && (
           <div id="chk-mobile-items">
             <OrderItems />
-            <CartTotalsList shippingPendingLabel="Informe o CEP" />
+            <CartTotalsList shippingPendingLabel="Informe o CEP" pixSavingsCents={activePixSavingsCents} />
           </div>
         )}
       </div>
@@ -846,7 +847,7 @@ export default function LojaCheckoutPage() {
             <div className="chk-summary-coupon">
               <CouponBox />
             </div>
-            <CartTotalsList shippingPendingLabel="Informe o CEP" />
+            <CartTotalsList shippingPendingLabel="Informe o CEP" pixSavingsCents={activePixSavingsCents} />
 
             {shownError && (
               <div className="chk-submit-error" role="alert">

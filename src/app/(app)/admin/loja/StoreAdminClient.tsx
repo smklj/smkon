@@ -416,7 +416,7 @@ export function StoreAdminClient({
   };
 
   const closeProductModal = () => {
-    if (savingProduct) return;
+    if (savingProduct || uploadingImages || uploadingDigital) return;
     setProductModalOpen(false);
     setProductModalError(null);
   };
@@ -585,7 +585,10 @@ export function StoreAdminClient({
         setProductNotice({ type: "err", text: await readError(res, "Não foi possível alterar a publicação") });
         return;
       }
-      setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, is_published_in_store: updatedStatus } : p)));
+      const data = (await res.json().catch(() => ({}))) as { product?: AdminStoreProduct };
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? { ...p, ...(data.product ?? {}), is_published_in_store: updatedStatus } : p)),
+      );
       setProductNotice({ type: "ok", text: `${product.name}: ${updatedStatus ? "publicado na loja" : "oculto da loja"}.` });
     } catch {
       setProductNotice({ type: "err", text: NETWORK_ERROR });
@@ -626,8 +629,8 @@ export function StoreAdminClient({
     const isAffiliate = productForm.fulfillment_mode === "external_affiliate";
     const hasVariants = (editingProduct?.variant_option_names?.length ?? 0) > 0;
 
-    if (uploadingImages) {
-      setProductModalError("Aguarde terminar o envio das imagens antes de salvar o produto.");
+    if (uploadingImages || uploadingDigital) {
+      setProductModalError("Aguarde terminar o envio dos arquivos antes de salvar o produto.");
       return;
     }
 
@@ -647,6 +650,54 @@ export function StoreAdminClient({
     if (isPhysical && !hasVariants && (parsedStock === null || parsedStock < 0)) {
       setProductModalError("Informe um estoque inteiro igual ou maior que zero.");
       return;
+    }
+
+    let parsedCostCents: number | null = null;
+    if (productForm.cost_brl.trim()) {
+      parsedCostCents = parseBrlToCents(productForm.cost_brl);
+      if (parsedCostCents === null || parsedCostCents <= 0) {
+        setProductModalError("Preço de custo inválido. Informe um valor em reais maior que zero ou deixe vazio.");
+        return;
+      }
+    }
+
+    let parsedWeight: number | null = null;
+    let parsedHeight: number | null = null;
+    let parsedWidth: number | null = null;
+    let parsedLength: number | null = null;
+    if (isPhysical) {
+      if (productForm.weight_grams.trim()) {
+        parsedWeight = parseOptionalInt(productForm.weight_grams);
+        if (parsedWeight === null || parsedWeight < 1 || parsedWeight > 100_000) {
+          setProductModalError("Peso embalado inválido. Informe um inteiro entre 1 e 100.000 gramas.");
+          return;
+        }
+      }
+      for (const [rawVal, label, assign] of [
+        [productForm.height_cm, "Altura da embalagem (cm)", (v: number) => { parsedHeight = v; }],
+        [productForm.width_cm, "Largura da embalagem (cm)", (v: number) => { parsedWidth = v; }],
+        [productForm.length_cm, "Comprimento da embalagem (cm)", (v: number) => { parsedLength = v; }],
+      ] as const) {
+        if (rawVal.trim()) {
+          const parsed = parseOptionalDecimal(rawVal);
+          if (parsed === null || parsed <= 0 || parsed > 500) {
+            setProductModalError(`${label}: informe um valor maior que zero e até 500.`);
+            return;
+          }
+          assign(parsed);
+        }
+      }
+    }
+
+    if (isDigital && productForm.is_published_in_store) {
+      if (productForm.digital_delivery_type === "file" && !productForm.digital_asset_path.trim()) {
+        setProductModalError("Envie o arquivo digital ou informe o caminho no Storage antes de publicar.");
+        return;
+      }
+      if (productForm.digital_delivery_type === "link" && !isHttpsUrl(productForm.digital_external_url.trim())) {
+        setProductModalError("Informe um link externo https:// válido para entrega digital antes de publicar.");
+        return;
+      }
     }
 
     const imageUrls = productForm.image_urls
@@ -678,10 +729,10 @@ export function StoreAdminClient({
       is_bestseller: productForm.is_bestseller,
       is_new_arrival: productForm.is_new_arrival,
       track_inventory: isPhysical ? productForm.track_inventory : false,
-      weight_grams: isPhysical ? parseOptionalInt(productForm.weight_grams) : null,
-      height_cm: isPhysical ? parseOptionalDecimal(productForm.height_cm) : null,
-      width_cm: isPhysical ? parseOptionalDecimal(productForm.width_cm) : null,
-      length_cm: isPhysical ? parseOptionalDecimal(productForm.length_cm) : null,
+      weight_grams: isPhysical ? parsedWeight : null,
+      height_cm: isPhysical ? parsedHeight : null,
+      width_cm: isPhysical ? parsedWidth : null,
+      length_cm: isPhysical ? parsedLength : null,
       affiliate_url: isAffiliate || productForm.source === "shopee" ? trimmedAffiliateUrl || null : null,
       digital_delivery_type: isDigital ? productForm.digital_delivery_type || null : null,
       digital_asset_path: isDigital ? productForm.digital_asset_path.trim() || null : null,
@@ -691,7 +742,7 @@ export function StoreAdminClient({
       ...(productForm.brand.trim() ? { brand: productForm.brand.trim() } : { brand: null }),
       ...(productForm.gtin_ean.trim() ? { gtin_ean: productForm.gtin_ean.replace(/\D/g, "") } : { gtin_ean: null }),
       ...(productForm.ncm.trim() ? { ncm: productForm.ncm.replace(/\D/g, "") } : { ncm: null }),
-      ...(productForm.cost_brl.trim() ? { cost_cents: parseBrlToCents(productForm.cost_brl) } : { cost_cents: null }),
+      cost_cents: parsedCostCents,
       ...(productForm.video_url.trim() ? { video_url: productForm.video_url.trim() } : { video_url: null }),
     };
 
@@ -970,6 +1021,7 @@ export function StoreAdminClient({
         source: nextSource,
         type: nextType,
         category: nextCategory,
+        track_inventory: nextMode === "internal_physical" ? true : false,
       };
     });
   };
@@ -1152,7 +1204,7 @@ export function StoreAdminClient({
 
               {confirmDeleteProduct ? (
                 <div
-                  className="modal-backdrop"
+                  className="admin-modal-backdrop"
                   role="presentation"
                   onClick={() => {
                     if (!pendingProductId) setConfirmDeleteProduct(null);
@@ -1160,7 +1212,7 @@ export function StoreAdminClient({
                 >
                   <div
                     ref={deleteModalRef}
-                    className="modal-card"
+                    className="admin-modal"
                     style={{ maxWidth: 460 }}
                     role="dialog"
                     aria-modal="true"
@@ -1168,24 +1220,25 @@ export function StoreAdminClient({
                     tabIndex={-1}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <header className="modal-head">
+                    <header className="admin-modal-head">
                       <div>
-                        <p className="kicker">Exclusão permanente</p>
+                        <p className="eyebrow">Exclusão permanente</p>
                         <h3 id="delete-product-modal-title">Excluir &ldquo;{confirmDeleteProduct.name}&rdquo;?</h3>
                       </div>
                       <button
                         type="button"
-                        className="button button-ghost button-small"
+                        className="admin-modal-close"
                         onClick={() => setConfirmDeleteProduct(null)}
                         disabled={pendingProductId === confirmDeleteProduct.id}
+                        aria-label="Fechar janela"
                       >
-                        Fechar
+                        ✕
                       </button>
                     </header>
                     <p className="muted" style={{ margin: "12px 0 20px" }}>
                       Esta ação remove o produto, suas variações e imagens do Storage permanentemente. Se houver vendas ou entregas vinculadas, use Arquivar.
                     </p>
-                    <footer className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                    <footer style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                       <button
                         type="button"
                         className="button button-secondary"
@@ -2116,11 +2169,12 @@ export function StoreAdminClient({
                   value={productForm.source}
                   onChange={(e) => {
                     const nextSource = e.target.value as AdminProductSource;
-                    setProductForm((prev) => ({
-                      ...prev,
-                      source: nextSource,
-                      ...(nextSource === "shopee" ? { fulfillment_mode: "external_affiliate" as StoreFulfillmentMode } : {}),
-                    }));
+                    if (nextSource === "shopee") {
+                      handleFulfillmentModeChange("external_affiliate");
+                      setProductForm((prev) => ({ ...prev, source: "shopee" }));
+                      return;
+                    }
+                    setProductForm((prev) => ({ ...prev, source: nextSource }));
                   }}
                   disabled={savingProduct}
                 >
@@ -2562,11 +2616,11 @@ export function StoreAdminClient({
               ) : null}
 
               <div className="form-actions" style={{ justifyContent: "flex-end", marginTop: "6px" }}>
-                <button type="button" className="button button-secondary" onClick={closeProductModal} disabled={savingProduct}>
+                <button type="button" className="button button-secondary" onClick={closeProductModal} disabled={savingProduct || uploadingImages || uploadingDigital}>
                   Cancelar
                 </button>
-                <button type="submit" className="button button-primary" disabled={savingProduct || uploadingImages} aria-busy={savingProduct || uploadingImages}>
-                  {uploadingImages ? "Enviando fotos…" : savingProduct ? "Salvando…" : editingProduct ? "Salvar alterações" : "Cadastrar produto"}
+                <button type="submit" className="button button-primary" disabled={savingProduct || uploadingImages || uploadingDigital} aria-busy={savingProduct || uploadingImages || uploadingDigital}>
+                  {uploadingImages || uploadingDigital ? "Enviando arquivos…" : savingProduct ? "Salvando…" : editingProduct ? "Salvar alterações" : "Cadastrar produto"}
                 </button>
               </div>
             </form>

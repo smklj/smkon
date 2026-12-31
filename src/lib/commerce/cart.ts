@@ -5,6 +5,7 @@
  * testes ficam em tests/unit/store-cart.test.ts.
  */
 import { buildCartLine, cartLineKey, lineLimitKind, lineMaxQuantity, MAX_LINE_QUANTITY, type CartLineRejection } from "./cart-lines.ts";
+import { isAffiliateProduct } from "./affiliate.ts";
 import { describeStock } from "./stock.ts";
 import { FREE_SHIPPING_SERVICE_ID, remainingForFreeShipping } from "./shipping.ts";
 import { formatBRL } from "./pricing.ts";
@@ -62,7 +63,7 @@ export function reconcileCart(
       changes.push({ kind: "removed", lineKey: key, name: lineName(item), reason: "unavailable" });
       continue;
     }
-    if (product.fulfillment_mode === "external_affiliate") {
+    if (isAffiliateProduct(product)) {
       changes.push({ kind: "removed", lineKey: key, name: lineName(item), reason: "affiliate" });
       continue;
     }

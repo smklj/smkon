@@ -22,6 +22,7 @@ import type {
 import { hasVariants, type ProductVariant } from "@/lib/commerce/variants";
 import { summarizeReviews } from "@/lib/commerce/reviews";
 import { sanitizeSearchTerm } from "@/lib/commerce/catalog-filters";
+import { isAffiliateProduct, storefrontSectionFor } from "@/lib/commerce/affiliate";
 import { summarizeVariants, type VariantSummary } from "@/lib/commerce/product-card";
 import { couponDiscountCents, rankCrossSell } from "@/lib/commerce/cart";
 import { DIGITAL_DELIVERY_MAX_DOWNLOADS, effectiveExpiry, evaluateDownloadAccess } from "@/lib/commerce/digital-delivery";
@@ -386,7 +387,7 @@ async function attachReviewSummaries(
   supabase: NonNullable<ReturnType<typeof createServiceClient>>,
   products: StoreProduct[],
 ): Promise<void> {
-  const ids = products.filter((p) => p.fulfillment_mode !== "external_affiliate" && !isDemoProductId(p.id)).map((p) => p.id);
+  const ids = products.filter((p) => !isAffiliateProduct(p) && !isDemoProductId(p.id)).map((p) => p.id);
   if (ids.length === 0) return;
   const { data, error } = await supabase
     .from("product_reviews")
@@ -473,15 +474,33 @@ function catalogFallback(
   return { products: [], total: 0, source };
 }
 
+function normalizeFold(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/-/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function filterDemoProducts(options: ListStoreProductsOptions): StoreProductList {
   let items = [...DEMO_STORE_PRODUCTS];
 
   if (options.category) {
-    const cat = options.category.toLowerCase();
-    items = items.filter((p) => p.category.toLowerCase().includes(cat) || (p.subcategory || "").toLowerCase().includes(cat));
+    const cat = normalizeFold(options.category);
+    items = items.filter(
+      (p) => normalizeFold(p.category).includes(cat) || normalizeFold(p.subcategory || "").includes(cat),
+    );
   }
   if (options.fulfillmentMode) {
-    items = items.filter((p) => p.fulfillment_mode === options.fulfillmentMode);
+    const wantedSection =
+      options.fulfillmentMode === "external_affiliate"
+        ? "afiliado"
+        : options.fulfillmentMode === "internal_digital"
+          ? "digital"
+          : "fisico";
+    items = items.filter((p) => storefrontSectionFor(p) === wantedSection);
   }
   if (options.featured) {
     items = items.filter((p) => p.is_featured);
@@ -555,25 +574,36 @@ export async function listStoreProducts(
       query = query.eq("organization_id", effectiveOrgId);
     }
 
-    // Categoria e busca chegam da URL: só o termo saneado entra no filtro (sem curinga, vírgula
-    // ou parêntese, que mudariam o `or()` do PostgREST em vez de buscar o texto).
+    // Categoria e busca chegam da URL: resolve slug (ex. "perifericos" → "Periféricos") contra
+    // categories_nav para não falhar com acentos ou hífens no Postgres `ilike`.
     const category = sanitizeSearchTerm(options.category);
     if (category) {
-      query = query.ilike("category", `%${category}%`);
+      const settings = await getStoreSettings(effectiveOrgId ?? undefined).catch(() => null);
+      const navMatch = settings?.categories_nav?.find(
+        (c) => c.slug.toLowerCase() === category.toLowerCase() || normalizeFold(c.name) === normalizeFold(category),
+      );
+      const categoryQuery = sanitizeSearchTerm(navMatch?.name) ?? category.replace(/-/g, " ");
+      query = query.ilike("category", `%${categoryQuery}%`);
     }
 
     if (options.fulfillmentMode === "external_affiliate") {
-      query = query.or("fulfillment_mode.eq.external_affiliate,source.eq.shopee,revenue_domain.eq.affiliate");
+      query = query.or(
+        "fulfillment_mode.eq.external_affiliate,source.eq.shopee,revenue_domain.eq.affiliate,category.ilike.achados da shopee,category.ilike.achados-da-shopee",
+      );
     } else if (options.fulfillmentMode === "internal_physical") {
       query = query
-        .eq("fulfillment_mode", "internal_physical")
+        .or("fulfillment_mode.eq.internal_physical,fulfillment_mode.is.null")
         .neq("source", "shopee")
-        .neq("revenue_domain", "affiliate");
+        .neq("revenue_domain", "affiliate")
+        .not("category", "ilike", "achados da shopee")
+        .not("category", "ilike", "achados-da-shopee");
     } else if (options.fulfillmentMode === "internal_digital") {
       query = query
         .eq("fulfillment_mode", "internal_digital")
         .neq("source", "shopee")
-        .neq("revenue_domain", "affiliate");
+        .neq("revenue_domain", "affiliate")
+        .not("category", "ilike", "achados da shopee")
+        .not("category", "ilike", "achados-da-shopee");
     }
 
     if (options.featured) {
@@ -909,7 +939,9 @@ export async function getCartCatalog(productIds: string[]): Promise<CartCatalog>
         .select("*")
         .eq("is_published_in_store", true)
         .eq("status", "active")
-        .neq("fulfillment_mode", "external_affiliate")
+        .or("fulfillment_mode.is.null,fulfillment_mode.neq.external_affiliate")
+        .neq("source", "shopee")
+        .neq("revenue_domain", "affiliate")
         .or("track_inventory.eq.false,stock_quantity.gt.0")
         .order("updated_at", { ascending: false })
         .limit(12);

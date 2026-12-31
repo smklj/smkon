@@ -3,6 +3,8 @@
  * nas últimas unidades. Módulo puro, testado em tests/unit/store-stock.test.ts.
  */
 
+import { affiliatePlatformMeta, isAffiliateProduct } from "./affiliate.ts";
+
 export const LOW_STOCK_THRESHOLD = 5;
 
 export type StockState = "available" | "low" | "out" | "untracked" | "digital" | "external";
@@ -18,6 +20,10 @@ export type StockInfo = {
 
 export type StockInput = {
   fulfillment_mode: "internal_physical" | "internal_digital" | "external_affiliate";
+  source?: string | null;
+  revenue_domain?: string | null;
+  category?: string | null;
+  affiliate_url?: string | null;
   track_inventory: boolean;
   stock_quantity: number;
 };
@@ -25,8 +31,13 @@ export type StockInput = {
 export const UNTRACKED_MAX_QUANTITY = 10;
 
 export function describeStock(product: StockInput): StockInfo {
-  if (product.fulfillment_mode === "external_affiliate") {
-    return { state: "external", label: "Vendido e entregue pela Shopee", purchasable: false, maxQuantity: 0 };
+  if (isAffiliateProduct(product)) {
+    return {
+      state: "external",
+      label: affiliatePlatformMeta(product).availabilityLabel,
+      purchasable: false,
+      maxQuantity: 0,
+    };
   }
   if (product.fulfillment_mode === "internal_digital") {
     return {
