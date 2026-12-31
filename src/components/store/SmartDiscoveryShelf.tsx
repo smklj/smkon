@@ -1,17 +1,28 @@
 "use client";
 
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import type { StoreProduct } from "@/lib/store/types";
 import { storefrontSectionFor } from "@/lib/commerce/affiliate";
 import { ProductCard } from "./ProductCard";
 import {
   IconHeart,
+  IconHistory,
   IconSliders,
 } from "./StoreIcons";
 
 type VitrineTab = "todos" | "fisico" | "digital" | "shopee" | "ofertas" | "trilha";
 type SortMode = "relevance" | "price_asc" | "price_desc";
+
+function formatBRL(cents: number): string {
+  return (cents / 100).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
 
 function calcDiscountRatio(product: StoreProduct): number {
   if (!product.compare_at_price_cents || product.compare_at_price_cents <= product.price_cents) {
@@ -35,7 +46,7 @@ export function SmartDiscoveryShelf({
   products: StoreProduct[];
   children: React.ReactNode;
 }) {
-  const { favorites, recentIds } = useWishlist();
+  const { favorites, recentIds, openWishlist } = useWishlist();
   const [activeTab, setActiveTab] = useState<VitrineTab>("todos");
   const [sortMode, setSortMode] = useState<SortMode>("relevance");
 
@@ -43,6 +54,14 @@ export function SmartDiscoveryShelf({
     const merged = new Set([...favorites, ...recentIds]);
     return products.filter((p) => merged.has(p.id)).length;
   }, [products, favorites, recentIds]);
+
+  const recentProducts = useMemo(() => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return recentIds
+      .map((id) => byId.get(id))
+      .filter((p): p is StoreProduct => Boolean(p))
+      .slice(0, 4);
+  }, [products, recentIds]);
 
   const showInteractiveGrid = activeTab !== "todos" || sortMode !== "relevance";
 
@@ -116,6 +135,41 @@ export function SmartDiscoveryShelf({
           </select>
         </label>
       </section>
+
+      {!showInteractiveGrid && recentProducts.length > 0 && (
+        <section className="store-recent-strip" aria-label="Produtos vistos recentemente">
+          <div className="store-recent-header">
+            <span className="store-recent-kicker">
+              <IconHistory size={14} />
+              <span>Continuar de onde você parou</span>
+            </span>
+            <button
+              type="button"
+              onClick={openWishlist}
+              className="store-recent-link"
+            >
+              Ver salvos ({favorites.length})
+            </button>
+          </div>
+          <div className="store-recent-row">
+            {recentProducts.map((p) => (
+              <Link key={p.id} href={`/loja/produtos/${p.slug}`} className="store-recent-item">
+                <Image
+                  src={p.image_urls[0] || PRODUCT_IMAGE_PLACEHOLDER}
+                  alt=""
+                  width={44}
+                  height={44}
+                  className="store-recent-item-img"
+                />
+                <div className="store-recent-item-body">
+                  <div className="store-recent-item-name">{p.name}</div>
+                  <div className="store-recent-item-price">{formatBRL(p.price_cents)}</div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {showInteractiveGrid ? (
         <section className="store-section">

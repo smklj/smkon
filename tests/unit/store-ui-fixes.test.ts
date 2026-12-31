@@ -26,9 +26,3 @@ test("vistos recentes não são persistidos em localStorage (somem ao recarregar
   assert.doesNotMatch(src, /readStoredList\(\s*RECENT_KEY/);
   assert.match(src, /localStorage\.removeItem\(RECENT_KEY\)/);
 });
-
-test("faixa 'Continuar de onde você parou' não é mais renderizada na vitrine", () => {
-  const shelf = read("src/components/store/SmartDiscoveryShelf.tsx");
-  assert.doesNotMatch(shelf, /Continuar de onde você parou/);
-  assert.doesNotMatch(shelf, /store-recent-strip/);
-});
