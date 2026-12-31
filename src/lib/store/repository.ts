@@ -71,7 +71,7 @@ export const getStoreSettings = cache(async function getStoreSettings(orgId?: st
 
     const row = data as Record<string, unknown>;
     return {
-      id: String(row.id),
+      id: String(row.id || row.organization_id),
       organization_id: String(row.organization_id),
       store_name: String(row.store_name || "SMKON Loja"),
       store_tagline: String(row.store_tagline || ""),
