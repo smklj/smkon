@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useWishlist } from "@/lib/store/wishlist-context";
 import type { StoreProduct } from "@/lib/store/types";
+import { storefrontSectionFor } from "@/lib/commerce/affiliate";
 import { ProductCard } from "./ProductCard";
 import {
   IconHeart,
@@ -67,11 +68,11 @@ export function SmartDiscoveryShelf({
   const filteredProducts = useMemo(() => {
     let list = [...products];
     if (activeTab === "fisico") {
-      list = list.filter((p) => p.fulfillment_mode === "internal_physical");
+      list = list.filter((p) => storefrontSectionFor(p) === "fisico");
     } else if (activeTab === "digital") {
-      list = list.filter((p) => p.fulfillment_mode === "internal_digital");
+      list = list.filter((p) => storefrontSectionFor(p) === "digital");
     } else if (activeTab === "shopee") {
-      list = list.filter((p) => p.fulfillment_mode === "external_affiliate");
+      list = list.filter((p) => storefrontSectionFor(p) === "afiliado");
     } else if (activeTab === "ofertas") {
       list = list
         .filter((p) => calcDiscountRatio(p) > 0)

@@ -9,6 +9,7 @@ import { safeHttpUrl } from "@/lib/security/url-safety";
 import { IconArrowUpRight, IconCheck, IconClose, IconZap } from "./StoreIcons";
 import { formatBRL, interestFreeOffer, pixPriceCents } from "@/lib/commerce/pricing";
 import { AFFILIATE_DISCLOSURE } from "@/lib/commerce/product-card";
+import { affiliatePlatformMeta, isAffiliateProduct } from "@/lib/commerce/affiliate";
 import { usePaymentTerms } from "@/lib/store/pricing-context";
 import { isDemoProductId } from "@/lib/store/catalog-source";
 import { describeStock } from "@/lib/commerce/stock";
@@ -31,14 +32,15 @@ export function QuickViewModal({
     panelRef: modalRef,
     onClose,
   });
-  const isShopee = product.fulfillment_mode === "external_affiliate";
-  const isDigital = product.fulfillment_mode === "internal_digital";
+  const isAffiliate = isAffiliateProduct(product);
+  const affiliateMeta = isAffiliate ? affiliatePlatformMeta(product) : null;
+  const isDigital = !isAffiliate && product.fulfillment_mode === "internal_digital";
   const imageUrl = product.image_urls[0] || null;
   const paymentTerms = usePaymentTerms();
   const isDemo = isDemoProductId(product.id);
   const stock = describeStock(product);
   const canBuy = stock.purchasable && !isDemo;
-  const productHasVariants = hasVariants(product.variant_option_names);
+  const productHasVariants = !isAffiliate && hasVariants(product.variant_option_names);
   const displayPriceCents =
     productHasVariants && product.variant_summary?.minPriceCents != null
       ? product.variant_summary.minPriceCents
@@ -47,8 +49,8 @@ export function QuickViewModal({
     productHasVariants &&
     product.variant_summary != null &&
     product.variant_summary.minPriceCents < product.variant_summary.maxPriceCents;
-  const pixCents = isShopee ? null : pixPriceCents(displayPriceCents, paymentTerms);
-  const installments = isShopee ? null : interestFreeOffer(displayPriceCents, paymentTerms);
+  const pixCents = isAffiliate ? null : pixPriceCents(displayPriceCents, paymentTerms);
+  const installments = isAffiliate ? null : interestFreeOffer(displayPriceCents, paymentTerms);
   const affiliateHref = safeHttpUrl(product.affiliate_url);
 
   return (
@@ -111,7 +113,7 @@ export function QuickViewModal({
               {product.short_description || product.description || "Produto selecionado no catálogo SMKON."}
             </p>
 
-            {isShopee && <p className="pcard-disclosure">{AFFILIATE_DISCLOSURE}</p>}
+            {isAffiliate && <p className="pcard-disclosure">{affiliateMeta?.disclosure ?? AFFILIATE_DISCLOSURE}</p>}
 
             <div className="store-quickview-assurance">
               {isDigital ? (
@@ -123,14 +125,16 @@ export function QuickViewModal({
                 <>
                   <IconCheck size={14} />
                   <span>
-                    {isShopee ? "Compra finalizada diretamente na Shopee" : "Envio rastreado para todo o Brasil"}
+                    {isAffiliate && affiliateMeta
+                      ? affiliateMeta.quickViewAssurance
+                      : "Envio rastreado para todo o Brasil"}
                   </span>
                 </>
               )}
             </div>
 
             <div className="store-quickview-actions">
-              {isShopee ? (
+              {isAffiliate && affiliateMeta ? (
                 affiliateHref ? (
                   <a
                     href={affiliateHref}
@@ -138,7 +142,7 @@ export function QuickViewModal({
                     rel="noopener noreferrer sponsored"
                     className="store-btn store-btn-shopee store-quickview-cta"
                   >
-                    <span>Ver na Shopee</span>
+                    <span>{affiliateMeta.ctaLabel}</span>
                     <IconArrowUpRight size={14} />
                   </a>
                 ) : (

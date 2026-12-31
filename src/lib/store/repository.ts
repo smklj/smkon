@@ -282,6 +282,8 @@ function mapProductRow(row: Record<string, unknown>): StoreProduct {
     length_cm: row.length_cm ? Number(row.length_cm) : null,
     affiliate_url: row.affiliate_url ? String(row.affiliate_url) : null,
     source: String(row.source || "smkon_store"),
+    type: row.type ? String(row.type) : null,
+    revenue_domain: row.revenue_domain ? String(row.revenue_domain) : null,
     digital_delivery_type: (row.digital_delivery_type as unknown as StoreDigitalDeliveryType) || null,
     digital_benefits: benefits,
     digital_instructions: row.digital_instructions ? String(row.digital_instructions) : null,
@@ -560,8 +562,18 @@ export async function listStoreProducts(
       query = query.ilike("category", `%${category}%`);
     }
 
-    if (options.fulfillmentMode) {
-      query = query.eq("fulfillment_mode", options.fulfillmentMode);
+    if (options.fulfillmentMode === "external_affiliate") {
+      query = query.or("fulfillment_mode.eq.external_affiliate,source.eq.shopee,revenue_domain.eq.affiliate");
+    } else if (options.fulfillmentMode === "internal_physical") {
+      query = query
+        .eq("fulfillment_mode", "internal_physical")
+        .neq("source", "shopee")
+        .neq("revenue_domain", "affiliate");
+    } else if (options.fulfillmentMode === "internal_digital") {
+      query = query
+        .eq("fulfillment_mode", "internal_digital")
+        .neq("source", "shopee")
+        .neq("revenue_domain", "affiliate");
     }
 
     if (options.featured) {

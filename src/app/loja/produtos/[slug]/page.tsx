@@ -18,6 +18,8 @@ import { ProductReviews, ReviewSummaryLink } from "@/components/store/ProductRev
 import { ProductQuestions } from "@/components/store/ProductQuestions";
 import { formatBRL } from "@/lib/commerce/pricing";
 import { hasVariants } from "@/lib/commerce/variants";
+import { affiliatePlatformMeta, isAffiliateProduct } from "@/lib/commerce/affiliate";
+import { IconArrowUpRight } from "@/components/store/StoreIcons";
 import type { StoreProduct } from "@/lib/store/types";
 import { ProductDetailActions } from "./ProductDetailActions";
 import { TrackViewItem } from "@/components/store/FunnelTracking";
@@ -82,13 +84,14 @@ function formatWeight(grams: number): string {
 
 function specRows(product: StoreProduct): Array<[string, string]> {
   const rows: Array<[string, string]> = [];
+  const affiliate = isAffiliateProduct(product);
   if (product.brand) rows.push(["Marca", product.brand]);
   if (product.sku) rows.push(["Código (SKU)", product.sku]);
   if (product.gtin_ean) rows.push(["Código de barras (EAN)", product.gtin_ean]);
-  if (hasVariants(product.variant_option_names) && (product.variants ?? []).length > 0) {
+  if (!affiliate && hasVariants(product.variant_option_names) && (product.variants ?? []).length > 0) {
     rows.push(["Opções", product.variant_option_names.join(", ")]);
   }
-  if (product.fulfillment_mode === "internal_physical") {
+  if (!affiliate && product.fulfillment_mode === "internal_physical") {
     if (product.weight_grams) rows.push(["Peso com embalagem", formatWeight(product.weight_grams)]);
     if (product.height_cm && product.width_cm && product.length_cm) {
       rows.push(["Embalagem (A × L × C)", `${product.height_cm} × ${product.width_cm} × ${product.length_cm} cm`]);
@@ -96,10 +99,10 @@ function specRows(product: StoreProduct): Array<[string, string]> {
   }
   rows.push([
     "Entrega",
-    product.fulfillment_mode === "internal_digital"
-      ? "Digital, liberada depois da confirmação do pagamento"
-      : product.fulfillment_mode === "external_affiliate"
-        ? "Pela Shopee, pelo vendedor do anúncio"
+    affiliate
+      ? affiliatePlatformMeta(product).deliverySpec
+      : product.fulfillment_mode === "internal_digital"
+        ? "Digital, liberada depois da confirmação do pagamento"
         : "Envio pela SMKON com código de rastreio",
   ]);
   rows.push(["Categoria", product.subcategory ? `${product.category} › ${product.subcategory}` : product.category]);
@@ -133,8 +136,9 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
   }
 
   const isDemo = source === "demo";
-  const isAffiliate = product.fulfillment_mode === "external_affiliate";
-  const isDigital = product.fulfillment_mode === "internal_digital";
+  const isAffiliate = isAffiliateProduct(product);
+  const affiliateMeta = isAffiliate ? affiliatePlatformMeta(product) : null;
+  const isDigital = !isAffiliate && product.fulfillment_mode === "internal_digital";
   const requestedVariant = typeof query.variante === "string" ? query.variante : null;
   // Só avaliações aprovadas de compra verificada; afiliado não tem avaliação nossa.
   const reviews = isAffiliate || isDemo ? { summary: null, reviews: [] } : await getProductReviews(product.id);
@@ -205,18 +209,17 @@ export default async function ProductDetailPage({ params, searchParams }: Props)
 
             {!isAffiliate && <VariantStock />}
 
-            {isAffiliate ? (
+            {isAffiliate && affiliateMeta ? (
               <div className="pdp-affiliate">
-                <p>
-                  Este produto é vendido e entregue pela Shopee. A SMKON pode receber comissão se você comprar por este link.
-                  Preço, estoque, frete e garantia são do anúncio na Shopee.
-                </p>
+                <p>{affiliateMeta.pdpNotice}</p>
                 {affiliateUrl ? (
                   <a href={affiliateUrl} target="_blank" rel="noopener noreferrer sponsored" className="pdp-btn pdp-btn-affiliate">
-                    Ver anúncio na Shopee
+                    <span>{affiliateMeta.ctaLabel}</span>
+                    <IconArrowUpRight size={16} />
+                    <span className="sr-only"> {affiliateMeta.srNewTabHint}</span>
                   </a>
                 ) : (
-                  <p className="pdp-muted">O link deste anúncio está indisponível.</p>
+                  <p className="pdp-muted">O link desta oferta está indisponível no momento.</p>
                 )}
               </div>
             ) : (

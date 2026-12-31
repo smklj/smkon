@@ -90,14 +90,17 @@ export async function POST(request: Request) {
 
     const newProduct = {
       ...fields,
-      ...derivedProductFields(fulfillment_mode),
+      ...derivedProductFields(fulfillment_mode, {
+        source: fields.source as import("@/lib/admin/product-input").AdminProductSource | undefined,
+        type: fields.type as import("@/lib/admin/product-input").AdminProductType | undefined,
+      }),
       fulfillment_mode,
       organization_id: ctx.workspace.organizationId,
       // Com service role, auth.uid() é nulo e o gatilho products_guard não preenche a autoria.
       created_by: ctx.userId,
       slug: productSlug(parsed.value.name, crypto.randomUUID()),
       currency: "BRL",
-      category: fields.category ?? "Geral",
+      category: fields.category ?? (fulfillment_mode === "external_affiliate" ? "Achados da Shopee" : "Geral"),
       image_urls: fields.image_urls ?? [],
       is_published_in_store: fields.is_published_in_store ?? false,
       track_inventory: fulfillment_mode === "internal_physical" ? (fields.track_inventory ?? true) : false,
@@ -138,7 +141,7 @@ export async function PATCH(request: Request) {
 
     const current = await serviceClient
       .from("products")
-      .select("id, name, slug, status, price_cents, compare_at_price_cents, stock_quantity, variant_option_names" as string)
+      .select("id, name, slug, status, fulfillment_mode, affiliate_url, source, type, price_cents, compare_at_price_cents, stock_quantity, variant_option_names" as string)
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .maybeSingle();
@@ -149,6 +152,10 @@ export async function PATCH(request: Request) {
       name: string;
       slug: string | null;
       status: string;
+      fulfillment_mode: string | null;
+      affiliate_url: string | null;
+      source: string | null;
+      type: string | null;
       price_cents: number | null;
       compare_at_price_cents: number | null;
       stock_quantity: number | null;
@@ -171,6 +178,22 @@ export async function PATCH(request: Request) {
     }
 
     const patchPayload: Record<string, unknown> = { ...parsed.value };
+    if (parsed.value.fulfillment_mode) {
+      const nextMode = parsed.value.fulfillment_mode as import("@/lib/admin/product-input").FulfillmentMode;
+      const derived = derivedProductFields(nextMode, {
+        source: parsed.value.source as import("@/lib/admin/product-input").AdminProductSource | undefined,
+        type: parsed.value.type as import("@/lib/admin/product-input").AdminProductType | undefined,
+      });
+      patchPayload.revenue_domain = derived.revenue_domain;
+      if (!("source" in parsed.value)) patchPayload.source = derived.source;
+      if (!("type" in parsed.value)) patchPayload.type = derived.type;
+      if (nextMode !== "internal_physical") {
+        patchPayload.track_inventory = false;
+        if ((row.variant_option_names?.length ?? 0) === 0) {
+          patchPayload.stock_quantity = 0;
+        }
+      }
+    }
     // Produto vindo de /produtos (discovered/selected) ou sem slug precisa ficar active + slug ao publicar na loja.
     if (parsed.value.is_published_in_store === true) {
       if (row.status !== "active") {

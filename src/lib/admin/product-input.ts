@@ -16,6 +16,23 @@
 export const FULFILLMENT_MODES = ["internal_physical", "internal_digital", "external_affiliate"] as const;
 export type FulfillmentMode = (typeof FULFILLMENT_MODES)[number];
 
+export const ADMIN_PRODUCT_SOURCES = [
+  "shopee",
+  "smkon_store",
+  "hotmart",
+  "kiwify",
+  "amazon",
+  "mercado_livre",
+  "shein",
+  "shopify",
+  "manual",
+  "other",
+] as const;
+export type AdminProductSource = (typeof ADMIN_PRODUCT_SOURCES)[number];
+
+export const ADMIN_PRODUCT_TYPES = ["physical", "digital", "info", "service", "unknown"] as const;
+export type AdminProductType = (typeof ADMIN_PRODUCT_TYPES)[number];
+
 export const DIGITAL_DELIVERY_TYPES = ["file", "link", "license_key", "course_access"] as const;
 
 /** Preço máximo aceito pelo painel: R$ 1.000.000,00. */
@@ -30,6 +47,9 @@ export type ProductInputResult<T> = { ok: true; value: T } | { ok: false; errors
 /** Campos que a edição (PATCH) aceita. */
 export const PRODUCT_PATCH_FIELDS = [
   "name",
+  "fulfillment_mode",
+  "source",
+  "type",
   "short_description",
   "description",
   "category",
@@ -64,8 +84,8 @@ export const PRODUCT_PATCH_FIELDS = [
 ] as const;
 type PatchField = (typeof PRODUCT_PATCH_FIELDS)[number];
 
-/** Campos que o cadastro (POST) aceita: os da edição + modo de atendimento. */
-export const PRODUCT_CREATE_FIELDS = [...PRODUCT_PATCH_FIELDS, "fulfillment_mode"] as const;
+/** Campos que o cadastro (POST) aceita (mesma allowlist da edição). */
+export const PRODUCT_CREATE_FIELDS = PRODUCT_PATCH_FIELDS;
 
 export type ProductPatch = Partial<Record<PatchField, unknown>>;
 
@@ -192,6 +212,30 @@ function parseCommon(body: Record<string, unknown>, errors: FieldErrors): Produc
     if (!name) errors.name ??= "Nome: obrigatório.";
     else out.name = name;
   }
+  if (has("fulfillment_mode")) {
+    const mode = body.fulfillment_mode;
+    if (typeof mode !== "string" || !(FULFILLMENT_MODES as readonly string[]).includes(mode)) {
+      errors.fulfillment_mode = "Vitrine / modo de atendimento inválido.";
+    } else {
+      out.fulfillment_mode = mode as FulfillmentMode;
+    }
+  }
+  if (has("source")) {
+    const src = body.source;
+    if (typeof src !== "string" || !(ADMIN_PRODUCT_SOURCES as readonly string[]).includes(src)) {
+      errors.source = "Fonte / plataforma inválida.";
+    } else {
+      out.source = src as AdminProductSource;
+    }
+  }
+  if (has("type")) {
+    const prodType = body.type;
+    if (typeof prodType !== "string" || !(ADMIN_PRODUCT_TYPES as readonly string[]).includes(prodType)) {
+      errors.type = "Tipo de produto inválido.";
+    } else {
+      out.type = prodType as AdminProductType;
+    }
+  }
   if (has("short_description")) out.short_description = optionalText(body.short_description, "short_description", 320, errors, "Resumo");
   if (has("description")) out.description = optionalText(body.description, "description", 12000, errors, "Descrição");
   if (has("category")) out.category = optionalText(body.category, "category", 80, errors, "Categoria");
@@ -302,7 +346,12 @@ function priceRelation(price: unknown, compareAt: unknown, errors: FieldErrors) 
  */
 export function parseProductPatch(
   body: unknown,
-  current?: { price_cents: number | null; compare_at_price_cents: number | null },
+  current?: {
+    price_cents: number | null;
+    compare_at_price_cents: number | null;
+    fulfillment_mode?: string | null;
+    affiliate_url?: string | null;
+  },
 ): ProductInputResult<ProductPatch> {
   if (!isPlainObject(body)) return { ok: false, errors: { _form: "Corpo da requisição inválido." } };
   const errors: FieldErrors = {};
@@ -311,6 +360,16 @@ export function parseProductPatch(
 
   const value = parseCommon(body, errors);
   if (Object.keys(value).length === 0 && !errors._form) errors._form = "Nada para atualizar.";
+  const effectiveMode = (value.fulfillment_mode as FulfillmentMode | undefined) ?? current?.fulfillment_mode;
+  const effectiveAffiliateUrl =
+    "affiliate_url" in value ? (value.affiliate_url as string | null) : (current?.affiliate_url ?? null);
+  if (
+    effectiveMode === "external_affiliate" &&
+    ("fulfillment_mode" in value || "affiliate_url" in value) &&
+    !effectiveAffiliateUrl
+  ) {
+    errors.affiliate_url ??= "Link de afiliado: obrigatório para achado de afiliado / Shopee.";
+  }
   priceRelation(
     value.price_cents ?? current?.price_cents,
     "compare_at_price_cents" in value ? value.compare_at_price_cents : current?.compare_at_price_cents,
@@ -331,8 +390,8 @@ export function parseProductCreate(body: unknown): ProductInputResult<ProductCre
   if (typeof mode !== "string" || !(FULFILLMENT_MODES as readonly string[]).includes(mode)) {
     errors.fulfillment_mode = "Tipo de produto inválido.";
   }
-  if (mode === "external_affiliate" && !value.affiliate_url) {
-    errors.affiliate_url ??= "Link de afiliado: obrigatório para achado de afiliado.";
+  if ((mode === "external_affiliate" || value.source === "shopee") && !value.affiliate_url) {
+    errors.affiliate_url ??= "Link de afiliado: obrigatório para achado de afiliado / Shopee.";
   }
   priceRelation(value.price_cents, value.compare_at_price_cents, errors);
 
@@ -347,14 +406,29 @@ export function parseProductCreate(body: unknown): ProductInputResult<ProductCre
  * Campos derivados no servidor a partir do modo. Afiliado entra no domínio `affiliate`;
  * produto próprio (físico ou digital) em `owned_sales` (regra 7: nunca misturar).
  */
-export function derivedProductFields(mode: FulfillmentMode) {
+export function derivedProductFields(
+  mode: FulfillmentMode,
+  overrides?: { source?: AdminProductSource; type?: AdminProductType },
+) {
   if (mode === "external_affiliate") {
-    return { source: "shopee", type: "physical", revenue_domain: "affiliate" } as const;
+    return {
+      source: overrides?.source ?? "shopee",
+      type: overrides?.type ?? "physical",
+      revenue_domain: "affiliate",
+    } as const;
   }
   if (mode === "internal_digital") {
-    return { source: "smkon_store", type: "digital", revenue_domain: "owned_sales" } as const;
+    return {
+      source: overrides?.source ?? "smkon_store",
+      type: overrides?.type ?? "digital",
+      revenue_domain: "owned_sales",
+    } as const;
   }
-  return { source: "smkon_store", type: "physical", revenue_domain: "owned_sales" } as const;
+  return {
+    source: overrides?.source ?? "smkon_store",
+    type: overrides?.type ?? "physical",
+    revenue_domain: "owned_sales",
+  } as const;
 }
 
 /** Slug legível + sufixo aleatório curto (o índice único é por organização). */

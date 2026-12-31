@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import Image from "next/image";
 import type {
   StoreBanner,
   StoreCategoryNav,
@@ -16,12 +15,20 @@ import { OrderDetailDialog } from "@/components/admin/store/OrderDetailDialog";
 import { StoreAnalyticsPanel } from "@/components/admin/store/StoreAnalyticsPanel";
 import { OrdersTable } from "@/components/admin/store/OrdersTable";
 import { ProductsTable } from "@/components/admin/store/ProductsTable";
+import { ProductImageUploader } from "@/components/admin/store/ProductImageUploader";
 import { ProductVariantsDialog } from "@/components/admin/store/ProductVariantsDialog";
 import { ReviewsModerationPanel } from "@/components/admin/store/ReviewsModerationPanel";
 import { CouponsTable, type StoreCouponRow } from "@/components/admin/store/CouponsTable";
 import { StoreProviderStatus, type StoreProviderStatusItem } from "@/components/admin/store/StoreProviderStatus";
 import { QuotesAdminPanel } from "@/components/admin/store/QuotesAdminPanel";
-import { compressProductImage } from "@/lib/admin/image-compress";
+import {
+  ADMIN_PRODUCT_SOURCES,
+  ADMIN_PRODUCT_TYPES,
+  isHttpsUrl,
+  type AdminProductSource,
+  type AdminProductType,
+} from "@/lib/admin/product-input";
+import { SOURCE_LABEL, TYPE_LABEL } from "@/lib/products/types";
 import { EMPTY_ORDER_SUMMARY, ORDER_TABLE_SPEC, type AdminOrderSummary, type AdminStoreOrder, type OrderTableState } from "@/lib/admin/store-orders";
 import { formatCents, formatInteger, tableQuery } from "@/lib/admin/table";
 import { can, visibleStoreTabs, type StoreTab } from "@/lib/admin/permissions";
@@ -40,6 +47,8 @@ type DigitalDeliveryOption = "" | "file" | "link" | "license_key" | "course_acce
 
 type ProductFormState = {
   fulfillment_mode: StoreFulfillmentMode;
+  source: AdminProductSource;
+  type: AdminProductType;
   name: string;
   short_description: string;
   description: string;
@@ -54,7 +63,7 @@ type ProductFormState = {
   height_cm: string;
   width_cm: string;
   length_cm: string;
-  image_urls_text: string;
+  image_urls: string[];
   affiliate_url: string;
   digital_delivery_type: DigitalDeliveryOption;
   digital_asset_path: string;
@@ -136,13 +145,25 @@ function normalizeDigitalDeliveryOption(raw: string | null | undefined): Digital
   return "";
 }
 
+function normalizeSourceOption(raw: string | null | undefined, mode: StoreFulfillmentMode): AdminProductSource {
+  if (raw && (ADMIN_PRODUCT_SOURCES as readonly string[]).includes(raw)) return raw as AdminProductSource;
+  return mode === "external_affiliate" ? "shopee" : "smkon_store";
+}
+
+function normalizeTypeOption(raw: string | null | undefined, mode: StoreFulfillmentMode): AdminProductType {
+  if (raw && (ADMIN_PRODUCT_TYPES as readonly string[]).includes(raw)) return raw as AdminProductType;
+  return mode === "internal_digital" ? "digital" : "physical";
+}
+
 function createEmptyProductForm(defaultCategory: string): ProductFormState {
   return {
     fulfillment_mode: "internal_physical",
+    source: "smkon_store",
+    type: "physical",
     name: "",
     short_description: "",
     description: "",
-    category: defaultCategory || "Tecnologia",
+    category: defaultCategory || "Produtos Físicos",
     subcategory: "",
     sku: "",
     price_brl: "",
@@ -153,7 +174,7 @@ function createEmptyProductForm(defaultCategory: string): ProductFormState {
     height_cm: "10",
     width_cm: "15",
     length_cm: "20",
-    image_urls_text: "",
+    image_urls: [],
     affiliate_url: "",
     digital_delivery_type: "file",
     digital_asset_path: "",
@@ -173,12 +194,20 @@ function createEmptyProductForm(defaultCategory: string): ProductFormState {
 }
 
 function productToForm(product: AdminStoreProduct): ProductFormState {
+  const mode: StoreFulfillmentMode =
+    product.fulfillment_mode === "external_affiliate" ||
+    product.source === "shopee" ||
+    product.revenue_domain === "affiliate"
+      ? "external_affiliate"
+      : product.fulfillment_mode;
   return {
-    fulfillment_mode: product.fulfillment_mode,
+    fulfillment_mode: mode,
+    source: normalizeSourceOption(product.source, mode),
+    type: normalizeTypeOption(product.type, mode),
     name: product.name ?? "",
     short_description: product.short_description ?? "",
     description: product.description ?? "",
-    category: product.category ?? "Tecnologia",
+    category: product.category ?? (mode === "external_affiliate" ? "Achados da Shopee" : "Produtos Físicos"),
     subcategory: product.subcategory ?? "",
     sku: product.sku ?? "",
     price_brl: centsToBrlInput(product.price_cents),
@@ -189,7 +218,7 @@ function productToForm(product: AdminStoreProduct): ProductFormState {
     height_cm: product.height_cm ? String(product.height_cm) : "",
     width_cm: product.width_cm ? String(product.width_cm) : "",
     length_cm: product.length_cm ? String(product.length_cm) : "",
-    image_urls_text: (product.image_urls ?? []).join("\n"),
+    image_urls: (product.image_urls ?? []).filter((u) => typeof u === "string" && u.trim().length > 0 && !u.startsWith("blob:")),
     affiliate_url: product.affiliate_url ?? "",
     digital_delivery_type: normalizeDigitalDeliveryOption(product.digital_delivery_type),
     digital_asset_path: product.digital_asset_path ?? "",
@@ -597,9 +626,21 @@ export function StoreAdminClient({
     const isAffiliate = productForm.fulfillment_mode === "external_affiliate";
     const hasVariants = (editingProduct?.variant_option_names?.length ?? 0) > 0;
 
-    if (isAffiliate && !productForm.affiliate_url.trim()) {
-      setProductModalError("Informe o link oficial https:// da Shopee para produtos de afiliado.");
+    if (uploadingImages) {
+      setProductModalError("Aguarde terminar o envio das imagens antes de salvar o produto.");
       return;
+    }
+
+    const trimmedAffiliateUrl = productForm.affiliate_url.trim();
+    if (isAffiliate || productForm.source === "shopee") {
+      if (!trimmedAffiliateUrl) {
+        setProductModalError("Informe o link de afiliado oficial (https://) para produtos de Achados da Shopee / Afiliados.");
+        return;
+      }
+      if (!isHttpsUrl(trimmedAffiliateUrl)) {
+        setProductModalError("O link de afiliado deve ser uma URL válida começando com https://.");
+        return;
+      }
     }
 
     const parsedStock = parseOptionalInt(productForm.stock_quantity);
@@ -608,10 +649,9 @@ export function StoreAdminClient({
       return;
     }
 
-    const imageUrls = productForm.image_urls_text
-      .split("\n")
+    const imageUrls = productForm.image_urls
       .map((line) => line.trim())
-      .filter(Boolean);
+      .filter((line) => line.length > 0 && !line.toLowerCase().startsWith("blob:"));
 
     const digitalBenefits = productForm.digital_benefits_text
       .split("\n")
@@ -619,10 +659,15 @@ export function StoreAdminClient({
       .filter(Boolean);
 
     const commonPayload: Record<string, unknown> = {
+      fulfillment_mode: productForm.fulfillment_mode,
+      source: productForm.source,
+      type: productForm.type,
       name: productForm.name.trim(),
       short_description: productForm.short_description.trim() || null,
       description: productForm.description.trim() || null,
-      category: productForm.category.trim() || "Geral",
+      category:
+        productForm.category.trim() ||
+        (isAffiliate ? "Achados da Shopee" : isDigital ? "Infoprodutos" : "Produtos Físicos"),
       subcategory: productForm.subcategory.trim() || null,
       sku: productForm.sku.trim() || null,
       price_cents: priceCents,
@@ -637,7 +682,7 @@ export function StoreAdminClient({
       height_cm: isPhysical ? parseOptionalDecimal(productForm.height_cm) : null,
       width_cm: isPhysical ? parseOptionalDecimal(productForm.width_cm) : null,
       length_cm: isPhysical ? parseOptionalDecimal(productForm.length_cm) : null,
-      affiliate_url: isAffiliate ? productForm.affiliate_url.trim() || null : null,
+      affiliate_url: isAffiliate || productForm.source === "shopee" ? trimmedAffiliateUrl || null : null,
       digital_delivery_type: isDigital ? productForm.digital_delivery_type || null : null,
       digital_asset_path: isDigital ? productForm.digital_asset_path.trim() || null : null,
       digital_external_url: isDigital ? productForm.digital_external_url.trim() || null : null,
@@ -661,11 +706,7 @@ export function StoreAdminClient({
       const res = await fetch("/api/admin/store/products", {
         method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          isEdit
-            ? { id: editingProduct.id, ...commonPayload }
-            : { fulfillment_mode: productForm.fulfillment_mode, ...commonPayload },
-        ),
+        body: JSON.stringify(isEdit ? { id: editingProduct.id, ...commonPayload } : commonPayload),
       });
 
       if (!res.ok) {
@@ -896,74 +937,41 @@ export function StoreAdminClient({
   const isAffiliateForm = productForm.fulfillment_mode === "external_affiliate";
   const editingHasVariants = (editingProduct?.variant_option_names?.length ?? 0) > 0;
   const assetPrefixHint = workspaceId && workspaceId !== "default" ? `${workspaceId}/arquivo.zip` : "<org-id>/arquivo.zip";
-  const currentImageUrls = productForm.image_urls_text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
 
-  const updateImageUrlList = (nextUrls: string[]) => {
-    setProductForm((prev) => ({ ...prev, image_urls_text: nextUrls.join("\n") }));
-  };
-
-  const handleUploadProductImages = async (files: FileList | null, options?: { asCover?: boolean }) => {
-    if (!files || files.length === 0 || uploadingImages) return;
-    setProductModalError(null);
-
-    const allowedMimes = new Set(["image/jpeg", "image/png", "image/webp"]);
-    const maxBytes = 5 * 1024 * 1024;
-    const rawList = Array.from(files);
-    for (const f of rawList) {
-      if (!allowedMimes.has((f.type || "").toLowerCase())) {
-        setProductModalError(`Formato não suportado em "${f.name}". Use JPG, PNG ou WebP.`);
-        return;
-      }
-      if (f.size <= 0 || f.size > maxBytes) {
-        setProductModalError(`A imagem "${f.name}" excede o limite de 5 MB.`);
-        return;
-      }
-    }
-
-    const existing = currentImageUrls;
-    const remainingSlots = options?.asCover ? Math.max(1, 12 - existing.length) : Math.max(0, 12 - existing.length);
-    if (!options?.asCover && remainingSlots === 0) {
-      setProductModalError("Limite de 12 fotos por produto atingido.");
-      return;
-    }
-
-    const toProcess = options?.asCover ? rawList.slice(0, 1) : rawList.slice(0, remainingSlots);
-    setUploadingImages(true);
-    const uploaded: string[] = [];
-    try {
-      for (const rawFile of toProcess) {
-        const compressed = await compressProductImage(rawFile);
-        const body = new FormData();
-        body.append("file", compressed);
-
-        const res = await fetch("/api/admin/store/products/upload", {
-          method: "POST",
-          body,
-        });
-        const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-        if (!res.ok || !data.url) {
-          setProductModalError(data.error || `Falha ao enviar ${rawFile.name}.`);
-          break;
-        }
-        uploaded.push(data.url);
-      }
-
-      if (uploaded.length > 0) {
-        if (options?.asCover) {
-          const rest = existing.filter((u) => u !== uploaded[0]).slice(0, 11);
-          updateImageUrlList([uploaded[0], ...rest]);
-        } else {
-          updateImageUrlList([...existing, ...uploaded].slice(0, 12));
-        }
-      }
-    } catch {
-      setProductModalError("Erro ao comprimir ou enviar as fotos selecionadas.");
-    } finally {
-      setUploadingImages(false);
-    }
+  const handleFulfillmentModeChange = (nextMode: StoreFulfillmentMode) => {
+    setProductForm((prev) => {
+      const nextSource: AdminProductSource =
+        nextMode === "external_affiliate"
+          ? prev.source === "smkon_store" || prev.source === "manual"
+            ? "shopee"
+            : prev.source
+          : "smkon_store";
+      const nextType: AdminProductType =
+        nextMode === "internal_digital"
+          ? "digital"
+          : nextMode === "internal_physical"
+            ? "physical"
+            : prev.type === "info" || prev.type === "digital"
+              ? prev.type
+              : "physical";
+      const isDefaultCat =
+        !prev.category.trim() ||
+        ["Geral", "Tecnologia", "Produtos Físicos", "Infoprodutos", "Achados da Shopee"].includes(prev.category.trim());
+      const nextCategory = isDefaultCat
+        ? nextMode === "external_affiliate"
+          ? "Achados da Shopee"
+          : nextMode === "internal_digital"
+            ? "Infoprodutos"
+            : "Produtos Físicos"
+        : prev.category;
+      return {
+        ...prev,
+        fulfillment_mode: nextMode,
+        source: nextSource,
+        type: nextType,
+        category: nextCategory,
+      };
+    });
   };
 
   const handleUploadDigitalFile = async (files: FileList | null) => {
@@ -2072,8 +2080,8 @@ export function StoreAdminClient({
                 </h3>
                 <p>
                   {editingProduct
-                    ? "Altere preço, fotos, dimensões de envio, entrega digital ou destaque. O tipo de operação não muda após o cadastro."
-                    : "Informe preço em reais (ex.: 149,90). Fotos reais em WebP/HTTPS deixam a vitrine profissional."}
+                    ? "Edite vitrine de exibição, categoria, fonte, fotos do carrossel, preço ou link de afiliado."
+                    : "Informe preço em reais (ex.: 149,90). Envie fotos da galeria ou cole direto com Ctrl+V."}
                 </p>
               </div>
               <button
@@ -2089,21 +2097,55 @@ export function StoreAdminClient({
 
             <form onSubmit={handleSaveProduct} className="form-grid" noValidate>
               <label className="field field-wide">
-                <span>Tipo de produto *</span>
+                <span>Vitrine / Seção da loja *</span>
                 <select
                   value={productForm.fulfillment_mode}
-                  onChange={(e) =>
-                    setProductForm({
-                      ...productForm,
-                      fulfillment_mode: e.target.value as StoreFulfillmentMode,
-                    })
-                  }
-                  disabled={editingProduct !== null || savingProduct}
+                  onChange={(e) => handleFulfillmentModeChange(e.target.value as StoreFulfillmentMode)}
+                  disabled={savingProduct}
                 >
-                  <option value="internal_physical">Físico próprio (frete Melhor Envio e estoque)</option>
-                  <option value="internal_digital">Infoproduto digital (download, link ou acesso)</option>
-                  <option value="external_affiliate">Achado da Shopee (link de afiliado oficial)</option>
+                  <option value="external_affiliate">Achados da Shopee / Afiliado (botão externo, sem checkout interno)</option>
+                  <option value="internal_digital">Infoprodutos (entrega digital própria)</option>
+                  <option value="internal_physical">Produtos Físicos (venda própria com frete e estoque)</option>
                 </select>
+                <small>Define exatamente em qual aba da vitrine o produto aparece e se usa link externo ou carrinho próprio.</small>
+              </label>
+
+              <label className="field">
+                <span>Fonte / Plataforma *</span>
+                <select
+                  value={productForm.source}
+                  onChange={(e) => {
+                    const nextSource = e.target.value as AdminProductSource;
+                    setProductForm((prev) => ({
+                      ...prev,
+                      source: nextSource,
+                      ...(nextSource === "shopee" ? { fulfillment_mode: "external_affiliate" as StoreFulfillmentMode } : {}),
+                    }));
+                  }}
+                  disabled={savingProduct}
+                >
+                  {ADMIN_PRODUCT_SOURCES.map((src) => (
+                    <option key={src} value={src}>
+                      {SOURCE_LABEL[src]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field">
+                <span>Tipo de produto</span>
+                <select
+                  value={productForm.type}
+                  onChange={(e) => setProductForm({ ...productForm, type: e.target.value as AdminProductType })}
+                  disabled={savingProduct}
+                >
+                  {ADMIN_PRODUCT_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {TYPE_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+                <small>Um produto físico da Shopee fica com Tipo = Físico e Vitrine = Achados da Shopee.</small>
               </label>
 
               <label className="field field-wide">
@@ -2148,12 +2190,21 @@ export function StoreAdminClient({
                 <span>Categoria</span>
                 <input
                   type="text"
+                  list="store-admin-category-suggestions"
                   maxLength={80}
                   value={productForm.category}
                   onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
-                  placeholder="Tecnologia, Periféricos, Sistemas…"
+                  placeholder="Achados da Shopee, Infoprodutos, Produtos Físicos…"
                   disabled={savingProduct}
                 />
+                <datalist id="store-admin-category-suggestions">
+                  <option value="Achados da Shopee" />
+                  <option value="Infoprodutos" />
+                  <option value="Produtos Físicos" />
+                  {(settings.categories_nav ?? []).map((cat) => (
+                    <option key={cat.id || cat.slug} value={cat.name} />
+                  ))}
+                </datalist>
               </label>
 
               <label className="field">
@@ -2192,18 +2243,23 @@ export function StoreAdminClient({
                 />
               </label>
 
-              {isAffiliateForm && (
+              {(isAffiliateForm || productForm.source === "shopee") && (
                 <label className="field field-wide">
-                  <span>Link do produto ou loja na Shopee (afiliado, https://) *</span>
+                  <span>
+                    {productForm.source === "shopee"
+                      ? "Link de afiliado na Shopee (https://) *"
+                      : `Link de afiliado oficial (${SOURCE_LABEL[productForm.source]}, https://) *`}
+                  </span>
                   <input
                     type="url"
                     required
                     maxLength={2048}
                     value={productForm.affiliate_url}
                     onChange={(e) => setProductForm({ ...productForm, affiliate_url: e.target.value })}
-                    placeholder="https://shopee.com.br/... ou https://s.shopee.com.br/..."
+                    placeholder="https://s.shopee.com.br/... ou https://shopee.com.br/..."
                     disabled={savingProduct}
                   />
+                  <small>O botão na loja redirecionará o cliente diretamente para este link em nova aba, sem checkout interno.</small>
                 </label>
               )}
 
@@ -2375,92 +2431,14 @@ export function StoreAdminClient({
               )}
 
               <div className="field field-wide">
-                <span>Fotos do produto (até 12 · upload WebP automático ou links)</span>
-                <div className="store-upload-bar">
-                  <label className="button button-primary button-small" style={{ cursor: uploadingImages || savingProduct ? "not-allowed" : "pointer" }}>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      className="store-upload-input"
-                      disabled={uploadingImages || savingProduct}
-                      onChange={(e) => {
-                        void handleUploadProductImages(e.target.files, { asCover: true });
-                        e.target.value = "";
-                      }}
-                    />
-                    {uploadingImages ? "Enviando…" : "Enviar foto principal (Capa)"}
-                  </label>
-                  <label className="button button-secondary button-small" style={{ cursor: uploadingImages || savingProduct || currentImageUrls.length >= 12 ? "not-allowed" : "pointer" }}>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      multiple
-                      className="store-upload-input"
-                      disabled={uploadingImages || savingProduct || currentImageUrls.length >= 12}
-                      onChange={(e) => {
-                        void handleUploadProductImages(e.target.files);
-                        e.target.value = "";
-                      }}
-                    />
-                    {uploadingImages ? "Enviando…" : "Adicionar à galeria (até 12)"}
-                  </label>
-                  <small>JPG, PNG ou WebP até 5 MB · otimizado automaticamente para WebP no Storage.</small>
-                </div>
-
-                {currentImageUrls.length > 0 && (
-                  <div className="store-upload-grid">
-                    {currentImageUrls.map((url, idx) => {
-                      const canPreview = /^(\/(?!\/)|https:\/\/)/i.test(url);
-                      return (
-                        <div key={`${url}-${idx}`} className="store-upload-thumb">
-                          {idx === 0 ? <span className="store-upload-cover">Capa</span> : null}
-                          {canPreview ? (
-                            <Image src={url} alt={`Foto ${idx + 1}`} width={140} height={90} unoptimized />
-                          ) : (
-                            <div style={{ height: 76, display: "grid", placeItems: "center", fontSize: 11, color: "var(--muted)" }}>
-                              URL pendente
-                            </div>
-                          )}
-                          <div className="store-upload-thumb-actions">
-                            {idx > 0 ? (
-                              <button
-                                type="button"
-                                className="button button-ghost"
-                                onClick={() => {
-                                  const next = [url, ...currentImageUrls.filter((_, i) => i !== idx)];
-                                  updateImageUrlList(next);
-                                }}
-                                disabled={savingProduct || uploadingImages}
-                              >
-                                Capa
-                              </button>
-                            ) : (
-                              <span />
-                            )}
-                            <button
-                              type="button"
-                              className="button button-ghost dt-danger"
-                              aria-label={`Remover foto ${idx + 1}`}
-                              onClick={() => updateImageUrlList(currentImageUrls.filter((_, i) => i !== idx))}
-                              disabled={savingProduct || uploadingImages}
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <textarea
-                  rows={3}
-                  value={productForm.image_urls_text}
-                  onChange={(e) => setProductForm({ ...productForm, image_urls_text: e.target.value })}
-                  placeholder={"https://…/foto-principal.webp\nhttps://…/foto-detalhe.webp"}
-                  disabled={savingProduct || uploadingImages}
+                <span>Fotos do produto (Galeria, Ctrl+V ou arrastar e soltar)</span>
+                <ProductImageUploader
+                  urls={productForm.image_urls}
+                  onChange={(nextUrls) => setProductForm((prev) => ({ ...prev, image_urls: nextUrls }))}
+                  disabled={savingProduct}
+                  enableGlobalPaste={productModalOpen}
+                  onUploadingChange={setUploadingImages}
                 />
-                <small>Aceita fotos enviadas acima, links https:// ou caminhos internos (exceto /brand/*). A primeira foto é a capa na vitrine.</small>
               </div>
 
               <label className="field">
@@ -2587,8 +2565,8 @@ export function StoreAdminClient({
                 <button type="button" className="button button-secondary" onClick={closeProductModal} disabled={savingProduct}>
                   Cancelar
                 </button>
-                <button type="submit" className="button button-primary" disabled={savingProduct} aria-busy={savingProduct}>
-                  {savingProduct ? "Salvando…" : editingProduct ? "Salvar alterações" : "Cadastrar produto"}
+                <button type="submit" className="button button-primary" disabled={savingProduct || uploadingImages} aria-busy={savingProduct || uploadingImages}>
+                  {uploadingImages ? "Enviando fotos…" : savingProduct ? "Salvando…" : editingProduct ? "Salvar alterações" : "Cadastrar produto"}
                 </button>
               </div>
             </form>

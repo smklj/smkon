@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClientAs } from "@/lib/admin/service-actor";
+import { FULFILLMENT_MODES, isHttpsUrl, productSlug, type FulfillmentMode } from "@/lib/admin/product-input";
+import { revalidateStorefront } from "@/lib/commerce/cache-invalidation";
 import { dbErrorMessage } from "@/lib/http/errors";
 import { errorFields, log } from "@/lib/observability/log";
 import { updateProductStatus } from "@/lib/products/repository";
@@ -18,15 +21,94 @@ async function workspaceContext() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/produtos");
   const workspace = await findWorkspace(supabase, user.id);
-  return { supabase, workspace };
+  return { supabase, workspace, userId: user.id };
+}
+
+function parseSafeImageUrls(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(
+      parsed
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter((url) => {
+          if (!url || url.toLowerCase().startsWith("blob:") || url.startsWith("/brand/")) return false;
+          const sitePath = url.startsWith("/") && !url.startsWith("//") && !url.includes("..") && url.length <= 500;
+          return sitePath || isHttpsUrl(url);
+        }),
+    )].slice(0, 12);
+  } catch {
+    return [];
+  }
 }
 
 export async function createProductAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const { supabase, workspace } = await workspaceContext();
+  const { supabase, workspace, userId } = await workspaceContext();
   if (!workspace || !canEditProducts(workspace.role)) return { error: "Apenas owner ou admin cadastram produtos." };
+
+  const raw = fields(formData);
+  const requestedMode = typeof raw.fulfillment_mode === "string" ? raw.fulfillment_mode : "";
+  const sourceStr = typeof raw.source === "string" ? raw.source : "";
+  const domainStr = typeof raw.revenue_domain === "string" ? raw.revenue_domain : "";
+
+  const fulfillmentMode: FulfillmentMode = (FULFILLMENT_MODES as readonly string[]).includes(requestedMode)
+    ? (requestedMode as FulfillmentMode)
+    : sourceStr === "shopee" || domainStr === "affiliate"
+      ? "external_affiliate"
+      : raw.type === "digital" || raw.type === "info"
+        ? "internal_digital"
+        : "internal_physical";
+
+  const affiliateUrl = typeof raw.affiliate_url === "string" ? raw.affiliate_url.trim() : "";
+  if ((fulfillmentMode === "external_affiliate" || sourceStr === "shopee") && (!affiliateUrl || !isHttpsUrl(affiliateUrl))) {
+    return { error: "Informe um link de afiliado válido (https://) para produtos de Achados da Shopee / Afiliados." };
+  }
+
   let id: string;
   try {
-    id = await registerProduct(supabase, workspace.organizationId, fields(formData));
+    id = await registerProduct(supabase, workspace.organizationId, {
+      ...raw,
+      revenue_domain: fulfillmentMode === "external_affiliate" ? "affiliate" : raw.revenue_domain || "owned_sales",
+    });
+
+    // Persiste colunas da loja (vitrine, categoria, fotos, slug e publicação) via service role.
+    const serviceClient = createServiceClientAs(userId);
+    if (serviceClient) {
+      const imageUrls = parseSafeImageUrls(raw.image_urls_json);
+      const category =
+        typeof raw.category === "string" && raw.category.trim()
+          ? raw.category.trim().slice(0, 80)
+          : fulfillmentMode === "external_affiliate"
+            ? "Achados da Shopee"
+            : fulfillmentMode === "internal_digital"
+              ? "Infoprodutos"
+              : "Produtos Físicos";
+      const subcategory =
+        typeof raw.subcategory === "string" && raw.subcategory.trim() ? raw.subcategory.trim().slice(0, 80) : null;
+      const wantPublish = raw.is_published_in_store === "1" || raw.is_published_in_store === "true";
+      const hasPrice = typeof raw.price === "string" && raw.price.trim().length > 0;
+      const slug = productSlug(String(raw.name || "produto"), id.replace(/-/g, ""));
+
+      const storeUpdate: Record<string, unknown> = {
+        fulfillment_mode: fulfillmentMode,
+        category,
+        subcategory,
+        image_urls: imageUrls,
+        slug,
+        track_inventory: fulfillmentMode === "internal_physical",
+        is_published_in_store: wantPublish && hasPrice,
+        ...(wantPublish && hasPrice ? { status: "active" } : {}),
+      };
+
+      await serviceClient
+        .from("products")
+        .update(storeUpdate as never)
+        .eq("id", id)
+        .eq("organization_id", workspace.organizationId);
+
+      revalidateStorefront({ slugs: [slug], includeSitemap: true });
+    }
   } catch (error) {
     log("warn", "products.create", errorFields(error));
     return { error: dbErrorMessage(error, "Não foi possível salvar o produto.") };

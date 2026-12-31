@@ -12,11 +12,33 @@ import {
 } from "../../src/lib/admin/product-input.ts";
 
 test("PATCH recusa campos fora da allowlist (mass assignment)", () => {
-  for (const field of ["organization_id", "score", "score_reasons", "slug", "revenue_domain", "created_by", "status", "fulfillment_mode", "evidence"]) {
+  for (const field of ["organization_id", "score", "score_reasons", "slug", "revenue_domain", "created_by", "status", "evidence"]) {
     const result = parseProductPatch({ id: "x", [field]: "qualquer" });
     assert.equal(result.ok, false, field);
     assert.match(!result.ok ? result.errors._form : "", new RegExp(field), field);
   }
+});
+
+test("PATCH permite reorganizar vitrine (fulfillment_mode), fonte e tipo com validação", () => {
+  const missingLink = parseProductPatch({ id: "x", fulfillment_mode: "external_affiliate", source: "shopee" });
+  assert.equal(missingLink.ok, false);
+  assert.ok(!missingLink.ok && missingLink.errors.affiliate_url);
+
+  const ok = parseProductPatch({
+    id: "x",
+    fulfillment_mode: "external_affiliate",
+    source: "shopee",
+    type: "physical",
+    affiliate_url: "https://s.shopee.com.br/abc123",
+    category: "Achados da Shopee",
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.ok && ok.value.fulfillment_mode, "external_affiliate");
+  assert.equal(ok.ok && ok.value.source, "shopee");
+
+  const invalidSource = parseProductPatch({ id: "x", source: "desconhecida" });
+  assert.equal(invalidSource.ok, false);
+  assert.ok(!invalidSource.ok && invalidSource.errors.source);
 });
 
 test("PATCH aceita só o que veio, validado", () => {

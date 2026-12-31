@@ -155,7 +155,7 @@ export function ProductCard({ product, priority = false }: { product: StoreProdu
                 >
                   <span>{card.cta.label}</span>
                   <IconArrowUpRight size={13} />
-                  <span className="sr-only"> (abre a Shopee em nova aba)</span>
+                  <span className="sr-only"> {card.cta.srHint}</span>
                 </a>
               ) : (
                 <span className="pcard-btn pcard-btn-disabled" aria-disabled="true">

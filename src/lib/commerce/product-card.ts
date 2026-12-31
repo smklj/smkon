@@ -11,8 +11,13 @@
 
 import { compareAtDiscountPercent, formatBRL, interestFreeOffer, pixPriceCents, type PaymentTerms } from "./pricing.ts";
 import { describeStock, type StockState } from "./stock.ts";
+import {
+  AFFILIATE_COMMISSION_DISCLOSURE,
+  affiliatePlatformMeta,
+  isAffiliateProduct,
+} from "./affiliate.ts";
 
-export const AFFILIATE_DISCLOSURE = "Link de afiliado: a SMKON pode receber comissão";
+export const AFFILIATE_DISCLOSURE = AFFILIATE_COMMISSION_DISCLOSURE;
 
 /** Resumo das variações ativas, montado pelo repositório na listagem. */
 export type VariantSummary = {
@@ -28,6 +33,10 @@ export type ProductCardInput = {
   compare_at_price_cents: number | null;
   image_urls: string[];
   fulfillment_mode: "internal_physical" | "internal_digital" | "external_affiliate";
+  source?: string | null;
+  revenue_domain?: string | null;
+  category?: string | null;
+  affiliate_url?: string | null;
   track_inventory: boolean;
   stock_quantity: number;
   is_featured: boolean;
@@ -42,7 +51,7 @@ export type CardBadge = { label: string; tone: CardBadgeTone };
 export type CardCta =
   | { kind: "add"; label: string }
   | { kind: "choose"; label: string }
-  | { kind: "affiliate"; label: string }
+  | { kind: "affiliate"; label: string; srHint: string }
   | { kind: "unavailable"; label: string }
   | { kind: "demo"; label: string };
 
@@ -78,8 +87,9 @@ export function describeProductCard(
   terms: PaymentTerms,
   options: { isDemo?: boolean } = {},
 ): ProductCardModel {
-  const isAffiliate = product.fulfillment_mode === "external_affiliate";
-  const isDigital = product.fulfillment_mode === "internal_digital";
+  const isAffiliate = isAffiliateProduct(product);
+  const affiliateMeta = isAffiliate ? affiliatePlatformMeta(product) : null;
+  const isDigital = !isAffiliate && product.fulfillment_mode === "internal_digital";
   const withVariants = product.variant_option_names.length > 0;
   const summary = withVariants ? product.variant_summary ?? null : null;
 
@@ -98,7 +108,7 @@ export function describeProductCard(
 
   // Disponibilidade.
   const stock = describeStock(product);
-  let soldOut = stock.state === "out";
+  let soldOut = isAffiliate ? false : stock.state === "out";
   let availability: ProductCardModel["availability"];
   if (withVariants && !isAffiliate) {
     // Com resumo, vale o das variações; sem ele (falha de leitura), o total somado pelo gatilho.
@@ -106,17 +116,17 @@ export function describeProductCard(
     availability = soldOut
       ? { state: "out", label: "Esgotado" }
       : { state: "options", label: optionsLabel(product.variant_option_names) };
+  } else if (isAffiliate && affiliateMeta) {
+    availability = { state: "external", label: affiliateMeta.availabilityLabel };
   } else if (isDigital) {
     availability = { state: "digital", label: "Acesso liberado após o pagamento" };
-  } else if (isAffiliate) {
-    availability = { state: "external", label: "Vendido e entregue pela Shopee" };
   } else {
     availability = { state: stock.state, label: stock.label };
   }
 
   // Selos: um de tipo (digital/afiliado) + um comercial (esgotado > desconto > novo > destaque).
   const badges: CardBadge[] = [];
-  if (isAffiliate) badges.push({ label: "Shopee", tone: "affiliate" });
+  if (isAffiliate && affiliateMeta) badges.push({ label: affiliateMeta.badgeLabel, tone: "affiliate" });
   else if (isDigital) badges.push({ label: "Digital", tone: "neutral" });
   if (soldOut) badges.push({ label: "Esgotado", tone: "muted" });
   else if (discountPercent !== null) badges.push({ label: `-${discountPercent}%`, tone: "ink" });
@@ -124,8 +134,9 @@ export function describeProductCard(
   else if (product.is_featured && badges.length === 0) badges.push({ label: "Destaque", tone: "neutral" });
 
   let cta: CardCta;
-  if (isAffiliate) cta = { kind: "affiliate", label: "Ver na Shopee" };
-  else if (options.isDemo) cta = { kind: "demo", label: "Demonstração" };
+  if (isAffiliate && affiliateMeta) {
+    cta = { kind: "affiliate", label: affiliateMeta.ctaLabel, srHint: affiliateMeta.srNewTabHint };
+  } else if (options.isDemo) cta = { kind: "demo", label: "Demonstração" };
   else if (soldOut) cta = { kind: "unavailable", label: "Esgotado" };
   else if (withVariants) cta = { kind: "choose", label: "Escolher opções" };
   else cta = { kind: "add", label: "Adicionar ao carrinho" };

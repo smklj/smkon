@@ -41,6 +41,8 @@ export type StoreProduct = {
   length_cm: number | null;
   affiliate_url: string | null;
   source: string;
+  type?: string | null;
+  revenue_domain?: string | null;
   digital_delivery_type: StoreDigitalDeliveryType | null;
   digital_benefits: string[];
   digital_instructions: string | null;

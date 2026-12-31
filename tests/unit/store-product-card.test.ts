@@ -70,14 +70,20 @@ test("estoque baixo mostra últimas unidades (produto sem variação)", () => {
 });
 
 test("afiliado: aviso de comissão, sem Pix/parcela, CTA externo", () => {
-  const card = describeProductCard({ ...base, fulfillment_mode: "external_affiliate", track_inventory: false }, TERMS);
+  const card = describeProductCard({ ...base, fulfillment_mode: "external_affiliate", source: "shopee", track_inventory: false }, TERMS);
   assert.equal(card.affiliateDisclosure, AFFILIATE_DISCLOSURE);
   assert.match(AFFILIATE_DISCLOSURE, /comissão/);
   assert.equal(card.pixLine, null);
   assert.equal(card.installmentsLine, null);
   assert.equal(card.cta.kind, "affiliate");
+  assert.equal(card.cta.label, "Ver na loja da Shopee");
   assert.equal(card.badges[0].label, "Shopee");
   assert.equal(card.availability.label, "Vendido e entregue pela Shopee");
+
+  const hotmart = describeProductCard({ ...base, fulfillment_mode: "external_affiliate", source: "hotmart", track_inventory: false }, TERMS);
+  assert.equal(hotmart.cta.kind, "affiliate");
+  assert.equal(hotmart.cta.label, "Ver na loja oficial");
+  assert.equal(hotmart.badges[0].label, "Hotmart");
 });
 
 test("variação: estoque somado não vira 'últimas N'; esgota só sem nenhuma variação com estoque", () => {

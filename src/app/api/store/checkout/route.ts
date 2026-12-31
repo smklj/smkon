@@ -8,6 +8,7 @@ import { calculateShipping } from "@/lib/integrations/melhor-envio/client";
 import { getStoreSettings, validateCoupon } from "@/lib/store/repository";
 import { withFreeShipping } from "@/lib/commerce/shipping";
 import { resolveOrderCoupon } from "@/lib/commerce/cart";
+import { isAffiliateProduct } from "@/lib/commerce/affiliate";
 import { hasVariants, variantLabel } from "@/lib/commerce/variants";
 import { getClientIp, orderAccessCookieName } from "@/lib/security/store-security";
 import { consumeStoreRateLimit } from "@/lib/security/store-rate-limit";
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (prod.fulfillment_mode === "external_affiliate") {
+      if (isAffiliateProduct(prod)) {
         return NextResponse.json(
           { error: `"${prod.name}" é um achado de afiliado e deve ser adquirido diretamente na loja parceira.`, code: "external_product_cannot_checkout" },
           { status: 400 },
