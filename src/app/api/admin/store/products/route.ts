@@ -246,38 +246,137 @@ export async function PATCH(request: Request) {
   }
 }
 
-/** Arquiva um produto (soft delete preservando pedidos antigos e histórico financeiro). */
+/** Arquiva (soft delete) ou exclui permanentemente (`permanent=1`) um produto. */
 export async function DELETE(request: Request) {
   try {
     const ctx = await authContext();
     if ("response" in ctx) return ctx.response;
 
-    const id = new URL(request.url).searchParams.get("id")?.trim() ?? "";
+    const url = new URL(request.url);
+    const id = url.searchParams.get("id")?.trim() ?? "";
+    const permanent = url.searchParams.get("permanent") === "1" || url.searchParams.get("permanent") === "true";
     if (!UUID_RE.test(id)) return jsonError(400, "missing_id", "ID do produto é obrigatório.");
 
     const serviceClient = createServiceClientAs(ctx.userId);
     if (!serviceClient) {
-      return jsonError(503, "service_unavailable", "Servidor indisponível para arquivar produto.");
+      return jsonError(503, "service_unavailable", "Servidor indisponível para remover produto.");
     }
 
-    const { data, error } = await serviceClient
+    if (!permanent) {
+      const { data, error } = await serviceClient
+        .from("products")
+        .update({
+          status: "archived",
+          is_published_in_store: false,
+          updated_at: new Date().toISOString(),
+        } as never)
+        .eq("id", id)
+        .eq("organization_id", ctx.workspace.organizationId)
+        .select("id, slug")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) return jsonError(404, "product_not_found", "Produto não encontrado.");
+
+      revalidateStore((data as { slug?: string | null }).slug);
+      return NextResponse.json({ ok: true, id, archived: true });
+    }
+
+    const { data: target, error: targetErr } = await serviceClient
       .from("products")
-      .update({
-        status: "archived",
-        is_published_in_store: false,
-        updated_at: new Date().toISOString(),
-      } as never)
+      .select("id, slug, image_urls, digital_asset_path")
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
-      .select("id, slug")
+      .maybeSingle();
+    if (targetErr) throw targetErr;
+    if (!target) return jsonError(404, "product_not_found", "Produto não encontrado.");
+
+    const targetRow = target as unknown as {
+      id: string;
+      slug: string | null;
+      image_urls: unknown;
+      digital_asset_path: string | null;
+    };
+
+    const [{ data: linkedOrders }, { data: linkedDeliveries }] = await Promise.all([
+      serviceClient.from("store_order_items").select("id").eq("product_id", id).limit(1),
+      serviceClient.from("store_digital_deliveries").select("id").eq("product_id", id).limit(1),
+    ]);
+
+    if ((linkedOrders && linkedOrders.length > 0) || (linkedDeliveries && linkedDeliveries.length > 0)) {
+      return jsonError(
+        409,
+        "product_has_orders",
+        "Este produto possui vendas ou entregas vinculadas e não pode ser excluído permanentemente. Use a opção Arquivar para preservá-lo no histórico.",
+      );
+    }
+
+    const { data: variantRows } = await serviceClient
+      .from("product_variants")
+      .select("id, image_url")
+      .eq("product_id", id)
+      .eq("organization_id", ctx.workspace.organizationId);
+
+    const { error: delVarErr } = await serviceClient
+      .from("product_variants")
+      .delete()
+      .eq("product_id", id)
+      .eq("organization_id", ctx.workspace.organizationId);
+    if (delVarErr) throw delVarErr;
+
+    const { data: deleted, error: delErr } = await serviceClient
+      .from("products")
+      .delete()
+      .eq("id", id)
+      .eq("organization_id", ctx.workspace.organizationId)
+      .select("id")
       .maybeSingle();
 
-    if (error) throw error;
-    if (!data) return jsonError(404, "product_not_found", "Produto não encontrado.");
+    if (delErr) {
+      if ((delErr as { code?: string }).code === "23503") {
+        return jsonError(
+          409,
+          "product_in_use",
+          "Este produto possui registros vinculados (vendas, entregas ou evidências) que impedem a exclusão permanente. Use a opção Arquivar.",
+        );
+      }
+      throw delErr;
+    }
+    if (!deleted) return jsonError(404, "product_not_found", "Produto não encontrado.");
 
-    revalidateStore((data as { slug?: string | null }).slug);
-    return NextResponse.json({ ok: true, id });
+    // Limpa arquivos de mídia e ativo digital órfãos no Storage após remoção bem-sucedida no banco.
+    const mediaPrefix = `/api/store/media/${ctx.workspace.organizationId}/`;
+    const mediaPaths = new Set<string>();
+    const rawImages = Array.isArray(targetRow.image_urls) ? targetRow.image_urls : [];
+    for (const img of rawImages) {
+      if (typeof img === "string" && img.startsWith(mediaPrefix)) {
+        const fileName = decodeURIComponent(img.slice(mediaPrefix.length).split(/[?#]/)[0] || "");
+        if (fileName && !fileName.includes("/") && !fileName.includes("..")) {
+          mediaPaths.add(`${ctx.workspace.organizationId}/store-products/${fileName}`);
+        }
+      }
+    }
+    for (const v of (variantRows ?? []) as Array<{ image_url?: string | null }>) {
+      if (typeof v.image_url === "string" && v.image_url.startsWith(mediaPrefix)) {
+        const fileName = decodeURIComponent(v.image_url.slice(mediaPrefix.length).split(/[?#]/)[0] || "");
+        if (fileName && !fileName.includes("/") && !fileName.includes("..")) {
+          mediaPaths.add(`${ctx.workspace.organizationId}/store-products/${fileName}`);
+        }
+      }
+    }
+    if (mediaPaths.size > 0) {
+      await serviceClient.storage.from("content-media").remove(Array.from(mediaPaths)).catch(() => undefined);
+    }
+    if (
+      typeof targetRow.digital_asset_path === "string" &&
+      targetRow.digital_asset_path.startsWith(`${ctx.workspace.organizationId}/`)
+    ) {
+      await serviceClient.storage.from("digital-products").remove([targetRow.digital_asset_path]).catch(() => undefined);
+    }
+
+    revalidateStore(targetRow.slug);
+    return NextResponse.json({ ok: true, id, deleted: true });
   } catch (err) {
-    return toErrorResponse("api.admin.store.products.delete", err, "Falha ao arquivar produto.");
+    return toErrorResponse("api.admin.store.products.delete", err, "Falha ao remover produto.");
   }
 }

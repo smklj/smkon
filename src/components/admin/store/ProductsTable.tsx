@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import { DataTable, TablePagination, TableToolbar, Truncate, type DataColumn } from "@/components/admin/table/DataTable";
 import type { StoreProduct } from "@/lib/store/types";
+import { PRODUCT_IMAGE_PLACEHOLDER } from "@/lib/store/gallery";
 import {
   applyClientTable,
   clearFilters,
@@ -53,12 +55,13 @@ type Props = {
   onEdit?: (product: StoreProduct) => void;
   onVariants?: (product: StoreProduct) => void;
   onArchive?: (product: StoreProduct) => void;
+  onPermanentDelete?: (product: StoreProduct) => void;
   onTogglePublish: (product: StoreProduct) => void;
   /** Produto com publicação em andamento (evita duplo clique). */
   pendingId: string | null;
 };
 
-export function ProductsTable({ products, status, errorMessage, onRetry, onCreate, onEdit, onVariants, onArchive, onTogglePublish, pendingId }: Props) {
+export function ProductsTable({ products, status, errorMessage, onRetry, onCreate, onEdit, onVariants, onArchive, onPermanentDelete, onTogglePublish, pendingId }: Props) {
   const [state, setState] = useState<TableState<ProductSort, ProductFilter>>(() => defaultTableState(PRODUCT_TABLE_SPEC));
 
   const view = useMemo(
@@ -86,12 +89,25 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       header: "Produto",
       sortKey: "nome",
       sortLabels: { asc: "A a Z", desc: "Z a A" },
-      render: (p) => (
-        <>
-          <Truncate text={p.name} className="dt-primary" />
-          <span className="dt-sub">{p.sku ? `SKU ${p.sku}` : p.category}</span>
-        </>
-      ),
+      render: (p) => {
+        const thumb = p.image_urls?.[0] || PRODUCT_IMAGE_PLACEHOLDER;
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <Image
+              src={thumb}
+              alt={p.name}
+              width={40}
+              height={40}
+              unoptimized
+              style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6, flexShrink: 0, background: "var(--surface-2)" }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <Truncate text={p.name} className="dt-primary" />
+              <span className="dt-sub">{p.sku ? `SKU ${p.sku}` : p.category}</span>
+            </div>
+          </div>
+        );
+      },
     },
     {
       id: "tipo",
@@ -152,7 +168,7 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
       id: "acoes",
       header: "Ações",
       align: "end",
-      width: "300px",
+      width: "360px",
       render: (p) => (
         <div className="dt-actions">
           {onEdit ? (
@@ -180,11 +196,21 @@ export function ProductsTable({ products, status, errorMessage, onRetry, onCreat
           {onArchive ? (
             <button
               type="button"
-              className="button button-ghost button-small dt-danger"
+              className="button button-ghost button-small"
               onClick={() => onArchive(p)}
               disabled={pendingId === p.id}
             >
               Arquivar
+            </button>
+          ) : null}
+          {onPermanentDelete ? (
+            <button
+              type="button"
+              className="button button-ghost button-small dt-danger"
+              onClick={() => onPermanentDelete(p)}
+              disabled={pendingId === p.id}
+            >
+              Excluir
             </button>
           ) : null}
         </div>

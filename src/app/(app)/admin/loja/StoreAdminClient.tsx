@@ -291,6 +291,8 @@ export function StoreAdminClient({
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadingDigital, setUploadingDigital] = useState(false);
   const [confirmArchiveProduct, setConfirmArchiveProduct] = useState<StoreProduct | null>(null);
+  const [confirmDeleteProduct, setConfirmDeleteProduct] = useState<StoreProduct | null>(null);
+  const deleteModalRef = useRef<HTMLDivElement>(null);
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<AdminStoreProduct | null>(null);
   const [productForm, setProductForm] = useState<ProductFormState>(() =>
@@ -364,6 +366,9 @@ export function StoreAdminClient({
   // Acessibilidade do modal de produto (Escape, focus trap, restauração e lock de scroll).
   useModalA11y(productModalRef, productModalOpen, () => {
     if (!savingProduct) setProductModalOpen(false);
+  });
+  useModalA11y(deleteModalRef, confirmDeleteProduct !== null, () => {
+    if (!pendingProductId) setConfirmDeleteProduct(null);
   });
 
   const openCreateProduct = () => {
@@ -900,18 +905,32 @@ export function StoreAdminClient({
     setProductForm((prev) => ({ ...prev, image_urls_text: nextUrls.join("\n") }));
   };
 
-  const handleUploadProductImages = async (files: FileList | null) => {
+  const handleUploadProductImages = async (files: FileList | null, options?: { asCover?: boolean }) => {
     if (!files || files.length === 0 || uploadingImages) return;
     setProductModalError(null);
 
+    const allowedMimes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    const maxBytes = 5 * 1024 * 1024;
+    const rawList = Array.from(files);
+    for (const f of rawList) {
+      if (!allowedMimes.has((f.type || "").toLowerCase())) {
+        setProductModalError(`Formato não suportado em "${f.name}". Use JPG, PNG ou WebP.`);
+        return;
+      }
+      if (f.size <= 0 || f.size > maxBytes) {
+        setProductModalError(`A imagem "${f.name}" excede o limite de 5 MB.`);
+        return;
+      }
+    }
+
     const existing = currentImageUrls;
-    const remainingSlots = Math.max(0, 12 - existing.length);
-    if (remainingSlots === 0) {
+    const remainingSlots = options?.asCover ? Math.max(1, 12 - existing.length) : Math.max(0, 12 - existing.length);
+    if (!options?.asCover && remainingSlots === 0) {
       setProductModalError("Limite de 12 fotos por produto atingido.");
       return;
     }
 
-    const toProcess = Array.from(files).slice(0, remainingSlots);
+    const toProcess = options?.asCover ? rawList.slice(0, 1) : rawList.slice(0, remainingSlots);
     setUploadingImages(true);
     const uploaded: string[] = [];
     try {
@@ -933,7 +952,12 @@ export function StoreAdminClient({
       }
 
       if (uploaded.length > 0) {
-        updateImageUrlList([...existing, ...uploaded]);
+        if (options?.asCover) {
+          const rest = existing.filter((u) => u !== uploaded[0]).slice(0, 11);
+          updateImageUrlList([uploaded[0], ...rest]);
+        } else {
+          updateImageUrlList([...existing, ...uploaded].slice(0, 12));
+        }
       }
     } catch {
       setProductModalError("Erro ao comprimir ou enviar as fotos selecionadas.");
@@ -974,7 +998,29 @@ export function StoreAdminClient({
         return;
       }
       setConfirmArchiveProduct(null);
+      setProducts((prev) => prev.filter((p) => p.id !== product.id));
       setProductNotice({ type: "ok", text: `Produto "${product.name}" arquivado e removido da vitrine.` });
+      await fetchProducts();
+    } catch {
+      setProductNotice({ type: "err", text: NETWORK_ERROR });
+    } finally {
+      setPendingProductId(null);
+    }
+  };
+
+  const handleDeleteProductPermanently = async (product: StoreProduct) => {
+    setPendingProductId(product.id);
+    setProductNotice(null);
+    try {
+      const res = await fetch(`/api/admin/store/products?id=${encodeURIComponent(product.id)}&permanent=1`, { method: "DELETE" });
+      if (!res.ok) {
+        setConfirmDeleteProduct(null);
+        setProductNotice({ type: "err", text: await readError(res, "Não foi possível excluir o produto") });
+        return;
+      }
+      setConfirmDeleteProduct(null);
+      setProducts((prev) => prev.filter((p) => p.id !== product.id));
+      setProductNotice({ type: "ok", text: `Produto "${product.name}" excluído permanentemente.` });
       await fetchProducts();
     } catch {
       setProductNotice({ type: "err", text: NETWORK_ERROR });
@@ -1084,10 +1130,75 @@ export function StoreAdminClient({
                 onCreate={openCreateProduct}
                 onEdit={openEditProduct}
                 onVariants={(product) => setVariantsProduct(product)}
-                onArchive={(product) => setConfirmArchiveProduct(product)}
+                onArchive={(product) => {
+                  setConfirmDeleteProduct(null);
+                  setConfirmArchiveProduct(product);
+                }}
+                onPermanentDelete={(product) => {
+                  setConfirmArchiveProduct(null);
+                  setConfirmDeleteProduct(product);
+                }}
                 onTogglePublish={(product) => void handleTogglePublish(product)}
                 pendingId={pendingProductId}
               />
+
+              {confirmDeleteProduct ? (
+                <div
+                  className="modal-backdrop"
+                  role="presentation"
+                  onClick={() => {
+                    if (!pendingProductId) setConfirmDeleteProduct(null);
+                  }}
+                >
+                  <div
+                    ref={deleteModalRef}
+                    className="modal-card"
+                    style={{ maxWidth: 460 }}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="delete-product-modal-title"
+                    tabIndex={-1}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <header className="modal-head">
+                      <div>
+                        <p className="kicker">Exclusão permanente</p>
+                        <h3 id="delete-product-modal-title">Excluir &ldquo;{confirmDeleteProduct.name}&rdquo;?</h3>
+                      </div>
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        onClick={() => setConfirmDeleteProduct(null)}
+                        disabled={pendingProductId === confirmDeleteProduct.id}
+                      >
+                        Fechar
+                      </button>
+                    </header>
+                    <p className="muted" style={{ margin: "12px 0 20px" }}>
+                      Esta ação remove o produto, suas variações e imagens do Storage permanentemente. Se houver vendas ou entregas vinculadas, use Arquivar.
+                    </p>
+                    <footer className="modal-foot" style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => setConfirmDeleteProduct(null)}
+                        disabled={pendingProductId === confirmDeleteProduct.id}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-danger"
+                        disabled={pendingProductId === confirmDeleteProduct.id}
+                        aria-busy={pendingProductId === confirmDeleteProduct.id || undefined}
+                        onClick={() => void handleDeleteProductPermanently(confirmDeleteProduct)}
+                      >
+                        {pendingProductId === confirmDeleteProduct.id ? "Excluindo…" : "Excluir permanentemente"}
+                      </button>
+                    </footer>
+                  </div>
+                </div>
+              ) : null}
             </>
           ) : (
             <ReviewsModerationPanel onPendingCount={setPendingReviewsCount} />
@@ -2266,7 +2377,20 @@ export function StoreAdminClient({
               <div className="field field-wide">
                 <span>Fotos do produto (até 12 · upload WebP automático ou links)</span>
                 <div className="store-upload-bar">
-                  <label className="button button-secondary button-small" style={{ cursor: uploadingImages || savingProduct ? "not-allowed" : "pointer" }}>
+                  <label className="button button-primary button-small" style={{ cursor: uploadingImages || savingProduct ? "not-allowed" : "pointer" }}>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="store-upload-input"
+                      disabled={uploadingImages || savingProduct}
+                      onChange={(e) => {
+                        void handleUploadProductImages(e.target.files, { asCover: true });
+                        e.target.value = "";
+                      }}
+                    />
+                    {uploadingImages ? "Enviando…" : "Enviar foto principal (Capa)"}
+                  </label>
+                  <label className="button button-secondary button-small" style={{ cursor: uploadingImages || savingProduct || currentImageUrls.length >= 12 ? "not-allowed" : "pointer" }}>
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
@@ -2278,9 +2402,9 @@ export function StoreAdminClient({
                         e.target.value = "";
                       }}
                     />
-                    {uploadingImages ? "Comprimindo e enviando…" : "Enviar fotos do PC (auto WebP)"}
+                    {uploadingImages ? "Enviando…" : "Adicionar à galeria (até 12)"}
                   </label>
-                  <small>Redimensiona automaticamente até 1200 px em WebP leve.</small>
+                  <small>JPG, PNG ou WebP até 5 MB · otimizado automaticamente para WebP no Storage.</small>
                 </div>
 
                 {currentImageUrls.length > 0 && (
