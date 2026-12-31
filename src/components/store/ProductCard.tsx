@@ -151,7 +151,7 @@ export function ProductCard({ product, priority = false }: { product: StoreProdu
                   href={safeHttpUrl(product.affiliate_url)!}
                   target="_blank"
                   rel="noopener noreferrer sponsored"
-                  className="pcard-btn pcard-btn-outline"
+                  className="pcard-btn pcard-btn-shopee"
                 >
                   <span>{card.cta.label}</span>
                   <IconArrowUpRight size={13} />

@@ -237,7 +237,7 @@ export function WishlistDrawer() {
                             href={affiliateHref}
                             target="_blank"
                             rel="noopener noreferrer sponsored"
-                            className="wdrawer-action-pill"
+                            className="wdrawer-action-pill is-shopee"
                           >
                             <span>Shopee</span>
                             <IconArrowUpRight size={11} />

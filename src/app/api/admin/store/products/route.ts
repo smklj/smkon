@@ -138,7 +138,7 @@ export async function PATCH(request: Request) {
 
     const current = await serviceClient
       .from("products")
-      .select("id, name, slug, price_cents, compare_at_price_cents, stock_quantity, variant_option_names" as string)
+      .select("id, name, slug, status, price_cents, compare_at_price_cents, stock_quantity, variant_option_names" as string)
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .maybeSingle();
@@ -147,7 +147,8 @@ export async function PATCH(request: Request) {
     const row = current.data as unknown as {
       id: string;
       name: string;
-      slug: string;
+      slug: string | null;
+      status: string;
       price_cents: number | null;
       compare_at_price_cents: number | null;
       stock_quantity: number | null;
@@ -169,10 +170,21 @@ export async function PATCH(request: Request) {
       );
     }
 
+    const patchPayload: Record<string, unknown> = { ...parsed.value };
+    // Produto vindo de /produtos (discovered/selected) ou sem slug precisa ficar active + slug ao publicar na loja.
+    if (parsed.value.is_published_in_store === true) {
+      if (row.status !== "active") {
+        patchPayload.status = "active";
+      }
+      if (!row.slug) {
+        patchPayload.slug = productSlug(String(parsed.value.name || row.name), id.replace(/-/g, ""));
+      }
+    }
+
     const { data, error } = await serviceClient
       .from("products")
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .update(parsed.value as any)
+      .update(patchPayload as any)
       .eq("id", id)
       .eq("organization_id", ctx.workspace.organizationId)
       .select()

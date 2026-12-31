@@ -11,7 +11,7 @@ import { JsonLd } from "@/components/store/JsonLd";
 import { organizationJsonLd, storeHomeTitle, storeSiteUrl, websiteJsonLd } from "@/lib/store/seo";
 import type { Metadata } from "next";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 // "/loja" mostra a mesma home de "/": um endereço só no índice.
 export async function generateMetadata(): Promise<Metadata> {

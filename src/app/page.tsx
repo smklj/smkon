@@ -5,7 +5,7 @@ import { storeBaseMetadata } from "@/lib/store/seo-metadata";
 import LojaLayout from "./loja/layout";
 import LojaHomePage from "./loja/page";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export const viewport: Viewport = {
   width: "device-width",

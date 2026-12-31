@@ -2083,14 +2083,14 @@ export function StoreAdminClient({
 
               {isAffiliateForm && (
                 <label className="field field-wide">
-                  <span>Link oficial da Shopee (afiliado, https://) *</span>
+                  <span>Link do produto ou loja na Shopee (afiliado, https://) *</span>
                   <input
                     type="url"
                     required
                     maxLength={2048}
                     value={productForm.affiliate_url}
                     onChange={(e) => setProductForm({ ...productForm, affiliate_url: e.target.value })}
-                    placeholder="https://shope.ee/..."
+                    placeholder="https://shopee.com.br/... ou https://s.shopee.com.br/..."
                     disabled={savingProduct}
                   />
                 </label>

@@ -10,6 +10,9 @@ export function revalidateStorefront(options: { slugs?: ReadonlyArray<string | n
   revalidatePath("/loja", "page");
   revalidatePath("/loja/produtos", "page");
   revalidatePath("/loja/suporte", "page");
+  revalidatePath("/api/store/products");
+  revalidatePath("/api/store/feeds/google-merchant.xml");
+  revalidatePath("/api/store/feeds/meta-catalog.csv");
 
   if (options.slugs) {
     const unique = new Set(

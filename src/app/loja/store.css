@@ -54,8 +54,9 @@
   --store-primary-hover: var(--ink-hover);
   --store-accent: var(--gold-dark);
   --store-secondary: var(--text-primary);
-  --store-shopee: #B83B0B;
-  --store-shopee-hover: #922E08;
+  --store-shopee: #EE4D2D;
+  --store-shopee-hover: #D73211;
+  --store-shopee-soft: #FFF1EE;
   --store-success: var(--success);
   --store-warning: var(--warning);
   --store-danger: var(--danger);
@@ -1456,14 +1457,14 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 }
 
 .store-btn-shopee {
-  background: var(--ink-primary);
-  border-color: var(--ink-primary);
+  background: var(--store-shopee);
+  border-color: var(--store-shopee);
   color: #FFFFFF;
 }
 
 .store-btn-shopee:hover:not(:disabled) {
-  background: var(--store-shopee);
-  border-color: var(--store-shopee);
+  background: var(--store-shopee-hover);
+  border-color: var(--store-shopee-hover);
 }
 
 .store-btn:disabled {
@@ -2051,9 +2052,13 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 .store-section-shopee {
   background: transparent;
   border: 0;
-  border-top: 1px solid var(--border-default);
+  border-top: 1px solid rgba(238, 77, 45, 0.24);
   border-radius: 0;
   padding: 44px 0 0;
+}
+
+.store-section-shopee .store-section-kicker {
+  color: var(--store-shopee);
 }
 
 .store-empty-card {
@@ -2259,8 +2264,8 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 }
 
 .pcard-badge-affiliate {
-  color: var(--gold-dark);
-  background: rgba(248, 247, 242, 0.96);
+  color: #FFFFFF;
+  background: var(--store-shopee);
 }
 
 .pcard-tools {
@@ -2502,6 +2507,29 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
   background: var(--surface-primary);
   color: var(--text-primary);
   border-color: var(--border-strong);
+}
+
+.pcard-btn-shopee {
+  background: var(--store-shopee);
+  color: #FFFFFF;
+  border-color: var(--store-shopee);
+}
+
+.pcard-btn-shopee:hover {
+  background: var(--store-shopee-hover);
+  border-color: var(--store-shopee-hover);
+  color: #FFFFFF;
+}
+
+.wdrawer-action-pill.is-shopee {
+  background: var(--store-shopee);
+  border-color: var(--store-shopee);
+  color: #FFFFFF;
+}
+
+.wdrawer-action-pill.is-shopee:hover {
+  background: var(--store-shopee-hover);
+  border-color: var(--store-shopee-hover);
 }
 
 .pcard-btn-outline:hover {
@@ -3678,9 +3706,9 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 }
 
 .pdp-tag.is-affiliate {
-  border-color: #FED7AA;
-  background: #FFF7ED;
-  color: #9A3412;
+  border-color: rgba(238, 77, 45, 0.35);
+  background: var(--store-shopee-soft);
+  color: var(--store-shopee-hover);
 }
 
 .pdp-title-row {
@@ -3948,13 +3976,15 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 
 .pdp-btn-affiliate {
   width: 100%;
-  background: #FFF7ED;
-  border-color: #C2410C;
-  color: #9A3412;
+  background: var(--store-shopee);
+  border-color: var(--store-shopee);
+  color: #FFFFFF;
 }
 
 .pdp-btn-affiliate:hover {
-  background: #FFEDD5;
+  background: var(--store-shopee-hover);
+  border-color: var(--store-shopee-hover);
+  color: #FFFFFF;
 }
 
 .pdp-actions {

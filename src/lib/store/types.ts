@@ -5,7 +5,14 @@ import type { VariantSummary } from "../commerce/product-card";
 
 export type StoreFulfillmentMode = "internal_physical" | "internal_digital" | "external_affiliate";
 
-export type StoreDigitalDeliveryType = "file_download" | "external_access" | "license_key" | "instructions_only";
+export type StoreDigitalDeliveryType =
+  | "file"
+  | "link"
+  | "license_key"
+  | "course_access"
+  | "file_download"
+  | "external_access"
+  | "instructions_only";
 
 export type StoreProduct = {
   id: string;

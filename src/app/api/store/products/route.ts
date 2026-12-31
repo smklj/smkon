@@ -26,14 +26,12 @@ export async function GET(request: NextRequest) {
     offset: searchParams.has("offset") ? offset : (filters.page - 1) * limit,
   });
 
-  // Só catálogo de verdade vai para cache; falha momentânea do banco não fica presa na borda.
-  const cacheable = result.source === "live" || result.source === "demo";
   const publicProducts = result.products.map(({ score: _score, ...product }) => {
     void _score;
     return product;
   });
   return NextResponse.json(
     { ...result, products: publicProducts },
-    { headers: { "Cache-Control": cacheable ? "public, max-age=30, s-maxage=60" : "no-store" } },
+    { headers: { "Cache-Control": "no-store" } },
   );
 }

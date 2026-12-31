@@ -685,8 +685,9 @@ export async function getStoreProductBySlug(
       .eq("is_published_in_store", true)
       .eq("status", "active");
 
-    if (organizationId) {
-      query = query.eq("organization_id", organizationId);
+    const effectiveOrgId = organizationId || configuredStoreOrgId();
+    if (effectiveOrgId) {
+      query = query.eq("organization_id", effectiveOrgId);
     }
 
     // Slug ou UUID
@@ -895,7 +896,7 @@ export async function getCartCatalog(productIds: string[]): Promise<CartCatalog>
         .from("products")
         .select("*")
         .eq("is_published_in_store", true)
-        .neq("status", "archived")
+        .eq("status", "active")
         .neq("fulfillment_mode", "external_affiliate")
         .or("track_inventory.eq.false,stock_quantity.gt.0")
         .order("updated_at", { ascending: false })

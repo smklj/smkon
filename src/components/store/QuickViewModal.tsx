@@ -136,7 +136,7 @@ export function QuickViewModal({
                     href={affiliateHref}
                     target="_blank"
                     rel="noopener noreferrer sponsored"
-                    className="store-btn store-btn-primary store-quickview-cta"
+                    className="store-btn store-btn-shopee store-quickview-cta"
                   >
                     <span>Ver na Shopee</span>
                     <IconArrowUpRight size={14} />
