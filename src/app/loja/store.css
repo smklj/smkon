@@ -83,6 +83,9 @@
   --pdp-affiliate: #B83B0B;
   --pdp-sticky-h: 72px;
 
+  /* Sobrescreve o --focus escuro do globals.css para nunca vazar anel preto na loja */
+  --focus: 0 0 0 2px var(--surface-primary), 0 0 0 4px rgba(184, 150, 74, 0.45);
+
   color-scheme: light;
 }
 
@@ -95,6 +98,7 @@ html:has(.store-body) body {
   color-scheme: light;
   background-color: var(--surface-primary);
   color: var(--text-primary);
+  --focus: 0 0 0 2px #FFFFFF, 0 0 0 4px rgba(184, 150, 74, 0.45);
 }
 
 html[data-store-overscroll="footer"]:has(.store-body),
@@ -131,17 +135,22 @@ html[data-store-overscroll="footer"]:has(.store-body) body {
 [data-store-portal="true"] :where(button, a, summary, [role="button"], [tabindex]):focus-visible {
   outline: 2px solid rgba(184, 150, 74, 0.58);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 .store-body :where(input, textarea, select):focus-visible,
 [data-store-portal="true"] :where(input, textarea, select):focus-visible {
-  outline: 2px solid rgba(128, 97, 31, 0.52);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--gold-primary);
+  box-shadow: 0 0 0 3px var(--gold-soft);
 }
 
 .store-body .store-search-bar-input:focus-visible,
-.store-body .store-support-input:focus-visible {
+.store-body .store-support-input:focus-visible,
+[data-store-portal="true"] .store-support-input:focus-visible,
+.store-body .store-ticket-kb-search input:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .safe-bottom {
@@ -9442,6 +9451,14 @@ span.store-variant-label { display: block; }
   padding: 10px 12px;
   font-size: 14px;
   font-family: inherit;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
+}
+
+.store-v3-input:focus,
+.store-v3-input:focus-visible {
+  outline: none;
+  border-color: var(--gold-primary);
+  box-shadow: 0 0 0 3px var(--gold-soft);
 }
 
 .store-v3-notice {
